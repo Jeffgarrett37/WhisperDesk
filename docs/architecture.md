@@ -5,7 +5,8 @@
 - `WhisperDesk.Core` owns recording states, source-selection models, metadata, settings, recording paths, and JSON persistence. It has no dependency on WPF or NAudio.
 - `WhisperDesk.Audio` owns Windows endpoint/process discovery, WASAPI capture, synchronization, WAV writing, final mixing, and playback.
 - `WhisperDesk.App` is a WPF MVVM shell. It maps the domain state to controls and polls immutable progress snapshots at 25 FPS. Capture callbacks never dispatch to or wait for WPF.
-- `WhisperDesk.Tests` validates state, settings, storage, format adaptation, timeline preservation, and mixing without physical audio hardware.
+- `WhisperDesk.Transcription` owns local post-recording preprocessing, model management, Whisper inference, transcript merging, and transcript persistence.
+- `WhisperDesk.Tests` validates state, settings, storage, format adaptation, timeline preservation, mixing, and transcription logic without physical audio hardware or model downloads.
 
 Dependency injection is provided by `Microsoft.Extensions.Hosting`. Serilog writes JSON-lines diagnostic logs to `%LOCALAPPDATA%\WhisperDesk\Logs`; no audio content is logged.
 
@@ -60,6 +61,12 @@ Settings and metadata are serialized to a temporary file and atomically moved in
 
 Capture sources report stop/error events independently. A selected process exit, USB microphone failure, or render-device failure cannot dispose another live source or its writer. The UI and structured log show the warning; data already written is retained. Failure to open every requested source moves the state to `Error` rather than presenting a false recording state.
 
-## Out of scope
+## Post-recording transcription
 
-There are no transcription, Whisper, model-runtime, AI, cloud, login, video, caption, diarization, compression, updater, installer, or telemetry dependencies or code paths in Phase 1A.
+`WhisperModelManager` manages explicit, cancellable model downloads outside the install directory. `AudioTranscriptionPreprocessor` creates temporary 16 kHz mono PCM copies without modifying source WAVs. `WhisperNetTranscriptionEngine` runs source tracks sequentially, `TranscriptMerger` preserves shared timestamps and overlap, and `TranscriptRepository` atomically persists schema-versioned JSON.
+
+The WPF shell accesses this pipeline through interfaces and a focused `TranscriptionViewModel`. The engine checks the shared `RecordingStateMachine` before loading a model, ensuring native Whisper resources never compete with active capture. CPU inference resources are disposed after each job.
+
+## Still out of scope for v0.1
+
+Live transcription, cloud inference, AI summaries, translation workflows, diarization within the computer track, video, accounts, telemetry, and hardware acceleration are not implemented.

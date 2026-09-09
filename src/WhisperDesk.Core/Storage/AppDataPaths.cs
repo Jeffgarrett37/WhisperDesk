@@ -8,6 +8,7 @@ public sealed class AppDataPaths
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "WhisperDesk");
         RecordingsDirectory = Path.Combine(RootDirectory, "Recordings");
+        ModelsDirectory = Path.Combine(RootDirectory, "Models");
         LogsDirectory = Path.Combine(RootDirectory, "Logs");
         SettingsFile = Path.Combine(RootDirectory, "settings.json");
     }
@@ -15,6 +16,8 @@ public sealed class AppDataPaths
     public string RootDirectory { get; }
 
     public string RecordingsDirectory { get; }
+
+    public string ModelsDirectory { get; }
 
     public string LogsDirectory { get; }
 
@@ -24,6 +27,7 @@ public sealed class AppDataPaths
     {
         Directory.CreateDirectory(RootDirectory);
         Directory.CreateDirectory(RecordingsDirectory);
+        Directory.CreateDirectory(ModelsDirectory);
         Directory.CreateDirectory(LogsDirectory);
     }
 }

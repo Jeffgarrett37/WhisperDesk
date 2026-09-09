@@ -13,3 +13,16 @@ Status: Complete (2026-09-09)
 - GitHub CLI 2.100.0 is installed, but the saved GitHub authentication token is invalid; remote creation/push is deferred without blocking local development.
 
 Validation: restore succeeded; Release x64 build completed with 0 warnings and 0 errors; all 16 tests passed.
+
+## Checkpoint 1 — Local post-recording transcription
+
+Status: Complete (2026-09-09)
+
+- Added the dedicated `WhisperDesk.Transcription` project with stable Whisper.net 1.9.1 and its CPU runtime.
+- Verified model, downloader, processor, language, cancellation, and segment APIs against the installed 1.9.1 reference documentation and official source.
+- Added explicit model catalog/state/download/delete management with `.part` safety and `%LOCALAPPDATA%\WhisperDesk\Models` storage.
+- Added non-destructive 16 kHz mono PCM preprocessing, sequential microphone/computer processing, `You`/`Computer` labels, overlap-preserving merge, partial-source failures, cancellation, and atomic transcript persistence.
+- Added a post-recording WPF flow for model selection/download/removal, language selection, transcription progress, cancel, and persisted transcript status. Auto-transcription remains off.
+- Added serialization, schema, corruption, ordering, overlap, missing-source, model-state, preprocessing, source-preservation, and cancellation tests.
+
+Validation: Release x64 build completed with 0 warnings and 0 errors; all 24 tests passed; a controlled launch produced a live `WhisperDesk` window and closed cleanly. No model was downloaded and real inference remains untested.

@@ -12,6 +12,7 @@ using WhisperDesk.Audio.Playback;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Core.Settings;
 using WhisperDesk.Core.Storage;
+using WhisperDesk.Transcription.Models;
 
 namespace WhisperDesk.App.ViewModels;
 
@@ -95,6 +96,7 @@ public partial class MainWindowViewModel : ObservableObject
         IPlaybackService playbackService,
         ISettingsStore settingsStore,
         IRecordingStorage recordingStorage,
+        TranscriptionViewModel transcription,
         ILogger<MainWindowViewModel> logger)
     {
         this.deviceService = deviceService;
@@ -103,6 +105,7 @@ public partial class MainWindowViewModel : ObservableObject
         this.playbackService = playbackService;
         this.settingsStore = settingsStore;
         this.recordingStorage = recordingStorage;
+        Transcription = transcription;
         this.logger = logger;
 
         uiTimer = new DispatcherTimer(DispatcherPriority.Background)
@@ -119,6 +122,8 @@ public partial class MainWindowViewModel : ObservableObject
     public ObservableCollection<ProcessApplicationInfo> Applications { get; } = [];
 
     public ObservableCollection<RecordingListItemViewModel> Recordings { get; } = [];
+
+    public TranscriptionViewModel Transcription { get; }
 
     public bool IsSystemMode => ComputerAudioMode == ComputerAudioMode.System;
 
@@ -160,6 +165,7 @@ public partial class MainWindowViewModel : ObservableObject
         try
         {
             settings = await settingsStore.LoadAsync();
+            await Transcription.LoadRecordingAsync(null, GetPreferredTranscriptionModel(), settings.TranscriptionLanguage);
             WindowWidth = settings.WindowWidth is >= 840 ? settings.WindowWidth.Value : 1120;
             WindowHeight = settings.WindowHeight is >= 620 ? settings.WindowHeight.Value : 760;
             ComputerAudioMode = settings.ComputerAudioMode;
@@ -206,6 +212,8 @@ public partial class MainWindowViewModel : ObservableObject
         settings.SelectedOutputDeviceId = SelectedOutputDevice?.Id;
         settings.SelectedOutputFriendlyName = SelectedOutputDevice?.FriendlyName;
         settings.RememberedProcessName = SelectedApplication?.ProcessName;
+        settings.TranscriptionModel = Transcription.SelectedModel?.Model.ToString() ?? settings.TranscriptionModel;
+        settings.TranscriptionLanguage = Transcription.SelectedLanguage;
         settings.WindowWidth = width;
         settings.WindowHeight = height;
         await settingsStore.SaveAsync(settings);
@@ -385,6 +393,7 @@ public partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     private void NewRecording()
     {
+        Transcription.CancelCommand.Execute(null);
         playbackService.Stop();
         CurrentRecording = null;
         recordingService.Reset();
@@ -507,8 +516,14 @@ public partial class MainWindowViewModel : ObservableObject
 
         await playbackService.OpenAsync(recording.MixPath);
         CurrentRecording = recording;
+        await Transcription.LoadRecordingAsync(recording, GetPreferredTranscriptionModel(), settings.TranscriptionLanguage);
         RefreshPlaybackValues();
     }
+
+    private TranscriptionModel GetPreferredTranscriptionModel() =>
+        Enum.TryParse<TranscriptionModel>(settings.TranscriptionModel, ignoreCase: true, out var model)
+            ? model
+            : TranscriptionModel.SmallEn;
 
     private void RefreshLiveValues()
     {

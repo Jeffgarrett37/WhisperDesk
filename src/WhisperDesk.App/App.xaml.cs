@@ -13,6 +13,7 @@ using WhisperDesk.Audio.Playback;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Core.Settings;
 using WhisperDesk.Core.Storage;
+using WhisperDesk.Transcription;
 
 namespace WhisperDesk.App;
 
@@ -50,6 +51,11 @@ public partial class App : Application
                 services.AddSingleton<IProcessApplicationService, ProcessApplicationService>();
                 services.AddSingleton<IRecordingService, RecordingService>();
                 services.AddSingleton<IPlaybackService, PlaybackService>();
+                services.AddSingleton<IModelManager, WhisperModelManager>();
+                services.AddSingleton<ITranscriptRepository, TranscriptRepository>();
+                services.AddSingleton<AudioTranscriptionPreprocessor>();
+                services.AddSingleton<ITranscriptionEngine, WhisperNetTranscriptionEngine>();
+                services.AddSingleton<TranscriptionViewModel>();
                 services.AddSingleton<MainWindowViewModel>();
                 services.AddSingleton<MainWindow>();
             })

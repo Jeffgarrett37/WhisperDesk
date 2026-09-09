@@ -10,4 +10,6 @@ All notable user-visible changes to WhisperDesk are documented here.
 - Selectable microphone, system-loopback endpoint, and per-process-loopback capture.
 - Wall-clock-paced, source-separated WAV recording plus mixed playback audio.
 - Incremental storage, structured metadata and logs, persistent device settings, playback, and recording history.
-- Local post-recording transcription, transcript workflows, production packaging, and release automation are planned for the first beta.
+- Explicit, cancellable Whisper model management under the per-user application-data directory.
+- Local post-recording transcription with non-destructive preprocessing, source labels, timestamp merging, partial-result handling, and persisted transcript data.
+- Transcript workflows, production packaging, and release automation are planned for the first beta.

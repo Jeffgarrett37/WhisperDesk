@@ -16,6 +16,12 @@ public sealed class ApplicationSettings
 
     public string? RememberedProcessName { get; set; }
 
+    public string TranscriptionModel { get; set; } = "SmallEn";
+
+    public string TranscriptionLanguage { get; set; } = "auto";
+
+    public bool AutomaticallyTranscribeAfterRecording { get; set; }
+
     public double? WindowWidth { get; set; }
 
     public double? WindowHeight { get; set; }

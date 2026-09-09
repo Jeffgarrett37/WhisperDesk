@@ -1,0 +1,68 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using WhisperDesk.Transcription.Models;
+
+namespace WhisperDesk.Transcription;
+
+public sealed class TranscriptRepository : ITranscriptRepository
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    public async Task SaveAsync(
+        string recordingDirectory,
+        Transcript transcript,
+        CancellationToken cancellationToken = default)
+    {
+        Directory.CreateDirectory(recordingDirectory);
+        var transcriptPath = Path.Combine(recordingDirectory, "transcript.json");
+        var temporaryPath = transcriptPath + ".tmp";
+        await using (var stream = new FileStream(
+            temporaryPath,
+            FileMode.Create,
+            FileAccess.Write,
+            FileShare.None,
+            16 * 1024,
+            FileOptions.Asynchronous))
+        {
+            await JsonSerializer.SerializeAsync(stream, transcript, JsonOptions, cancellationToken).ConfigureAwait(false);
+            await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        File.Move(temporaryPath, transcriptPath, overwrite: true);
+    }
+
+    public async Task<Transcript?> TryLoadAsync(
+        string recordingDirectory,
+        CancellationToken cancellationToken = default)
+    {
+        var transcriptPath = Path.Combine(recordingDirectory, "transcript.json");
+        if (!File.Exists(transcriptPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            await using var stream = File.OpenRead(transcriptPath);
+            var transcript = await JsonSerializer.DeserializeAsync<Transcript>(stream, JsonOptions, cancellationToken).ConfigureAwait(false);
+            return transcript is { SchemaVersion: Transcript.CurrentSchemaVersion } ? transcript : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+}

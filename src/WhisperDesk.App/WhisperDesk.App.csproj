@@ -10,6 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="..\WhisperDesk.Audio\WhisperDesk.Audio.csproj" />
     <ProjectReference Include="..\WhisperDesk.Core\WhisperDesk.Core.csproj" />
+    <ProjectReference Include="..\WhisperDesk.Transcription\WhisperDesk.Transcription.csproj" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Serilog.Extensions.Hosting" />

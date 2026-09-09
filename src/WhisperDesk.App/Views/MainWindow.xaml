@@ -75,7 +75,7 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
-                <TextBlock Grid.Row="3" Text="Phase 1A · local recording only" FontSize="11"
+                <TextBlock Grid.Row="3" Text="0.1 beta · local by default" FontSize="11"
                            Foreground="{StaticResource SecondaryTextBrush}" Margin="0,12,0,0" />
             </Grid>
         </Border>
@@ -214,6 +214,48 @@
                             <Button Content="{Binding PlayPauseLabel}" Command="{Binding PlayPauseCommand}" MinWidth="110" />
                             <Button Content="■  Stop" Command="{Binding StopPlaybackCommand}" Margin="10,0,0,0" />
                         </StackPanel>
+                        <Border Margin="0,24,0,0" Padding="18" Background="#121922" CornerRadius="9"
+                                DataContext="{Binding Transcription}">
+                            <StackPanel>
+                                <TextBlock Text="Local transcription" FontSize="16" FontWeight="SemiBold" />
+                                <TextBlock Text="Runs only after recording is complete. Models are downloaded only when you ask."
+                                           Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,4,0,16" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="2*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Model" Style="{StaticResource SectionLabel}" />
+                                        <ComboBox ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel}"
+                                                  DisplayMemberPath="DisplayLabel" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Language" Style="{StaticResource SectionLabel}" />
+                                        <ComboBox ItemsSource="{Binding Languages}" DisplayMemberPath="DisplayName"
+                                                  SelectedValuePath="Code" SelectedValue="{Binding SelectedLanguage}" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="{Binding SelectedModel.StateLabel}" Foreground="{StaticResource SecondaryTextBrush}"
+                                           Margin="0,7,0,0" />
+                                <ProgressBar Margin="0,14,0,0" Minimum="0" Maximum="1" Value="{Binding ProgressValue}"
+                                             IsIndeterminate="{Binding IsProgressIndeterminate}" />
+                                <TextBlock Text="{Binding StatusMessage}" Margin="0,9,0,0" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ErrorMessage}" Foreground="{StaticResource DangerBrush}" Margin="0,7,0,0"
+                                           TextWrapping="Wrap" Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVisibility}}" />
+                                <TextBlock Text="{Binding TranscriptSummary}" Foreground="{StaticResource AccentBrush}" Margin="0,7,0,0"
+                                           Visibility="{Binding HasTranscript, Converter={StaticResource BooleanToVisibility}}" />
+                                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                    <Button Content="Download model" Command="{Binding DownloadModelCommand}" IsEnabled="{Binding CanDownload}" />
+                                    <Button Content="Remove model" Command="{Binding DeleteModelCommand}" IsEnabled="{Binding CanDelete}" Margin="8,0,0,0" />
+                                    <Button Content="Transcribe" Command="{Binding TranscribeCommand}" IsEnabled="{Binding CanTranscribe}"
+                                            Margin="8,0,0,0" Background="{StaticResource AccentBrush}" Foreground="#07130F"
+                                            BorderBrush="{StaticResource AccentBrush}" />
+                                    <Button Content="Cancel" Command="{Binding CancelCommand}" IsEnabled="{Binding CanCancel}" Margin="8,0,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
                         <Separator Margin="0,24" Background="{StaticResource BorderBrush}" />
                         <Grid>
                             <Button Content="Open folder" Command="{Binding OpenFolderCommand}" HorizontalAlignment="Left" />

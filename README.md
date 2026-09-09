@@ -10,7 +10,7 @@ It follows a record-first workflow: capture reliable, source-separated audio fir
 - Record microphone and computer audio together on one real-world timeline.
 - Preserve `mic.wav`, `computer.wav`, and a conservative `mix.wav` playback file.
 - Browse and play completed recordings.
-- Run local post-recording transcription with separately labeled `You` and `Computer` segments. *(Checkpoint 1 in progress.)*
+- Run local post-recording transcription with separately labeled `You` and `Computer` segments.
 - Review, edit, search, copy, and export transcripts. *(Checkpoint 2 in progress.)*
 - Import existing WAV or MP3 audio. *(Checkpoint 2 in progress.)*
 
