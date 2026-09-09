@@ -1,0 +1,71 @@
+using WhisperDesk.Core.Models;
+using WhisperDesk.Core.Settings;
+using WhisperDesk.Core.Storage;
+
+namespace WhisperDesk.Tests;
+
+public sealed class SettingsTests
+{
+    [Fact]
+    public async Task Settings_SaveAndLoad()
+    {
+        using var temporary = new TemporaryDirectory();
+        var store = new JsonSettingsStore(new AppDataPaths(temporary.Path));
+        var expected = new ApplicationSettings
+        {
+            SelectedMicrophoneDeviceId = "mic-123",
+            SelectedMicrophoneFriendlyName = "USB microphone",
+            ComputerAudioMode = ComputerAudioMode.System,
+            SelectedOutputDeviceId = "render-456",
+            RememberedProcessName = "chrome",
+            WindowWidth = 1200,
+            WindowHeight = 800,
+        };
+
+        await store.SaveAsync(expected);
+        var actual = await store.LoadAsync();
+
+        Assert.Equal(expected.SelectedMicrophoneDeviceId, actual.SelectedMicrophoneDeviceId);
+        Assert.Equal(expected.ComputerAudioMode, actual.ComputerAudioMode);
+        Assert.Equal(expected.SelectedOutputDeviceId, actual.SelectedOutputDeviceId);
+        Assert.Equal(expected.RememberedProcessName, actual.RememberedProcessName);
+        Assert.Equal(expected.WindowWidth, actual.WindowWidth);
+    }
+
+    [Fact]
+    public async Task InvalidStoredEnum_ReturnsSafeDefaults()
+    {
+        using var temporary = new TemporaryDirectory();
+        var paths = new AppDataPaths(temporary.Path);
+        paths.EnsureCreated();
+        await File.WriteAllTextAsync(paths.SettingsFile, "{\"computerAudioMode\":\"not-a-mode\"}");
+
+        var actual = await new JsonSettingsStore(paths).LoadAsync();
+
+        Assert.Equal(ComputerAudioMode.None, actual.ComputerAudioMode);
+        Assert.Null(actual.SelectedMicrophoneDeviceId);
+    }
+
+    [Fact]
+    public void MissingRememberedMicrophone_IsShownAsUnavailableWithoutSubstitution()
+    {
+        AudioDeviceInfo[] devices = [AudioDeviceInfo.None, new("available", "Built-in mic")];
+
+        var result = DeviceSelectionResolver.ResolveMicrophone(devices, "missing-id", "USB mic");
+
+        Assert.Equal("missing-id", result.Selection.Id);
+        Assert.False(result.Selection.IsAvailable);
+        Assert.Contains("unavailable", result.Notice, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void MissingOutput_UsesVisibleFallbackAndReportsChange()
+    {
+        AudioDeviceInfo[] devices = [new("new-default", "Speakers")];
+
+        var result = DeviceSelectionResolver.ResolveOutput(devices, "gone", "Old headset");
+
+        Assert.Equal("new-default", result.Selection.Id);
+        Assert.Contains("Using Speakers", result.Notice, StringComparison.Ordinal);
+    }
+}

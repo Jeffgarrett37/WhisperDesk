@@ -1,0 +1,22 @@
+using WhisperDesk.Core.Models;
+
+namespace WhisperDesk.Core.Settings;
+
+public sealed class ApplicationSettings
+{
+    public string? SelectedMicrophoneDeviceId { get; set; }
+
+    public string? SelectedMicrophoneFriendlyName { get; set; }
+
+    public ComputerAudioMode ComputerAudioMode { get; set; } = ComputerAudioMode.None;
+
+    public string? SelectedOutputDeviceId { get; set; }
+
+    public string? SelectedOutputFriendlyName { get; set; }
+
+    public string? RememberedProcessName { get; set; }
+
+    public double? WindowWidth { get; set; }
+
+    public double? WindowHeight { get; set; }
+}

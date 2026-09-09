@@ -1,0 +1,16 @@
+root = true
+
+[*.cs]
+# Structured logging is intentionally direct and low-frequency in this desktop app.
+dotnet_diagnostic.CA1848.severity = none
+dotnet_diagnostic.CA1873.severity = none
+
+# The playback API mirrors NAudio's familiar Play/Pause/Stop vocabulary.
+dotnet_diagnostic.CA1716.severity = none
+
+# WPF binds this instance property; making it static would make it undiscoverable to the binding engine.
+dotnet_diagnostic.CA1822.severity = none
+
+[tests/**/*.cs]
+# Behavior-driven test names use underscores to separate scenario and outcome.
+dotnet_diagnostic.CA1707.severity = none

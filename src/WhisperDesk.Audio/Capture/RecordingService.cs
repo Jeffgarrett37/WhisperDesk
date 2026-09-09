@@ -1,0 +1,419 @@
+using Microsoft.Extensions.Logging;
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
+using WhisperDesk.Audio.Models;
+using WhisperDesk.Core.Models;
+using WhisperDesk.Core.Storage;
+
+namespace WhisperDesk.Audio.Capture;
+
+public sealed class RecordingService(
+    IRecordingStorage storage,
+    RecordingStateMachine stateMachine,
+    ILogger<RecordingService> logger) : IRecordingService
+{
+    private readonly SemaphoreSlim operationGate = new(1, 1);
+    private CaptureSession? session;
+    private string status = "Ready to record";
+    private bool disposed;
+
+    public RecordingProgress Progress
+    {
+        get
+        {
+            var currentSession = session;
+            return new RecordingProgress(
+                stateMachine.State,
+                currentSession?.Clock.Elapsed ?? LastRecording?.Duration ?? TimeSpan.Zero,
+                currentSession?.MicrophoneLevel ?? 0f,
+                currentSession?.ComputerLevel ?? 0f,
+                currentSession?.MicrophoneActive ?? false,
+                currentSession?.ComputerActive ?? false,
+                Volatile.Read(ref status),
+                currentSession?.Paths.DirectoryPath ?? LastRecording?.DirectoryPath);
+        }
+    }
+
+    public RecordingCatalogItem? LastRecording { get; private set; }
+
+    public async Task StartAsync(RecordingRequest request, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        request.Validate();
+        await operationGate.WaitAsync(cancellationToken);
+        try
+        {
+            stateMachine.TransitionTo(RecordingState.Preparing);
+            Volatile.Write(ref status, "Preparing audio sources…");
+            LastRecording = null;
+
+            if (request.ComputerAudioMode == ComputerAudioMode.Process && !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
+            {
+                throw new PlatformNotSupportedException("Specific-application audio requires Windows 10 build 19041 or later.");
+            }
+
+            var createdAt = DateTimeOffset.Now;
+            var recordingPaths = await storage.CreateSessionAsync(createdAt, cancellationToken);
+            var metadata = CreateMetadata(recordingPaths.Id, createdAt, request);
+            await storage.SaveMetadataAsync(recordingPaths, metadata, cancellationToken);
+
+            var sources = new List<CaptureSource>();
+            CaptureSession? pendingSession = null;
+            try
+            {
+                if (request.IsMicrophoneEnabled)
+                {
+                    var microphone = TryCreateMicrophone(request, recordingPaths, metadata, () => pendingSession?.IsStopping ?? false, cancellationToken);
+                    if (microphone is not null)
+                    {
+                        sources.Add(microphone);
+                    }
+                }
+
+                if (request.IsComputerAudioEnabled)
+                {
+                    var computer = await TryCreateComputerAudioAsync(request, recordingPaths, metadata, () => pendingSession?.IsStopping ?? false, cancellationToken);
+                    if (computer is not null)
+                    {
+                        sources.Add(computer);
+                    }
+                }
+
+                if (sources.Count == 0)
+                {
+                    throw new InvalidOperationException("No selected audio source could be opened. See the log for device errors.");
+                }
+
+                pendingSession = new CaptureSession(recordingPaths, request, metadata, sources, logger, ReportSourceIssue);
+                session = pendingSession;
+                var started = pendingSession.Start();
+                if (started == 0)
+                {
+                    throw new InvalidOperationException("No selected audio source could be started.");
+                }
+
+                stateMachine.TransitionTo(RecordingState.Recording);
+                metadata.State = RecordingState.Recording;
+                await storage.SaveMetadataAsync(recordingPaths, metadata, cancellationToken);
+                Volatile.Write(ref status, started == sources.Count ? "Recording" : "Recording with a source warning");
+                logger.LogInformation(
+                    "Recording {RecordingId} started at {Destination}; working format {WorkingFormat}",
+                    metadata.Id,
+                    recordingPaths.DirectoryPath,
+                    RealtimeSourceWriter.WorkingFormat);
+            }
+            catch
+            {
+                metadata.Errors.AddRange(pendingSession?.GetIssues() ?? []);
+                metadata.State = RecordingState.Error;
+                await storage.SaveMetadataAsync(recordingPaths, metadata, CancellationToken.None);
+                if (pendingSession is not null)
+                {
+                    await pendingSession.AbortAsync();
+                    pendingSession.Dispose();
+                }
+                else
+                {
+                    foreach (var source in sources)
+                    {
+                        source.Writer.Dispose();
+                        await source.DisposeAsync();
+                    }
+                }
+
+                session = null;
+                throw;
+            }
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Unable to start recording");
+            Volatile.Write(ref status, exception.Message);
+            if (stateMachine.CanTransitionTo(RecordingState.Error))
+            {
+                stateMachine.TransitionTo(RecordingState.Error);
+            }
+
+            throw;
+        }
+        finally
+        {
+            operationGate.Release();
+        }
+    }
+
+    public async Task<RecordingCatalogItem?> StopAsync(CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        await operationGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (stateMachine.State is not (RecordingState.Recording or RecordingState.Preparing) || session is null)
+            {
+                return LastRecording;
+            }
+
+            stateMachine.TransitionTo(RecordingState.Stopping);
+            Volatile.Write(ref status, "Finalizing recording…");
+            var currentSession = session;
+
+            try
+            {
+                var targetFrames = await currentSession.StopAndFinalizeSourcesAsync(cancellationToken);
+                var microphoneFile = currentSession.Sources.Any(source => source.Kind == CaptureSourceKind.Microphone)
+                    ? currentSession.Paths.MicrophoneFile
+                    : null;
+                var computerFile = currentSession.Sources.Any(source => source.Kind == CaptureSourceKind.Computer)
+                    ? currentSession.Paths.ComputerFile
+                    : null;
+
+                await SynchronizedMixWriter.CreateAsync(
+                    microphoneFile,
+                    computerFile,
+                    currentSession.Paths.MixFile,
+                    targetFrames,
+                    cancellationToken);
+
+                var metadata = currentSession.Metadata;
+                metadata.DurationMs = (long)Math.Round(targetFrames * 1000d / RealtimeSourceWriter.SampleRate);
+                metadata.MixFile = Path.GetFileName(currentSession.Paths.MixFile);
+                metadata.Errors.AddRange(currentSession.GetIssues());
+                metadata.State = RecordingState.Completed;
+                await storage.SaveMetadataAsync(currentSession.Paths, metadata, cancellationToken);
+
+                LastRecording = new RecordingCatalogItem(currentSession.Paths.DirectoryPath, metadata);
+                currentSession.Dispose();
+                session = null;
+                stateMachine.TransitionTo(RecordingState.Completed);
+                Volatile.Write(ref status, metadata.Errors.Count == 0 ? "Recording complete" : "Recording complete with warnings");
+                logger.LogInformation(
+                    "Recording {RecordingId} finalized: {DurationMs} ms at {Destination}",
+                    metadata.Id,
+                    metadata.DurationMs,
+                    currentSession.Paths.DirectoryPath);
+                return LastRecording;
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "Recording finalization failed");
+                currentSession.Metadata.Errors.Add(exception.Message);
+                currentSession.Metadata.State = RecordingState.Error;
+                await storage.SaveMetadataAsync(currentSession.Paths, currentSession.Metadata, CancellationToken.None);
+                currentSession.Dispose();
+                session = null;
+                stateMachine.TransitionTo(RecordingState.Error);
+                Volatile.Write(ref status, $"Recording could not be finalized: {exception.Message}");
+                throw;
+            }
+        }
+        finally
+        {
+            operationGate.Release();
+        }
+    }
+
+    public void Reset()
+    {
+        if (stateMachine.State is RecordingState.Completed or RecordingState.Error)
+        {
+            stateMachine.TransitionTo(RecordingState.Idle);
+            LastRecording = null;
+            Volatile.Write(ref status, "Ready to record");
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (disposed)
+        {
+            return;
+        }
+
+        if (stateMachine.State is RecordingState.Recording or RecordingState.Preparing)
+        {
+            await StopAsync();
+        }
+
+        await operationGate.WaitAsync();
+        try
+        {
+            disposed = true;
+        }
+        finally
+        {
+            operationGate.Release();
+            operationGate.Dispose();
+        }
+    }
+
+    private CaptureSource? TryCreateMicrophone(
+        RecordingRequest request,
+        RecordingPaths paths,
+        RecordingMetadata metadata,
+        Func<bool> isStopping,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var enumerator = new MMDeviceEnumerator();
+            var device = enumerator.GetDevice(request.Microphone.Id!);
+            try
+            {
+                var recorder = new WasapiRecorderBuilder()
+                    .WithDevice(device)
+                    .WithBufferLength(100)
+                    .WithMmcssThreadPriority("Audio")
+                    .Build();
+                var writer = new RealtimeSourceWriter(recorder.WaveFormat, paths.MicrophoneFile);
+                metadata.Microphone.File = Path.GetFileName(paths.MicrophoneFile);
+                metadata.Microphone.RecordedFormat = ToMetadata(RealtimeSourceWriter.WorkingFormat);
+                logger.LogInformation(
+                    "Selected microphone {DeviceName} ({DeviceId}); capture format {CaptureFormat}",
+                    request.Microphone.FriendlyName,
+                    request.Microphone.Id,
+                    recorder.WaveFormat);
+                return new CaptureSource(
+                    CaptureSourceKind.Microphone,
+                    "Microphone",
+                    recorder,
+                    writer,
+                    device,
+                    isStopping,
+                    ReportSourceIssue);
+            }
+            catch
+            {
+                device.Dispose();
+                throw;
+            }
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or System.Runtime.InteropServices.COMException)
+        {
+            var message = $"Microphone unavailable: {exception.Message}";
+            metadata.Errors.Add(message);
+            logger.LogError(exception, "Failed to open microphone {DeviceId}", request.Microphone.Id);
+            Volatile.Write(ref status, message);
+            return null;
+        }
+    }
+
+    private async Task<CaptureSource?> TryCreateComputerAudioAsync(
+        RecordingRequest request,
+        RecordingPaths paths,
+        RecordingMetadata metadata,
+        Func<bool> isStopping,
+        CancellationToken cancellationToken)
+    {
+        MMDevice? device = null;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            WasapiRecorder recorder;
+            if (request.ComputerAudioMode == ComputerAudioMode.System)
+            {
+                using var enumerator = new MMDeviceEnumerator();
+                device = enumerator.GetDevice(request.OutputDevice!.Id!);
+                recorder = new WasapiRecorderBuilder()
+                    .WithDevice(device)
+                    .WithLoopbackCapture()
+                    .WithPollingSync()
+                    .WithBufferLength(100)
+                    .WithMmcssThreadPriority("Audio")
+                    .Build();
+                logger.LogInformation(
+                    "Selected system output {DeviceName} ({DeviceId}); capture format {CaptureFormat}",
+                    request.OutputDevice.FriendlyName,
+                    request.OutputDevice.Id,
+                    recorder.WaveFormat);
+            }
+            else
+            {
+                var process = request.Process!;
+                recorder = await new WasapiRecorderBuilder()
+                    .WithProcessLoopback((uint)process.ProcessId, ProcessLoopbackMode.IncludeTargetProcessTree)
+                    .WithFormat(RealtimeSourceWriter.WorkingFormat)
+                    .WithBufferLength(100)
+                    .WithMmcssThreadPriority("Audio")
+                    .BuildAsync();
+                logger.LogInformation(
+                    "Selected process {ProcessName} ({ProcessId}, {ExecutablePath}); capture format {CaptureFormat}",
+                    process.ProcessName,
+                    process.ProcessId,
+                    process.ExecutablePath,
+                    recorder.WaveFormat);
+            }
+
+            try
+            {
+                var writer = new RealtimeSourceWriter(recorder.WaveFormat, paths.ComputerFile);
+                metadata.ComputerAudio.File = Path.GetFileName(paths.ComputerFile);
+                metadata.ComputerAudio.RecordedFormat = ToMetadata(RealtimeSourceWriter.WorkingFormat);
+                return new CaptureSource(
+                    CaptureSourceKind.Computer,
+                    "Computer audio",
+                    recorder,
+                    writer,
+                    device,
+                    isStopping,
+                    ReportSourceIssue);
+            }
+            catch
+            {
+                await recorder.DisposeAsync();
+                device?.Dispose();
+                device = null;
+                throw;
+            }
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or System.Runtime.InteropServices.COMException)
+        {
+            device?.Dispose();
+            var message = $"Computer audio unavailable: {exception.Message}";
+            metadata.Errors.Add(message);
+            logger.LogError(exception, "Failed to open {ComputerAudioMode} computer audio", request.ComputerAudioMode);
+            Volatile.Write(ref status, message);
+            return null;
+        }
+    }
+
+    private void ReportSourceIssue(string message, Exception? exception)
+    {
+        var detail = exception is null ? message : $"{message}: {exception.Message}";
+        session?.AddIssue(detail);
+        Volatile.Write(ref status, detail);
+        if (exception is null)
+        {
+            logger.LogWarning("{SourceIssue}", message);
+        }
+        else
+        {
+            logger.LogError(exception, "{SourceIssue}", message);
+        }
+    }
+
+    private static RecordingMetadata CreateMetadata(string id, DateTimeOffset createdAt, RecordingRequest request) => new()
+    {
+        Id = id,
+        CreatedAt = createdAt,
+        State = RecordingState.Preparing,
+        Microphone = new MicrophoneMetadata
+        {
+            Enabled = request.IsMicrophoneEnabled,
+            DeviceId = request.Microphone.Id,
+            FriendlyName = request.Microphone.FriendlyName,
+        },
+        ComputerAudio = new ComputerAudioMetadata
+        {
+            Mode = request.ComputerAudioMode,
+            DeviceId = request.OutputDevice?.Id,
+            FriendlyName = request.OutputDevice?.FriendlyName,
+            ProcessName = request.Process?.ProcessName,
+            ProcessId = request.Process?.ProcessId,
+            ExecutablePath = request.Process?.ExecutablePath,
+        },
+    };
+
+    private static WaveFormatMetadata ToMetadata(WaveFormat format) =>
+        new(format.SampleRate, format.Channels, format.BitsPerSample, format.Encoding.ToString());
+}
