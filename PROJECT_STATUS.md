@@ -58,6 +58,10 @@ Status: Complete (2026-09-09)
 - Full details and validation numbers are in `docs/CODEX_PROGRESS.md`.
 - Commit: see this checkpoint's commit (`feat: complete transcript and recording library experience`).
 
+### Post-checkpoint-2 review and fixes
+
+A high-effort multi-agent code review of the checkpoint 2 commit found and (after independent verification) fixed 10 issues the same day: a cross-recording transcript-save race, a delete-while-transcribing race, selection/new-recording races during in-progress commands, an uncaught-exception path in the transcript-status probe that could disable live UI polling, a trim mismatch that hid whitespace-only edits from the "edited" indicator, a rename that could desync on a failed save, sequential (now concurrent) status probing, a full-collection-rebuild-per-keystroke UI cost, and dead code around the library-refresh pattern. 11 new regression tests were added. Details and the fix-by-fix mapping are in `docs/CODEX_PROGRESS.md`.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.

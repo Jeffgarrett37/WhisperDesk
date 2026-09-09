@@ -107,5 +107,15 @@ public sealed class TranscriptRepository : ITranscriptRepository
         {
             return null;
         }
+        catch (InvalidOperationException)
+        {
+            // schemaVersion/status present but the wrong JSON type (e.g. hand-edited or externally produced).
+            return null;
+        }
+        catch (FormatException)
+        {
+            // schemaVersion a number but not a valid Int32 representation.
+            return null;
+        }
     }
 }

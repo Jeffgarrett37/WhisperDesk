@@ -78,6 +78,21 @@ public sealed class TranscriptTests
         Assert.Null(await repository.TryGetStatusAsync(temporary.Path));
     }
 
+    [Theory]
+    [InlineData("{\"schemaVersion\":\"1\",\"status\":\"Complete\"}")]
+    [InlineData("{\"schemaVersion\":1,\"status\":42}")]
+    [InlineData("{\"schemaVersion\":1.5,\"status\":\"Complete\"}")]
+    public async Task Repository_TryGetStatusAsync_ReturnsNullForWrongJsonType(string content)
+    {
+        using var temporary = new TemporaryDirectory();
+        var repository = new TranscriptRepository();
+        await File.WriteAllTextAsync(Path.Combine(temporary.Path, "transcript.json"), content);
+
+        // Must not throw: schemaVersion/status present but the wrong JSON type (e.g. hand-edited)
+        // used to escape TryGetStatusAsync's catch clauses and break the whole library refresh.
+        Assert.Null(await repository.TryGetStatusAsync(temporary.Path));
+    }
+
     [Fact]
     public void Merger_OrdersTimestampsAndPreservesOverlaps()
     {

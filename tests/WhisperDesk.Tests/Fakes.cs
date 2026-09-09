@@ -197,6 +197,71 @@ internal sealed class StubModelManager : IModelManager
     }
 }
 
+/// <summary>
+/// A transcription engine whose completion is controlled by the test via <see cref="Release"/>,
+/// used to deterministically reproduce races between an in-flight transcription and a recording switch.
+/// Deliberately does not honor <paramref name="cancellationToken"/> in <see cref="TranscribeAsync"/>: it
+/// models a native inference call already committed past the point where cooperative cancellation would
+/// take effect, which is the exact realistic window the reproduced race depends on.
+/// </summary>
+internal sealed class GatedTranscriptionEngine : ITranscriptionEngine
+{
+    private readonly TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public void Release() => gate.TrySetResult();
+
+    public async Task<Transcript> TranscribeAsync(
+        TranscriptionRequest request,
+        IProgress<TranscriptionProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        await gate.Task;
+        return new Transcript
+        {
+            RecordingId = request.RecordingId,
+            GeneratedAt = DateTimeOffset.Now,
+            Model = request.Model,
+            Language = request.Language,
+            DurationMs = (long)request.Duration.TotalMilliseconds,
+            Status = TranscriptStatus.Complete,
+            Segments =
+            [
+                new TranscriptSegment
+                {
+                    Id = "gated-seg-1",
+                    Source = request.SingleTrackSource,
+                    Start = TimeSpan.Zero,
+                    End = TimeSpan.FromSeconds(1),
+                    OriginalText = "Gated text",
+                    Text = "Gated text",
+                },
+            ],
+        };
+    }
+}
+
+/// <summary>
+/// Wraps a real <see cref="ITranscriptRepository"/> for TryLoadAsync, but records SaveAsync's arguments
+/// and completes without honoring the cancellation token, so a test can observe exactly which directory
+/// a save targeted even when the caller's token is already cancelled by the time SaveAsync is reached.
+/// </summary>
+internal sealed class SaveDestinationSpyTranscriptRepository(ITranscriptRepository inner) : ITranscriptRepository
+{
+    public string? LastSavedDirectory { get; private set; }
+
+    public Task SaveAsync(string recordingDirectory, Transcript transcript, CancellationToken cancellationToken = default)
+    {
+        LastSavedDirectory = recordingDirectory;
+        return Task.CompletedTask;
+    }
+
+    public Task<Transcript?> TryLoadAsync(string recordingDirectory, CancellationToken cancellationToken = default) =>
+        inner.TryLoadAsync(recordingDirectory, cancellationToken);
+
+    public Task<TranscriptStatus?> TryGetStatusAsync(string recordingDirectory, CancellationToken cancellationToken = default) =>
+        inner.TryGetStatusAsync(recordingDirectory, cancellationToken);
+}
+
 internal sealed class StubTranscriptionEngine : ITranscriptionEngine
 {
     public Task<Transcript> TranscribeAsync(

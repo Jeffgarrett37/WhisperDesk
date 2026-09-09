@@ -190,6 +190,12 @@ public partial class TranscriptionViewModel(
             return;
         }
 
+        // Captured once, up front: `recording` is a mutable field that LoadRecordingAsync can reassign
+        // (or null out) if the user switches recordings while this transcription is still awaiting I/O.
+        // Everything below must use these locals, not the field, once execution can be interleaved.
+        var recordingId = recording.Metadata.Id;
+        var recordingDirectory = recording.DirectoryPath;
+
         activeOperation = new CancellationTokenSource();
         IsTranscribing = true;
         IsProgressIndeterminate = true;
@@ -207,8 +213,8 @@ public partial class TranscriptionViewModel(
                 ? ResolveSourcePath(recording.DirectoryPath, metadata.ComputerAudio.File)
                 : null;
             var request = new TranscriptionRequest(
-                metadata.Id,
-                recording.DirectoryPath,
+                recordingId,
+                recordingDirectory,
                 microphonePath,
                 computerPath,
                 recording.Duration,
@@ -223,22 +229,36 @@ public partial class TranscriptionViewModel(
             });
 
             var generated = await transcriptionEngine.TranscribeAsync(request, progress, activeOperation.Token);
-            await transcriptRepository.SaveAsync(recording.DirectoryPath, generated, activeOperation.Token);
-            Transcript = generated;
-            StatusMessage = generated.Status == TranscriptStatus.Complete
-                ? "Transcription complete"
-                : "Transcription completed partially. See the reported source error.";
-            ErrorMessage = generated.Errors.Count == 0 ? null : string.Join(Environment.NewLine, generated.Errors);
+            await transcriptRepository.SaveAsync(recordingDirectory, generated, activeOperation.Token);
+
+            // The user may have switched to a different recording while this awaited; only reflect the
+            // result in the UI if the recording this transcription was for is still the one loaded. The
+            // transcript is already correctly saved to `recordingDirectory` above regardless.
+            if (recording?.Metadata.Id == recordingId)
+            {
+                Transcript = generated;
+                StatusMessage = generated.Status == TranscriptStatus.Complete
+                    ? "Transcription complete"
+                    : "Transcription completed partially. See the reported source error.";
+                ErrorMessage = generated.Errors.Count == 0 ? null : string.Join(Environment.NewLine, generated.Errors);
+            }
         }
         catch (OperationCanceledException)
         {
-            StatusMessage = "Transcription canceled. The existing transcript was preserved.";
+            if (recording?.Metadata.Id == recordingId)
+            {
+                StatusMessage = "Transcription canceled. The existing transcript was preserved.";
+            }
         }
         catch (Exception exception)
         {
-            ErrorMessage = $"Transcription failed: {exception.Message}";
-            StatusMessage = "Transcription failed. The recording and existing transcript are safe.";
-            logger.LogError(exception, "Transcription failed for recording {RecordingId}", recording.Metadata.Id);
+            if (recording?.Metadata.Id == recordingId)
+            {
+                ErrorMessage = $"Transcription failed: {exception.Message}";
+                StatusMessage = "Transcription failed. The recording and existing transcript are safe.";
+            }
+
+            logger.LogError(exception, "Transcription failed for recording {RecordingId}", recordingId);
         }
         finally
         {

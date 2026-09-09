@@ -194,9 +194,11 @@ public partial class MainWindowViewModel : ObservableObject
         !string.IsNullOrWhiteSpace(RecordingName) &&
         !string.Equals(RecordingName.Trim(), CurrentRecording.DisplayName, StringComparison.Ordinal);
 
-    public bool CanDeleteRecording => CurrentRecording is not null && !IsBusy;
+    public bool CanDeleteRecording => CurrentRecording is not null && !IsBusy && !Transcription.IsBusy;
 
     public bool CanImportRecording => !IsBusy && IsSourceSelectionEnabled;
+
+    public bool IsLibraryActionEnabled => !IsBusy;
 
     public async Task InitializeAsync()
     {
@@ -377,7 +379,7 @@ public partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     private async Task SelectRecordingAsync(RecordingListItemViewModel? item)
     {
-        if (item is null || IsRecordingVisible)
+        if (item is null || IsRecordingVisible || IsBusy)
         {
             return;
         }
@@ -434,6 +436,11 @@ public partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     private void NewRecording()
     {
+        if (IsBusy)
+        {
+            return;
+        }
+
         Transcription.CancelCommand.Execute(null);
         playbackService.Stop();
         CurrentRecording = null;
@@ -489,6 +496,21 @@ public partial class MainWindowViewModel : ObservableObject
         try
         {
             Transcription.CancelCommand.Execute(null);
+            if (Transcription.TranscribeCommand.ExecutionTask is { IsCompleted: false } transcribeTask)
+            {
+                try
+                {
+                    await transcribeTask;
+                }
+                catch (Exception exception)
+                {
+                    logger.LogInformation(
+                        exception,
+                        "In-flight transcription for {RecordingId} ended while its recording was being deleted",
+                        recording.Metadata.Id);
+                }
+            }
+
             await playbackService.CloseAsync();
             await recordingStorage.DeleteAsync(recording);
             CurrentRecording = null;
@@ -613,15 +635,26 @@ public partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(CanRenameRecording));
         OnPropertyChanged(nameof(CanDeleteRecording));
         OnPropertyChanged(nameof(CanImportRecording));
+        OnPropertyChanged(nameof(IsLibraryActionEnabled));
     }
 
     private void OnTranscriptionPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(TranscriptionViewModel.IsBusy))
+        {
+            // Deleting the open recording must not race an in-flight transcription's file access.
+            OnPropertyChanged(nameof(CanDeleteRecording));
+            return;
+        }
+
         if (e.PropertyName != nameof(TranscriptionViewModel.Transcript) || CurrentRecording is null)
         {
             return;
         }
 
+        // Safe as a targeted, in-place patch (unlike rename/delete/import, which reload the whole
+        // library): this only touches a display-only field on the row already resolved by Metadata.Id,
+        // so it doesn't depend on CurrentRecording and the library row being the same object instance.
         if (recordingItemsById.TryGetValue(CurrentRecording.Metadata.Id, out var item))
         {
             item.TranscriptStatus = Transcription.Transcript?.Status;
@@ -679,18 +712,26 @@ public partial class MainWindowViewModel : ObservableObject
 
     private async Task RefreshHistoryAsync()
     {
+        // Reloads the full library from disk after any single-recording mutation (rename/delete/import/
+        // stop). RecordingCatalogItem/RecordingMetadata have no stable identity guarantee across the app
+        // (CurrentRecording and a library row are not always the same object instance), so a full reload
+        // is the one mechanism that keeps every view of a recording's data consistent, rather than trying
+        // to patch rows in place.
         var history = await recordingStorage.GetHistoryAsync();
         allRecordings.Clear();
         allRecordings.AddRange(history);
 
+        // Per-recording status reads are independent disk I/O; run them concurrently instead of one at a time.
+        var statusResults = await Task.WhenAll(history.Select(async recording =>
+            (Recording: recording, Status: await transcriptRepository.TryGetStatusAsync(recording.DirectoryPath))));
+
         recordingItemsById.Clear();
-        foreach (var recording in history)
+        foreach (var result in statusResults)
         {
-            var item = new RecordingListItemViewModel(recording)
+            recordingItemsById[result.Recording.Metadata.Id] = new RecordingListItemViewModel(result.Recording)
             {
-                TranscriptStatus = await transcriptRepository.TryGetStatusAsync(recording.DirectoryPath),
+                TranscriptStatus = result.Status,
             };
-            recordingItemsById[recording.Metadata.Id] = item;
         }
 
         ApplyLibraryFilter();
@@ -699,12 +740,38 @@ public partial class MainWindowViewModel : ObservableObject
     private void ApplyLibraryFilter()
     {
         var filtered = RecordingLibraryQuery.Apply(allRecordings, LibrarySearchText, LibrarySortOrder);
-        Recordings.Clear();
+        var desired = new List<RecordingListItemViewModel>(filtered.Count);
         foreach (var recording in filtered)
         {
             if (recordingItemsById.TryGetValue(recording.Metadata.Id, out var item))
             {
-                Recordings.Add(item);
+                desired.Add(item);
+            }
+        }
+
+        // Sync Recordings to `desired` with targeted Remove/Insert/Move instead of Clear+rebuild, so the
+        // bound ListBox gets granular change notifications instead of one Reset per keystroke (which would
+        // otherwise discard/regenerate every row's visuals and reset scroll position on every search edit).
+        var desiredSet = new HashSet<RecordingListItemViewModel>(desired);
+        for (var index = Recordings.Count - 1; index >= 0; index--)
+        {
+            if (!desiredSet.Contains(Recordings[index]))
+            {
+                Recordings.RemoveAt(index);
+            }
+        }
+
+        for (var index = 0; index < desired.Count; index++)
+        {
+            var item = desired[index];
+            var currentIndex = Recordings.IndexOf(item);
+            if (currentIndex < 0)
+            {
+                Recordings.Insert(index, item);
+            }
+            else if (currentIndex != index)
+            {
+                Recordings.Move(currentIndex, index);
             }
         }
     }
@@ -771,6 +838,7 @@ public partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(CanRenameRecording));
         OnPropertyChanged(nameof(CanDeleteRecording));
         OnPropertyChanged(nameof(CanImportRecording));
+        OnPropertyChanged(nameof(IsLibraryActionEnabled));
     }
 }
 

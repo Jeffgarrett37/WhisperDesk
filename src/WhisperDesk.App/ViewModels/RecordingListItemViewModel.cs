@@ -36,14 +36,6 @@ public sealed partial class RecordingListItemViewModel : ObservableObject
         _ => string.Empty,
     };
 
-    public void Refresh()
-    {
-        OnPropertyChanged(nameof(NameLabel));
-        OnPropertyChanged(nameof(DateLabel));
-        OnPropertyChanged(nameof(TimeLabel));
-        OnPropertyChanged(nameof(DurationLabel));
-    }
-
     partial void OnTranscriptStatusChanged(TranscriptStatus? value)
     {
         _ = value;

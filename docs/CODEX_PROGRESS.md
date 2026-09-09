@@ -57,3 +57,21 @@ Status: Complete (2026-09-09)
 Validation: `restore`/`build`/`test` all clean — Release x64 build completed with 0 warnings and 0 errors; all 60 tests passed, up from 26 (34 new: 6 `RecordingLibraryQuery`, 5 `RecordingStorage` rename/delete, 6 broadened `RecordingImport`, 4 `TryGetStatusAsync`, 6 `TranscriptionViewModel`, 7 `MainWindowViewModel`). A controlled WPF launch after the .NET runtime was installed on this machine produced a live main window titled "WhisperDesk", enumerated one real capture endpoint, one render endpoint, and eight visible applications, logged no error/exception/fatal entries, and closed cleanly via `CloseMainWindow()` within the timeout.
 
 Not tested in this session: MP3 import (see above), actual recording/playback through hardware, model download, and native Whisper inference — unchanged from prior checkpoints and out of scope for checkpoint 2.
+
+## Post-checkpoint-2 review and fixes
+
+Status: Complete (2026-09-09), same day as checkpoint 2
+
+A high-effort multi-agent review of the checkpoint 2 commit (`c0e9ba9`) surfaced 10 findings — 7 correctness bugs, 2 efficiency issues, and 1 architectural/dead-code issue — all independently verified against the actual source before being reported. All 10 were fixed in the same session:
+
+- **Delete-while-transcribing race**: `CanDeleteRecording` now also checks `Transcription.IsBusy`; `DeleteRecordingAsync` now actually awaits the in-flight `TranscribeCommand.ExecutionTask` (observing and logging any exception) instead of firing a cancellation request and immediately deleting the directory.
+- **Selection/New-Recording races**: `SelectRecordingAsync` and `NewRecording()` now guard on `IsBusy`; the sidebar recording buttons and "New recording" button now bind `IsEnabled` to a new `IsLibraryActionEnabled` property so they visually disable during an in-flight rename/delete/import.
+- **Cross-recording transcript-save race**: `TranscriptionViewModel.TranscribeAsync` now captures the recording's id/directory into locals before any `await`, and uses those locals (not the mutable `recording` field) for the save call, error logging, and for deciding whether to update the UI's displayed transcript — so switching recordings mid-transcription can no longer save the wrong recording's transcript into another recording's folder.
+- **`TryGetStatusAsync` uncaught exceptions**: now also catches `InvalidOperationException`/`FormatException` from a malformed `schemaVersion`/`status` field, matching the same tolerant behavior as `TryLoadAsync`, so one bad file can no longer abort the whole library refresh (and, at startup, permanently skip starting the live-polling timer).
+- **`HasEdit` trim mismatch**: no longer trims before comparing, so a whitespace/newline-only edit is correctly flagged as edited.
+- **`RenameAsync` mutate-before-persist**: the in-memory name is now reverted if the metadata write fails, so a failed rename can be retried instead of silently disabling the Rename button.
+- **Sequential status probing**: `RefreshHistoryAsync` now reads every recording's transcript status concurrently via `Task.WhenAll` instead of one at a time.
+- **Full collection rebuild per keystroke**: `ApplyLibraryFilter` now syncs the `Recordings` collection with targeted Remove/Insert/Move instead of `Clear()`+rebuild, so the bound `ListBox` no longer discards and regenerates every row (and loses scroll position) on every search keystroke.
+- **Dead code / undocumented full-reload pattern**: removed the unused `RecordingListItemViewModel.Refresh()` method and added code comments explaining why rename/delete/import deliberately reload the whole library (no stable object identity between `CurrentRecording` and a library row) while the transcript-status patch after a transcription is a safe, narrower exception (keyed by id, touches only a display field).
+
+11 new regression tests were added covering these fixes (including a deterministic reproduction of the cross-recording save race via a gated fake transcription engine and a save-destination spy repository). Full validation re-run after the fixes: Release x64 build 0 warnings/0 errors, all 71 tests passing (up from 60), and a repeated WPF startup/shutdown smoke test with no logged errors.

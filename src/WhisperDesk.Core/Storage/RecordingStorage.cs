@@ -101,7 +101,7 @@ public sealed class RecordingStorage(AppDataPaths appDataPaths) : IRecordingStor
         return results.OrderByDescending(item => item.Metadata.CreatedAt).ToArray();
     }
 
-    public Task RenameAsync(
+    public async Task RenameAsync(
         RecordingCatalogItem recording,
         string name,
         CancellationToken cancellationToken = default)
@@ -113,11 +113,22 @@ public sealed class RecordingStorage(AppDataPaths appDataPaths) : IRecordingStor
             throw new ArgumentException("Recording name cannot be empty.", nameof(name));
         }
 
+        var previousName = recording.Metadata.Name;
         recording.Metadata.Name = normalized;
-        return SaveMetadataAsync(
-            new RecordingPaths(recording.Metadata.Id, recording.DirectoryPath),
-            recording.Metadata,
-            cancellationToken);
+        try
+        {
+            await SaveMetadataAsync(
+                new RecordingPaths(recording.Metadata.Id, recording.DirectoryPath),
+                recording.Metadata,
+                cancellationToken);
+        }
+        catch
+        {
+            // The write failed; revert the in-memory name so the caller's own state (and any
+            // equality/comparison against it, such as a "can retry" check) reflects reality.
+            recording.Metadata.Name = previousName;
+            throw;
+        }
     }
 
     public Task DeleteAsync(RecordingCatalogItem recording, CancellationToken cancellationToken = default)

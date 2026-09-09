@@ -31,7 +31,7 @@ public partial class TranscriptSegmentViewModel : ObservableObject
         ? Segment.Start.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture)
         : Segment.Start.ToString(@"mm\:ss", CultureInfo.InvariantCulture);
 
-    public bool HasEdit => !string.Equals(Text.Trim(), Segment.OriginalText, StringComparison.Ordinal);
+    public bool HasEdit => !string.Equals(Text, Segment.OriginalText, StringComparison.Ordinal);
 
     partial void OnTextChanged(string value)
     {

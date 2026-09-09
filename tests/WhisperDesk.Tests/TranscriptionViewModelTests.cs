@@ -59,6 +59,18 @@ public sealed class TranscriptionViewModelTests
     }
 
     [Fact]
+    public async Task Segment_WhitespaceOnlyChange_StillFlaggedAsEdited()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+        var segment = fixture.ViewModel.Segments[0];
+        var original = segment.Text;
+
+        segment.Text = original + " ";
+
+        Assert.True(segment.HasEdit);
+    }
+
+    [Fact]
     public async Task CopyTranscript_CopiesTimestampedText_AndCopyPlainText_CopiesPlainText()
     {
         await using var fixture = await Fixture.CreateWithTranscriptAsync();
@@ -98,6 +110,44 @@ public sealed class TranscriptionViewModelTests
         Assert.Equal(segment, fixture.ViewModel.SelectedTranscriptSegment);
     }
 
+    [Fact]
+    public async Task TranscribeAsync_RecordingSwitchedMidTranscription_SavesUnderOriginalRecordingOnly()
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var recordingA = await Fixture.CreateRecordingAsync(storage, "Recording A");
+        var recordingB = await Fixture.CreateRecordingAsync(storage, "Recording B");
+
+        var transcriptRepository = new SaveDestinationSpyTranscriptRepository(new TranscriptRepository());
+        var engine = new GatedTranscriptionEngine();
+        var viewModel = new TranscriptionViewModel(
+            new StubModelManager(),
+            engine,
+            transcriptRepository,
+            new TranscriptExporter(),
+            new FakePlaybackService(),
+            new FakeDesktopDialogService(),
+            new FakeClipboardService(),
+            NullLogger<TranscriptionViewModel>.Instance);
+
+        await viewModel.LoadRecordingAsync(recordingA, TranscriptionModel.SmallEn, "auto");
+        var transcribeTask = viewModel.TranscribeCommand.ExecuteAsync(null);
+
+        // Simulate the user switching to a different recording while A's transcription is still in
+        // flight (this also requests cancellation of A's operation, which the gated engine and the spy
+        // repository both deliberately don't honor in time, reproducing the realistic race window).
+        await viewModel.LoadRecordingAsync(recordingB, TranscriptionModel.SmallEn, "auto");
+
+        engine.Release();
+        await transcribeTask;
+
+        Assert.Equal(recordingA.DirectoryPath, transcriptRepository.LastSavedDirectory);
+        // The UI now shows B; it must not have been overwritten with A's just-completed transcript.
+        Assert.Null(viewModel.Transcript);
+
+        viewModel.Dispose();
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private Fixture(
@@ -132,16 +182,14 @@ public sealed class TranscriptionViewModelTests
 
         public FakePlaybackService Playback { get; }
 
-        public static async Task<Fixture> CreateWithTranscriptAsync()
+        public static async Task<RecordingCatalogItem> CreateRecordingAsync(RecordingStorage storage, string name)
         {
-            var temporary = new TemporaryDirectory();
-            var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
             var paths = await storage.CreateSessionAsync(DateTimeOffset.Now);
             var metadata = new RecordingMetadata
             {
                 Id = paths.Id,
                 CreatedAt = DateTimeOffset.Now,
-                Name = "Test recording",
+                Name = name,
                 State = RecordingState.Completed,
                 DurationMs = 4_000,
                 MixFile = "mix.wav",
@@ -150,7 +198,14 @@ public sealed class TranscriptionViewModelTests
             };
             await File.WriteAllBytesAsync(paths.MixFile, [0]);
             await storage.SaveMetadataAsync(paths, metadata);
-            var recording = new RecordingCatalogItem(paths.DirectoryPath, metadata);
+            return new RecordingCatalogItem(paths.DirectoryPath, metadata);
+        }
+
+        public static async Task<Fixture> CreateWithTranscriptAsync()
+        {
+            var temporary = new TemporaryDirectory();
+            var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+            var recording = await CreateRecordingAsync(storage, "Test recording");
 
             var transcriptRepository = new TranscriptRepository();
             var transcriptExporter = new TranscriptExporter();

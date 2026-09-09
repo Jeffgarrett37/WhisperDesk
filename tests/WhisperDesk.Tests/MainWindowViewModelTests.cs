@@ -4,6 +4,7 @@ using WhisperDesk.Audio.Import;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Core.Storage;
 using WhisperDesk.Transcription;
+using WhisperDesk.Transcription.Models;
 
 namespace WhisperDesk.Tests;
 
@@ -119,6 +120,98 @@ public sealed class MainWindowViewModelTests
 
         Assert.True(fixture.ViewModel.Recordings.Single().HasTranscriptStatus);
         Assert.Equal("Transcribed", fixture.ViewModel.Recordings.Single().TranscriptStatusLabel);
+    }
+
+    [Fact]
+    public async Task ApplyLibraryFilter_PreservesItemIdentityAcrossFilterChanges()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.CreateCompletedRecordingAsync("Alpha");
+        await fixture.CreateCompletedRecordingAsync("Beta");
+        await fixture.ViewModel.InitializeAsync();
+
+        var originalItem = fixture.ViewModel.Recordings.Single(item => item.NameLabel == "Alpha");
+
+        fixture.ViewModel.LibrarySearchText = "al";
+        var filteredItem = Assert.Single(fixture.ViewModel.Recordings);
+        Assert.Same(originalItem, filteredItem);
+
+        fixture.ViewModel.LibrarySearchText = string.Empty;
+        Assert.Equal(2, fixture.ViewModel.Recordings.Count);
+        Assert.Contains(originalItem, fixture.ViewModel.Recordings);
+    }
+
+    [Fact]
+    public async Task RefreshHistoryAsync_AssignsCorrectStatusPerRecording()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var transcribedRecording = await fixture.CreateCompletedRecordingAsync("Has Transcript");
+        var plainRecording = await fixture.CreateCompletedRecordingAsync("No Transcript");
+        var transcriptRepository = new TranscriptRepository();
+        await transcriptRepository.SaveAsync(transcribedRecording.DirectoryPath, new Transcript
+        {
+            RecordingId = transcribedRecording.Metadata.Id,
+            GeneratedAt = DateTimeOffset.Now,
+            Language = "auto",
+            Status = TranscriptStatus.Complete,
+        });
+
+        await fixture.ViewModel.InitializeAsync();
+
+        var transcribedItem = fixture.ViewModel.Recordings.Single(item => item.Item.Metadata.Id == transcribedRecording.Metadata.Id);
+        var plainItem = fixture.ViewModel.Recordings.Single(item => item.Item.Metadata.Id == plainRecording.Metadata.Id);
+
+        Assert.True(transcribedItem.HasTranscriptStatus);
+        Assert.False(plainItem.HasTranscriptStatus);
+    }
+
+    [Fact]
+    public async Task CanDeleteRecording_FalseWhileTranscriptionIsBusy()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Busy During Transcription");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+        Assert.True(fixture.ViewModel.CanDeleteRecording);
+
+        fixture.ViewModel.Transcription.IsTranscribing = true;
+
+        Assert.False(fixture.ViewModel.CanDeleteRecording);
+
+        fixture.ViewModel.Transcription.IsTranscribing = false;
+
+        Assert.True(fixture.ViewModel.CanDeleteRecording);
+    }
+
+    [Fact]
+    public async Task SelectRecording_WhileBusy_DoesNotChangeCurrentRecording()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recordingA = await fixture.CreateCompletedRecordingAsync("A");
+        var recordingB = await fixture.CreateCompletedRecordingAsync("B");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recordingA);
+
+        fixture.ViewModel.IsBusy = true;
+        var itemB = fixture.ViewModel.Recordings.Single(item => item.Item.Metadata.Id == recordingB.Metadata.Id);
+        await fixture.ViewModel.SelectRecordingCommand.ExecuteAsync(itemB);
+
+        Assert.Equal(recordingA.Metadata.Id, fixture.ViewModel.CurrentRecording?.Metadata.Id);
+    }
+
+    [Fact]
+    public async Task NewRecording_WhileBusy_DoesNotClearCurrentRecording()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Keep Selected");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+
+        fixture.ViewModel.IsBusy = true;
+        fixture.ViewModel.NewRecordingCommand.Execute(null);
+
+        Assert.NotNull(fixture.ViewModel.CurrentRecording);
+        Assert.Equal(recording.Metadata.Id, fixture.ViewModel.CurrentRecording!.Metadata.Id);
     }
 
     private static void WriteMonoPcmWave(string path)

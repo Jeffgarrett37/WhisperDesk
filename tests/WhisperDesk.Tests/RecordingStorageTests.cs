@@ -97,6 +97,26 @@ public sealed class RecordingStorageTests
     }
 
     [Fact]
+    public async Task RenameAsync_SaveFailure_RevertsInMemoryName()
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var paths = await storage.CreateSessionAsync(DateTimeOffset.Now);
+        var metadata = CreateMetadata(paths.Id, RecordingState.Completed);
+        metadata.Name = "Original";
+        var recording = new RecordingCatalogItem(paths.DirectoryPath, metadata);
+
+        // Replace the recording directory with a plain file so SaveMetadataAsync's
+        // Directory.CreateDirectory(paths.DirectoryPath) throws deterministically.
+        Directory.Delete(paths.DirectoryPath);
+        await File.WriteAllTextAsync(paths.DirectoryPath, "not a directory");
+
+        await Assert.ThrowsAnyAsync<Exception>(() => storage.RenameAsync(recording, "New Name"));
+
+        Assert.Equal("Original", recording.Metadata.Name);
+    }
+
+    [Fact]
     public async Task DeleteAsync_RemovesDirectoryAndDropsFromHistory()
     {
         using var temporary = new TemporaryDirectory();

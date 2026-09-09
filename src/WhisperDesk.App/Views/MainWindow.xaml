@@ -69,7 +69,9 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <Button Command="{Binding DataContext.SelectRecordingCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                    CommandParameter="{Binding}" Background="#18202B" Padding="12,10" HorizontalContentAlignment="Stretch">
+                                    CommandParameter="{Binding}"
+                                    IsEnabled="{Binding DataContext.IsLibraryActionEnabled, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    Background="#18202B" Padding="12,10" HorizontalContentAlignment="Stretch">
                                 <StackPanel>
                                     <TextBlock Text="{Binding NameLabel}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                     <Grid Margin="0,4,0,0">
@@ -374,8 +376,9 @@
                                 <Button Content="Delete recording" Command="{Binding DeleteRecordingCommand}" IsEnabled="{Binding CanDeleteRecording}"
                                         Background="{StaticResource DangerBrush}" BorderBrush="{StaticResource DangerBrush}" Margin="8,0,0,0" />
                             </StackPanel>
-                            <Button Content="New recording" Command="{Binding NewRecordingCommand}" HorizontalAlignment="Right"
-                                    Background="{StaticResource AccentBrush}" Foreground="#07130F" BorderBrush="{StaticResource AccentBrush}" />
+                            <Button Content="New recording" Command="{Binding NewRecordingCommand}" IsEnabled="{Binding IsLibraryActionEnabled}"
+                                    HorizontalAlignment="Right" Background="{StaticResource AccentBrush}" Foreground="#07130F"
+                                    BorderBrush="{StaticResource AccentBrush}" />
                         </Grid>
                     </StackPanel>
                 </Border>

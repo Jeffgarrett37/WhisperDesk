@@ -17,3 +17,12 @@ All notable user-visible changes to WhisperDesk are documented here.
 - Managed WAV/MP3 import (**Import audio…**) that copies the source file and builds a 48 kHz stereo float playback recording.
 - Recording-library search by name, newest/oldest sorting, and a per-recording transcription-status label in the sidebar.
 - Production packaging and release automation are planned for the first beta.
+
+### Fixed
+
+- Deleting a recording no longer races an in-flight transcription of it; delete now waits for the transcription to actually stop, and the Delete button disables while a transcription is running.
+- Selecting a different recording, or starting a new recording, while a rename/delete/import was in progress could clobber the selection or throw; both are now blocked until the in-progress action finishes.
+- Switching to a different recording while it was being transcribed could silently save the finished transcript into the wrong recording's folder; the transcript is now saved to (and the UI only updated for) the recording it was actually generated for.
+- A malformed `transcript.json` (e.g. hand-edited) could previously throw an uncaught exception during startup and permanently disable live level-meter/playback polling for the session; such files are now tolerated the same way a missing or corrupt transcript already was.
+- Editing a transcript segment with only a trailing space or newline is now correctly flagged as an edit instead of being silently discarded from the "edited" indicator.
+- If saving a renamed recording's metadata failed, the in-memory name is no longer left desynchronized from disk in a way that blocked retrying the rename.
