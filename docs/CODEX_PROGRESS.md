@@ -38,3 +38,22 @@ Status: Stable but checkpoint incomplete (2026-09-09)
 - Added `AGENTS.md`, `PROJECT_STATUS.md`, and `CLAUDE.md` for the next coding agent.
 
 Validation: Release x64 build completed with 0 warnings and 0 errors; all 26 tests passed; the WPF app created a live main window, enumerated real endpoints/applications, logged no startup exception, and closed cleanly. Hardware capture, model download, and real inference remain NOT TESTED.
+
+## Checkpoint 2 — Transcript and recording library experience
+
+Status: Complete (2026-09-09)
+
+- Wired the existing `TranscriptionViewModel` segment list into `MainWindow.xaml`: click-to-seek timestamps, two-way segment editing with `Save edits`, search with next/previous navigation and match highlighting, copy (timestamped and plain), and export-format selection with `Export`.
+- Added recording rename (inline text box + `Rename`) and confirmed delete (`Delete recording`, gated by `IDesktopDialogService.ConfirmRecordingDelete`) to `MainWindowViewModel` and the completed-recording view. Delete now calls the newly public `IPlaybackService.CloseAsync()` first so the open `mix.wav` handle is released before the directory is removed.
+- Wired managed WAV/MP3 import (`IRecordingImportService`) into `MainWindowViewModel` and an `Import audio…` sidebar button.
+- Added a pure `RecordingLibraryQuery` resolver in `WhisperDesk.Core` (name search + newest/oldest sort, mirroring `DeviceSelectionResolver`), wired into a sidebar search box and sort combo box; the sort order persists via `ApplicationSettings.LibrarySortOrder`.
+- Added `ITranscriptRepository.TryGetStatusAsync`, a header-only JSON read that populates a `Transcribed`/`Partial transcript` label per recording row without deserializing every transcript in full.
+- Added a `TextBox` style to `App.xaml` (none existed before this checkpoint).
+- Extended `WhisperDesk.Tests` with a `WhisperDesk.App` project reference (`UseWPF`) so `MainWindowViewModel` and `TranscriptionViewModel` are covered directly against in-memory fakes for every injected service — no audio hardware, network access, or model download in any test.
+- Added storage rename/delete tests (including the existing root-boundary safety check), broadened WAV import coverage (unsupported extension, missing file, 44.1 kHz→48 kHz stereo resampling, 6-channel downmix, byte-identical original preservation, corrupt-file `State=Error` handling), `TryGetStatusAsync` tests, and ViewModel-level tests for search, edit/save, copy, export, seek, rename, delete (declined and accepted), import, and transcript-status propagation.
+- Adding `UseWPF` to the test project changes its implicit-usings set (the WindowsDesktop SDK omits `System.IO` from the default list); fixed with one `global using System.IO;` in `GlobalUsings.cs` rather than touching every test file.
+- **MP3 import remains untested.** NAudio 3.1.0 (the version pinned in `Directory.Packages.props`) does not include `MediaFoundationEncoder`/`MediaFoundationApi` in this build — confirmed by inspecting its XML docs and DLL contents, not just failing to compile — so no encoder was available at test time to generate a deterministic MP3 fixture without committing a binary or adding a new, unapproved package dependency. `RecordingImportService`'s MP3 path (`AudioFileReader` via Media Foundation decoding) is implemented but unexercised by automated tests.
+
+Validation: `restore`/`build`/`test` all clean — Release x64 build completed with 0 warnings and 0 errors; all 60 tests passed, up from 26 (34 new: 6 `RecordingLibraryQuery`, 5 `RecordingStorage` rename/delete, 6 broadened `RecordingImport`, 4 `TryGetStatusAsync`, 6 `TranscriptionViewModel`, 7 `MainWindowViewModel`). A controlled WPF launch after the .NET runtime was installed on this machine produced a live main window titled "WhisperDesk", enumerated one real capture endpoint, one render endpoint, and eight visible applications, logged no error/exception/fatal entries, and closed cleanly via `CloseMainWindow()` within the timeout.
+
+Not tested in this session: MP3 import (see above), actual recording/playback through hardware, model download, and native Whisper inference — unchanged from prior checkpoints and out of scope for checkpoint 2.

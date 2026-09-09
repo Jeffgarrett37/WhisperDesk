@@ -35,6 +35,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
@@ -44,7 +45,17 @@
                 </StackPanel>
                 <TextBlock Grid.Row="1" Text="RECORDINGS" FontSize="11" FontWeight="Bold"
                            Foreground="{StaticResource SecondaryTextBrush}" Margin="0,34,0,10" />
-                <ListBox Grid.Row="2" ItemsSource="{Binding Recordings}" Background="Transparent" BorderThickness="0"
+
+                <StackPanel Grid.Row="2" Margin="0,0,0,12">
+                    <TextBox Text="{Binding LibrarySearchText, UpdateSourceTrigger=PropertyChanged}"
+                             ToolTip="Search recordings by name" />
+                    <ComboBox Margin="0,8,0,0" ItemsSource="{Binding SortOrders}" DisplayMemberPath="DisplayName"
+                              SelectedValuePath="Order" SelectedValue="{Binding LibrarySortOrder}" />
+                    <Button Content="Import audio…" Command="{Binding ImportRecordingCommand}" IsEnabled="{Binding CanImportRecording}"
+                            Margin="0,8,0,0" HorizontalContentAlignment="Center" />
+                </StackPanel>
+
+                <ListBox Grid.Row="3" ItemsSource="{Binding Recordings}" Background="Transparent" BorderThickness="0"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
@@ -59,23 +70,30 @@
                         <DataTemplate>
                             <Button Command="{Binding DataContext.SelectRecordingCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                     CommandParameter="{Binding}" Background="#18202B" Padding="12,10" HorizontalContentAlignment="Stretch">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding DateLabel}" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
-                                        <TextBlock Text="{Binding TimeLabel}" FontWeight="SemiBold" Margin="0,2,0,0" />
-                                    </StackPanel>
-                                    <TextBlock Grid.Column="1" Text="{Binding DurationLabel}" VerticalAlignment="Center"
-                                               Foreground="{StaticResource SecondaryTextBrush}" />
-                                </Grid>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding NameLabel}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <Grid Margin="0,4,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding DateLabel}" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                            <TextBlock Text=" · " FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                            <TextBlock Text="{Binding TimeLabel}" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" Text="{Binding DurationLabel}" FontSize="11"
+                                                   Foreground="{StaticResource SecondaryTextBrush}" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding TranscriptStatusLabel}" FontSize="10" FontWeight="SemiBold"
+                                               Foreground="{StaticResource AccentBrush}" Margin="0,4,0,0"
+                                               Visibility="{Binding HasTranscriptStatus, Converter={StaticResource BooleanToVisibility}}" />
+                                </StackPanel>
                             </Button>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
-                <TextBlock Grid.Row="3" Text="0.1 beta · local by default" FontSize="11"
+                <TextBlock Grid.Row="4" Text="0.1 beta · local by default" FontSize="11"
                            Foreground="{StaticResource SecondaryTextBrush}" Margin="0,12,0,0" />
             </Grid>
         </Border>
@@ -214,6 +232,20 @@
                             <Button Content="{Binding PlayPauseLabel}" Command="{Binding PlayPauseCommand}" MinWidth="110" />
                             <Button Content="■  Stop" Command="{Binding StopPlaybackCommand}" Margin="10,0,0,0" />
                         </StackPanel>
+
+                        <Grid Margin="0,22,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Recording name" Style="{StaticResource SectionLabel}" />
+                                <TextBox Text="{Binding RecordingName, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="Rename" Command="{Binding RenameRecordingCommand}"
+                                    IsEnabled="{Binding CanRenameRecording}" VerticalAlignment="Bottom" Margin="10,0,0,0" />
+                        </Grid>
+
                         <Border Margin="0,24,0,0" Padding="18" Background="#121922" CornerRadius="9"
                                 DataContext="{Binding Transcription}">
                             <StackPanel>
@@ -254,11 +286,94 @@
                                             BorderBrush="{StaticResource AccentBrush}" />
                                     <Button Content="Cancel" Command="{Binding CancelCommand}" IsEnabled="{Binding CanCancel}" Margin="8,0,0,0" />
                                 </StackPanel>
+
+                                <StackPanel Margin="0,20,0,0" Visibility="{Binding HasSegments, Converter={StaticResource BooleanToVisibility}}">
+                                    <Separator Margin="0,0,0,16" Background="{StaticResource BorderBrush}" />
+                                    <TextBlock Text="Transcript" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="Search transcript text" />
+                                        <Button Grid.Column="1" Content="◀ Prev" Command="{Binding PreviousSearchResultCommand}"
+                                                IsEnabled="{Binding HasSearchResults}" Margin="8,0,0,0" />
+                                        <Button Grid.Column="2" Content="Next ▶" Command="{Binding NextSearchResultCommand}"
+                                                IsEnabled="{Binding HasSearchResults}" Margin="8,0,0,0" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding SearchStatus}" Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"
+                                               Margin="0,6,0,0" />
+
+                                    <ScrollViewer MaxHeight="380" VerticalScrollBarVisibility="Auto" Margin="0,14,0,0">
+                                        <ItemsControl ItemsSource="{Binding Segments}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border CornerRadius="7" Padding="12" Margin="0,0,0,8" BorderThickness="1"
+                                                            Background="#161F2A">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="BorderBrush" Value="Transparent" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsMatch}" Value="True">
+                                                                        <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding IsCurrentMatch}" Value="True">
+                                                                        <Setter Property="Background" Value="#1C2A22" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <StackPanel>
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                    <ColumnDefinition Width="*" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <Button Content="{Binding TimestampLabel}"
+                                                                        Command="{Binding DataContext.Transcription.SeekSegmentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                        CommandParameter="{Binding}" Padding="8,3" FontSize="11" />
+                                                                <TextBlock Grid.Column="1" Text="{Binding SourceLabel}" FontSize="11" FontWeight="SemiBold"
+                                                                           Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                                            </Grid>
+                                                            <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap"
+                                                                     AcceptsReturn="True" BorderThickness="0" Background="Transparent" Margin="0,8,0,0" Padding="0" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+
+                                    <Grid Margin="0,16,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button Content="Save edits" Command="{Binding SaveTranscriptCommand}" />
+                                        <Button Grid.Column="1" Content="Copy" Command="{Binding CopyTranscriptCommand}" Margin="8,0,0,0" />
+                                        <Button Grid.Column="2" Content="Copy plain" Command="{Binding CopyPlainTextCommand}" Margin="8,0,0,0" />
+                                        <ComboBox Grid.Column="4" ItemsSource="{Binding ExportFormats}" SelectedItem="{Binding SelectedExportFormat}"
+                                                  MinWidth="120" />
+                                        <Button Grid.Column="5" Content="Export" Command="{Binding ExportTranscriptCommand}" Margin="8,0,0,0" />
+                                    </Grid>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
                         <Separator Margin="0,24" Background="{StaticResource BorderBrush}" />
                         <Grid>
-                            <Button Content="Open folder" Command="{Binding OpenFolderCommand}" HorizontalAlignment="Left" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                                <Button Content="Open folder" Command="{Binding OpenFolderCommand}" />
+                                <Button Content="Delete recording" Command="{Binding DeleteRecordingCommand}" IsEnabled="{Binding CanDeleteRecording}"
+                                        Background="{StaticResource DangerBrush}" BorderBrush="{StaticResource DangerBrush}" Margin="8,0,0,0" />
+                            </StackPanel>
                             <Button Content="New recording" Command="{Binding NewRecordingCommand}" HorizontalAlignment="Right"
                                     Background="{StaticResource AccentBrush}" Foreground="#07130F" BorderBrush="{StaticResource AccentBrush}" />
                         </Grid>

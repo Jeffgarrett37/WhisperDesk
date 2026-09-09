@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -6,12 +7,15 @@ using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
+using WhisperDesk.App.Services;
 using WhisperDesk.Audio.Capture;
 using WhisperDesk.Audio.Devices;
+using WhisperDesk.Audio.Import;
 using WhisperDesk.Audio.Playback;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Core.Settings;
 using WhisperDesk.Core.Storage;
+using WhisperDesk.Transcription;
 using WhisperDesk.Transcription.Models;
 
 namespace WhisperDesk.App.ViewModels;
@@ -24,8 +28,13 @@ public partial class MainWindowViewModel : ObservableObject
     private readonly IPlaybackService playbackService;
     private readonly ISettingsStore settingsStore;
     private readonly IRecordingStorage recordingStorage;
+    private readonly IRecordingImportService importService;
+    private readonly IDesktopDialogService dialogService;
+    private readonly ITranscriptRepository transcriptRepository;
     private readonly ILogger<MainWindowViewModel> logger;
     private readonly DispatcherTimer uiTimer;
+    private readonly List<RecordingCatalogItem> allRecordings = [];
+    private readonly Dictionary<string, RecordingListItemViewModel> recordingItemsById = new(StringComparer.Ordinal);
     private ApplicationSettings settings = new();
     private bool updatingPlaybackPosition;
 
@@ -89,6 +98,15 @@ public partial class MainWindowViewModel : ObservableObject
     [ObservableProperty]
     private double playbackDurationSeconds = 1;
 
+    [ObservableProperty]
+    private string librarySearchText = string.Empty;
+
+    [ObservableProperty]
+    private RecordingSortOrder librarySortOrder = RecordingSortOrder.Newest;
+
+    [ObservableProperty]
+    private string recordingName = string.Empty;
+
     public MainWindowViewModel(
         IAudioDeviceService deviceService,
         IProcessApplicationService processService,
@@ -96,6 +114,9 @@ public partial class MainWindowViewModel : ObservableObject
         IPlaybackService playbackService,
         ISettingsStore settingsStore,
         IRecordingStorage recordingStorage,
+        IRecordingImportService importService,
+        IDesktopDialogService dialogService,
+        ITranscriptRepository transcriptRepository,
         TranscriptionViewModel transcription,
         ILogger<MainWindowViewModel> logger)
     {
@@ -105,7 +126,11 @@ public partial class MainWindowViewModel : ObservableObject
         this.playbackService = playbackService;
         this.settingsStore = settingsStore;
         this.recordingStorage = recordingStorage;
+        this.importService = importService;
+        this.dialogService = dialogService;
+        this.transcriptRepository = transcriptRepository;
         Transcription = transcription;
+        Transcription.PropertyChanged += OnTranscriptionPropertyChanged;
         this.logger = logger;
 
         uiTimer = new DispatcherTimer(DispatcherPriority.Background)
@@ -122,6 +147,12 @@ public partial class MainWindowViewModel : ObservableObject
     public ObservableCollection<ProcessApplicationInfo> Applications { get; } = [];
 
     public ObservableCollection<RecordingListItemViewModel> Recordings { get; } = [];
+
+    public IReadOnlyList<RecordingSortOption> SortOrders { get; } =
+    [
+        new(RecordingSortOrder.Newest, "Newest first"),
+        new(RecordingSortOrder.Oldest, "Oldest first"),
+    ];
 
     public TranscriptionViewModel Transcription { get; }
 
@@ -159,6 +190,14 @@ public partial class MainWindowViewModel : ObservableObject
 
     public string PlayPauseLabel => playbackService.IsPlaying ? "❚❚  Pause" : "▶  Play";
 
+    public bool CanRenameRecording => CurrentRecording is not null && !IsBusy &&
+        !string.IsNullOrWhiteSpace(RecordingName) &&
+        !string.Equals(RecordingName.Trim(), CurrentRecording.DisplayName, StringComparison.Ordinal);
+
+    public bool CanDeleteRecording => CurrentRecording is not null && !IsBusy;
+
+    public bool CanImportRecording => !IsBusy && IsSourceSelectionEnabled;
+
     public async Task InitializeAsync()
     {
         IsBusy = true;
@@ -169,6 +208,7 @@ public partial class MainWindowViewModel : ObservableObject
             WindowWidth = settings.WindowWidth is >= 840 ? settings.WindowWidth.Value : 1120;
             WindowHeight = settings.WindowHeight is >= 620 ? settings.WindowHeight.Value : 760;
             ComputerAudioMode = settings.ComputerAudioMode;
+            LibrarySortOrder = settings.LibrarySortOrder;
             await RefreshDevicesCoreAsync(usePersistedSelection: true);
             await RefreshApplicationsCoreAsync();
             await RefreshHistoryAsync();
@@ -214,6 +254,7 @@ public partial class MainWindowViewModel : ObservableObject
         settings.RememberedProcessName = SelectedApplication?.ProcessName;
         settings.TranscriptionModel = Transcription.SelectedModel?.Model.ToString() ?? settings.TranscriptionModel;
         settings.TranscriptionLanguage = Transcription.SelectedLanguage;
+        settings.LibrarySortOrder = LibrarySortOrder;
         settings.WindowWidth = width;
         settings.WindowHeight = height;
         await settingsStore.SaveAsync(settings);
@@ -396,9 +437,109 @@ public partial class MainWindowViewModel : ObservableObject
         Transcription.CancelCommand.Execute(null);
         playbackService.Stop();
         CurrentRecording = null;
+        RecordingName = string.Empty;
         recordingService.Reset();
         ErrorMessage = null;
         RefreshLiveValues();
+    }
+
+    [RelayCommand]
+    private async Task RenameRecordingAsync()
+    {
+        if (!CanRenameRecording || CurrentRecording is null)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            await recordingStorage.RenameAsync(CurrentRecording, RecordingName);
+            RecordingName = CurrentRecording.DisplayName;
+            OnPropertyChanged(nameof(CurrentRecording));
+            await RefreshHistoryAsync();
+        }
+        catch (Exception exception)
+        {
+            ErrorMessage = $"Recording could not be renamed: {exception.Message}";
+            logger.LogError(exception, "Failed to rename recording {RecordingId}", CurrentRecording.Metadata.Id);
+        }
+        finally
+        {
+            IsBusy = false;
+            NotifyDerivedProperties();
+        }
+    }
+
+    [RelayCommand]
+    private async Task DeleteRecordingAsync()
+    {
+        if (!CanDeleteRecording || CurrentRecording is null)
+        {
+            return;
+        }
+
+        if (!dialogService.ConfirmRecordingDelete(CurrentRecording.DisplayName))
+        {
+            return;
+        }
+
+        var recording = CurrentRecording;
+        IsBusy = true;
+        try
+        {
+            Transcription.CancelCommand.Execute(null);
+            await playbackService.CloseAsync();
+            await recordingStorage.DeleteAsync(recording);
+            CurrentRecording = null;
+            RecordingName = string.Empty;
+            await Transcription.LoadRecordingAsync(null, GetPreferredTranscriptionModel(), settings.TranscriptionLanguage);
+            await RefreshHistoryAsync();
+        }
+        catch (Exception exception)
+        {
+            ErrorMessage = $"Recording could not be deleted: {exception.Message}";
+            logger.LogError(exception, "Failed to delete recording {RecordingId}", recording.Metadata.Id);
+        }
+        finally
+        {
+            IsBusy = false;
+            NotifyDerivedProperties();
+        }
+    }
+
+    [RelayCommand]
+    private async Task ImportRecordingAsync()
+    {
+        if (!CanImportRecording)
+        {
+            return;
+        }
+
+        var sourcePath = dialogService.ChooseAudioImport();
+        if (sourcePath is null)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        ErrorMessage = null;
+        try
+        {
+            var imported = await importService.ImportAsync(sourcePath);
+            await OpenRecordingAsync(imported);
+            await RefreshHistoryAsync();
+        }
+        catch (Exception exception)
+        {
+            ErrorMessage = $"Audio could not be imported: {exception.Message}";
+            logger.LogError(exception, "Failed to import audio from {SourcePath}", sourcePath);
+        }
+        finally
+        {
+            IsBusy = false;
+            NotifyDerivedProperties();
+        }
     }
 
     partial void OnComputerAudioModeChanged(ComputerAudioMode value)
@@ -446,6 +587,45 @@ public partial class MainWindowViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(PlaybackPositionText));
+    }
+
+    partial void OnLibrarySearchTextChanged(string value)
+    {
+        _ = value;
+        ApplyLibraryFilter();
+    }
+
+    partial void OnLibrarySortOrderChanged(RecordingSortOrder value)
+    {
+        _ = value;
+        ApplyLibraryFilter();
+    }
+
+    partial void OnRecordingNameChanged(string value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(CanRenameRecording));
+    }
+
+    partial void OnIsBusyChanged(bool value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(CanRenameRecording));
+        OnPropertyChanged(nameof(CanDeleteRecording));
+        OnPropertyChanged(nameof(CanImportRecording));
+    }
+
+    private void OnTranscriptionPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(TranscriptionViewModel.Transcript) || CurrentRecording is null)
+        {
+            return;
+        }
+
+        if (recordingItemsById.TryGetValue(CurrentRecording.Metadata.Id, out var item))
+        {
+            item.TranscriptStatus = Transcription.Transcript?.Status;
+        }
     }
 
     private async Task RefreshDevicesCoreAsync(bool usePersistedSelection)
@@ -500,10 +680,32 @@ public partial class MainWindowViewModel : ObservableObject
     private async Task RefreshHistoryAsync()
     {
         var history = await recordingStorage.GetHistoryAsync();
-        Recordings.Clear();
+        allRecordings.Clear();
+        allRecordings.AddRange(history);
+
+        recordingItemsById.Clear();
         foreach (var recording in history)
         {
-            Recordings.Add(new RecordingListItemViewModel(recording));
+            var item = new RecordingListItemViewModel(recording)
+            {
+                TranscriptStatus = await transcriptRepository.TryGetStatusAsync(recording.DirectoryPath),
+            };
+            recordingItemsById[recording.Metadata.Id] = item;
+        }
+
+        ApplyLibraryFilter();
+    }
+
+    private void ApplyLibraryFilter()
+    {
+        var filtered = RecordingLibraryQuery.Apply(allRecordings, LibrarySearchText, LibrarySortOrder);
+        Recordings.Clear();
+        foreach (var recording in filtered)
+        {
+            if (recordingItemsById.TryGetValue(recording.Metadata.Id, out var item))
+            {
+                Recordings.Add(item);
+            }
         }
     }
 
@@ -516,6 +718,7 @@ public partial class MainWindowViewModel : ObservableObject
 
         await playbackService.OpenAsync(recording.MixPath);
         CurrentRecording = recording;
+        RecordingName = recording.DisplayName;
         await Transcription.LoadRecordingAsync(recording, GetPreferredTranscriptionModel(), settings.TranscriptionLanguage);
         RefreshPlaybackValues();
     }
@@ -565,5 +768,10 @@ public partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(IsRecordingVisible));
         OnPropertyChanged(nameof(IsCompletedVisible));
         OnPropertyChanged(nameof(CanRecord));
+        OnPropertyChanged(nameof(CanRenameRecording));
+        OnPropertyChanged(nameof(CanDeleteRecording));
+        OnPropertyChanged(nameof(CanImportRecording));
     }
 }
+
+public sealed record RecordingSortOption(RecordingSortOrder Order, string DisplayName);

@@ -61,6 +61,73 @@ public sealed class RecordingStorageTests
         Assert.Empty(history);
     }
 
+    [Fact]
+    public async Task RenameAsync_PersistsTrimmedNameAndUpdatesHistory()
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var paths = await storage.CreateSessionAsync(DateTimeOffset.Now);
+        var metadata = CreateMetadata(paths.Id, RecordingState.Completed);
+        metadata.MixFile = "mix.wav";
+        await File.WriteAllBytesAsync(paths.MixFile, [0]);
+        await storage.SaveMetadataAsync(paths, metadata);
+        var recording = new RecordingCatalogItem(paths.DirectoryPath, metadata);
+
+        await storage.RenameAsync(recording, "  New Name  ");
+
+        Assert.Equal("New Name", recording.Metadata.Name);
+        var reloaded = await storage.TryLoadMetadataAsync(paths.MetadataFile);
+        Assert.Equal("New Name", reloaded?.Name);
+        var history = await storage.GetHistoryAsync();
+        Assert.Equal("New Name", history.Single().DisplayName);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task RenameAsync_EmptyOrWhitespaceName_Throws(string name)
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var paths = await storage.CreateSessionAsync(DateTimeOffset.Now);
+        var metadata = CreateMetadata(paths.Id, RecordingState.Completed);
+        var recording = new RecordingCatalogItem(paths.DirectoryPath, metadata);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => storage.RenameAsync(recording, name));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_RemovesDirectoryAndDropsFromHistory()
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var paths = await storage.CreateSessionAsync(DateTimeOffset.Now);
+        var metadata = CreateMetadata(paths.Id, RecordingState.Completed);
+        metadata.MixFile = "mix.wav";
+        await File.WriteAllBytesAsync(paths.MixFile, [0]);
+        await storage.SaveMetadataAsync(paths, metadata);
+        var recording = new RecordingCatalogItem(paths.DirectoryPath, metadata);
+
+        await storage.DeleteAsync(recording);
+
+        Assert.False(Directory.Exists(paths.DirectoryPath));
+        Assert.Empty(await storage.GetHistoryAsync());
+    }
+
+    [Fact]
+    public async Task DeleteAsync_DirectoryOutsideRecordingsRoot_Throws()
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var outsideDirectory = Path.Combine(temporary.Path, "not-a-recording");
+        Directory.CreateDirectory(outsideDirectory);
+        var metadata = CreateMetadata("outside-id", RecordingState.Completed);
+        var recording = new RecordingCatalogItem(outsideDirectory, metadata);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => storage.DeleteAsync(recording));
+        Assert.True(Directory.Exists(outsideDirectory));
+    }
+
     private static RecordingMetadata CreateMetadata(string id, RecordingState state) => new()
     {
         Id = id,

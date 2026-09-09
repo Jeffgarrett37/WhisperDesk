@@ -81,4 +81,4 @@ Before a checkpoint commit, also run `git diff --check`, inspect the full diff/s
 
 ## Current continuation point
 
-Checkpoint 0 and checkpoint 1 are complete. Checkpoint 2 is partially implemented and is the exact next milestone. Read `PROJECT_STATUS.md` for the implemented groundwork and remaining UI integration; do not skip ahead to settings, packaging, CI, or release work until checkpoint 2 is complete, built, tested, documented, committed, and pushed.
+Checkpoints 0, 1, and 2 are complete. Read `PROJECT_STATUS.md` and `docs/CODEX_PROGRESS.md` for what checkpoint 2 delivered (transcript viewer, recording rename/delete/import, library search/sort/status) and what remains untested (MP3 import, hardware capture, model download, real inference). The next milestone is checkpoint 3 (settings/reliability/polish) from the original continuation brief; do not skip ahead to packaging, CI, or release work before it.

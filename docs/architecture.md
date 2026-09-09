@@ -6,7 +6,7 @@
 - `WhisperDesk.Audio` owns Windows endpoint/process discovery, WASAPI capture, synchronization, WAV writing, final mixing, and playback.
 - `WhisperDesk.App` is a WPF MVVM shell. It maps the domain state to controls and polls immutable progress snapshots at 25 FPS. Capture callbacks never dispatch to or wait for WPF.
 - `WhisperDesk.Transcription` owns local post-recording preprocessing, model management, Whisper inference, transcript merging, and transcript persistence.
-- `WhisperDesk.Tests` validates state, settings, storage, format adaptation, timeline preservation, mixing, and transcription logic without physical audio hardware or model downloads.
+- `WhisperDesk.Tests` validates state, settings, storage, format adaptation, timeline preservation, mixing, and transcription logic without physical audio hardware or model downloads. It references `WhisperDesk.App` (with `UseWPF`) to exercise `MainWindowViewModel`/`TranscriptionViewModel` directly against in-memory fakes for every injected service (no hardware, network, or model download in any test).
 
 Dependency injection is provided by `Microsoft.Extensions.Hosting`. Serilog writes JSON-lines diagnostic logs to `%LOCALAPPDATA%\WhisperDesk\Logs`; no audio content is logged.
 
@@ -66,6 +66,18 @@ Capture sources report stop/error events independently. A selected process exit,
 `WhisperModelManager` manages explicit, cancellable model downloads outside the install directory. `AudioTranscriptionPreprocessor` creates temporary 16 kHz mono PCM copies without modifying source WAVs. `WhisperNetTranscriptionEngine` runs source tracks sequentially, `TranscriptMerger` preserves shared timestamps and overlap, and `TranscriptRepository` atomically persists schema-versioned JSON.
 
 The WPF shell accesses this pipeline through interfaces and a focused `TranscriptionViewModel`. The engine checks the shared `RecordingStateMachine` before loading a model, ensuring native Whisper resources never compete with active capture. CPU inference resources are disposed after each job.
+
+## Transcript experience (checkpoint 2)
+
+`TranscriptionViewModel` exposes an `ObservableCollection<TranscriptSegmentViewModel>` bound directly into `MainWindow.xaml`. Each segment row binds a timestamp button to `SeekSegmentCommand` (which calls `IPlaybackService.Seek`), and a two-way `TextBox` on `TranscriptSegmentViewModel.Text`, which flags `HasEdit` by comparing against the immutable `OriginalText`. `SaveTranscriptCommand` recomputes `Transcript.Edited` from the segment set and persists through `ITranscriptRepository`. `SearchText` marks matching segments and `NextSearchResultCommand`/`PreviousSearchResultCommand` cycle through them with wraparound. `CopyTranscriptCommand`/`CopyPlainTextCommand` write through `IClipboardService`; `ExportTranscriptCommand` asks `IDesktopDialogService` for a destination and writes through `ITranscriptExporter`. None of this touches `MainWindow.xaml.cs`.
+
+## Recording library (checkpoint 2)
+
+`RecordingLibraryQuery` (`WhisperDesk.Core.Storage`) is a pure, hardware-independent static resolver — mirroring `DeviceSelectionResolver` — that filters a recording set by a case-insensitive name match and orders it by `RecordingSortOrder` (`Newest`/`Oldest`). `MainWindowViewModel` keeps the full unfiltered history in memory and re-applies this query whenever the search text or sort order changes, so filtering never re-reads from disk. The chosen sort order persists through `ApplicationSettings.LibrarySortOrder`.
+
+Renaming and deleting call the existing `IRecordingStorage.RenameAsync`/`DeleteAsync` (delete keeps its root-boundary safety check); a delete first calls the now-public `IPlaybackService.CloseAsync()` so the open `mix.wav` handle is released before the directory is removed. Import calls `IRecordingImportService.ImportAsync`, then opens the result exactly like a freshly stopped recording.
+
+Each library row's transcription status comes from `ITranscriptRepository.TryGetStatusAsync`, which reads only the `schemaVersion`/`status` fields of `transcript.json` via `JsonDocument` rather than deserializing every segment of every recording — so populating the whole sidebar stays cheap. After a transcription completes, `MainWindowViewModel` updates the affected row directly from the in-memory `Transcript.Status` instead of re-reading the file it just wrote.
 
 ## Still out of scope for v0.1
 

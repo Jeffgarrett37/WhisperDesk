@@ -9,10 +9,12 @@ It follows a record-first workflow: capture reliable, source-separated audio fir
 - Select a microphone, all audio from a Windows output endpoint, or one visible application's process tree.
 - Record microphone and computer audio together on one real-world timeline.
 - Preserve `mic.wav`, `computer.wav`, and a conservative `mix.wav` playback file.
-- Browse and play completed recordings.
+- Browse, search, and sort (newest/oldest) completed recordings in the library sidebar, with a per-recording transcription-status label.
+- Rename a recording, or delete it after a confirmation prompt.
+- Import an existing WAV or MP3 file into the managed recording library.
+- Play completed recordings, click a transcript timestamp to seek playback.
 - Run local post-recording transcription with separately labeled `You` and `Computer` segments.
-- Review, edit, search, copy, and export transcripts. *(Checkpoint 2 in progress.)*
-- Import existing WAV or MP3 audio. *(Checkpoint 2 in progress.)*
+- Review, search, edit, save, copy (with or without timestamps), and export transcripts (Text, Markdown, SRT, VTT, JSON).
 
 ## Screenshots
 
@@ -28,8 +30,10 @@ The first installable build is being prepared as `0.1.0-beta.1` because physical
 2. Choose a microphone, or select **None**.
 3. Choose **None**, **All system audio**, or **Specific application** for computer audio.
 4. Select **Record**, then **Stop** when finished.
-5. Play the mixed recording from the completed-recording view or recording library.
-6. Download/select a local model and select **Transcribe** when transcription support is available.
+5. Play the mixed recording from the completed-recording view, or select an earlier one from the searchable, sortable recording library in the sidebar.
+6. Rename or delete a recording from the completed-recording view, or import an existing WAV/MP3 file with **Import audio…**.
+7. Download/select a local model and select **Transcribe**.
+8. Search the transcript, click a timestamp to seek playback, edit segment text and **Save edits**, or **Copy**/**Export** the transcript.
 
 ## Recording Modes
 

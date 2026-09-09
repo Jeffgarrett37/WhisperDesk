@@ -79,6 +79,8 @@ public partial class TranscriptionViewModel(
 
     public bool HasTranscript => Transcript is not null;
 
+    public bool HasSegments => Segments.Count > 0;
+
     public bool CanDownload => recording is not null && SelectedModel is { IsInstalled: false } && !IsBusy;
 
     public bool CanDelete => SelectedModel is { IsInstalled: true } && !IsBusy;
@@ -358,6 +360,7 @@ public partial class TranscriptionViewModel(
 
         ApplySearch();
         OnPropertyChanged(nameof(HasTranscript));
+        OnPropertyChanged(nameof(HasSegments));
         OnPropertyChanged(nameof(TranscriptSummary));
     }
 

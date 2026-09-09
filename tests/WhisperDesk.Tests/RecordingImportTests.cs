@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using NAudio.Wave;
 using WhisperDesk.Audio.Import;
+using WhisperDesk.Core.Models;
 using WhisperDesk.Core.Storage;
 
 namespace WhisperDesk.Tests;
@@ -12,7 +13,7 @@ public sealed class RecordingImportTests
     {
         using var temporary = new TemporaryDirectory();
         var inputPath = Path.Combine(temporary.Path, "meeting.wav");
-        WritePcmWave(inputPath);
+        WritePcmWave(inputPath, sampleRate: 16_000, channels: 1);
         var paths = new AppDataPaths(temporary.Path);
         var storage = new RecordingStorage(paths);
         var service = new RecordingImportService(storage, NullLogger<RecordingImportService>.Instance);
@@ -30,15 +31,113 @@ public sealed class RecordingImportTests
         Assert.Single(await storage.GetHistoryAsync());
     }
 
-    private static void WritePcmWave(string path)
+    [Fact]
+    public async Task Import_UnsupportedExtension_ThrowsNotSupportedException()
     {
-        const int sampleRate = 16_000;
-        using var writer = new WaveFileWriter(path, new WaveFormat(sampleRate, 16, 1));
-        var buffer = new byte[sampleRate * sizeof(short)];
-        for (var frame = 0; frame < sampleRate; frame++)
+        using var temporary = new TemporaryDirectory();
+        var inputPath = Path.Combine(temporary.Path, "clip.flac");
+        await File.WriteAllBytesAsync(inputPath, [0, 1, 2, 3]);
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var service = new RecordingImportService(storage, NullLogger<RecordingImportService>.Instance);
+
+        await Assert.ThrowsAsync<NotSupportedException>(() => service.ImportAsync(inputPath));
+    }
+
+    [Fact]
+    public async Task Import_MissingFile_ThrowsFileNotFoundException()
+    {
+        using var temporary = new TemporaryDirectory();
+        var inputPath = Path.Combine(temporary.Path, "missing.wav");
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var service = new RecordingImportService(storage, NullLogger<RecordingImportService>.Instance);
+
+        await Assert.ThrowsAsync<FileNotFoundException>(() => service.ImportAsync(inputPath));
+    }
+
+    [Fact]
+    public async Task WavImport_ResamplesStereo44100ToStereo48000Float()
+    {
+        using var temporary = new TemporaryDirectory();
+        var inputPath = Path.Combine(temporary.Path, "cd-quality.wav");
+        WritePcmWave(inputPath, sampleRate: 44_100, channels: 2);
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var service = new RecordingImportService(storage, NullLogger<RecordingImportService>.Instance);
+
+        var result = await service.ImportAsync(inputPath);
+
+        using var mix = new WaveFileReader(result.MixPath);
+        Assert.Equal(48_000, mix.WaveFormat.SampleRate);
+        Assert.Equal(2, mix.WaveFormat.Channels);
+        Assert.Equal(WaveFormatEncoding.IeeeFloat, mix.WaveFormat.Encoding);
+        Assert.InRange(result.Duration.TotalSeconds, 0.95, 1.05);
+    }
+
+    [Fact]
+    public async Task WavImport_DownmixesMultichannelToStereo()
+    {
+        using var temporary = new TemporaryDirectory();
+        var inputPath = Path.Combine(temporary.Path, "surround.wav");
+        WritePcmWave(inputPath, sampleRate: 48_000, channels: 6);
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var service = new RecordingImportService(storage, NullLogger<RecordingImportService>.Instance);
+
+        var result = await service.ImportAsync(inputPath);
+
+        using var mix = new WaveFileReader(result.MixPath);
+        Assert.Equal(2, mix.WaveFormat.Channels);
+        Assert.Equal(48_000, mix.WaveFormat.SampleRate);
+    }
+
+    [Fact]
+    public async Task WavImport_PreservesOriginalFileUnchangedAndCopiesItByteForByte()
+    {
+        using var temporary = new TemporaryDirectory();
+        var inputPath = Path.Combine(temporary.Path, "original.wav");
+        WritePcmWave(inputPath, sampleRate: 16_000, channels: 1);
+        var originalBytes = await File.ReadAllBytesAsync(inputPath);
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var service = new RecordingImportService(storage, NullLogger<RecordingImportService>.Instance);
+
+        var result = await service.ImportAsync(inputPath);
+
+        var importedBytes = await File.ReadAllBytesAsync(result.ImportedAudioPath!);
+        Assert.Equal(originalBytes, importedBytes);
+        Assert.Equal(originalBytes, await File.ReadAllBytesAsync(inputPath));
+    }
+
+    [Fact]
+    public async Task Import_CorruptWav_RecordsErrorStateAndDoesNotAppearInHistory()
+    {
+        using var temporary = new TemporaryDirectory();
+        var inputPath = Path.Combine(temporary.Path, "corrupt.wav");
+        await File.WriteAllBytesAsync(inputPath, [0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00]);
+        var appDataPaths = new AppDataPaths(temporary.Path);
+        var storage = new RecordingStorage(appDataPaths);
+        var service = new RecordingImportService(storage, NullLogger<RecordingImportService>.Instance);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => service.ImportAsync(inputPath));
+
+        Assert.Empty(await storage.GetHistoryAsync());
+        var createdDirectory = Assert.Single(Directory.EnumerateDirectories(appDataPaths.RecordingsDirectory));
+        var metadata = await storage.TryLoadMetadataAsync(Path.Combine(createdDirectory, "recording.json"));
+        Assert.NotNull(metadata);
+        Assert.Equal(RecordingState.Error, metadata.State);
+        Assert.NotEmpty(metadata.Errors);
+    }
+
+    private static void WritePcmWave(string path, int sampleRate, int channels)
+    {
+        using var writer = new WaveFileWriter(path, new WaveFormat(sampleRate, 16, channels));
+        var frameCount = sampleRate;
+        var buffer = new byte[frameCount * channels * sizeof(short)];
+        for (var frame = 0; frame < frameCount; frame++)
         {
             var sample = (short)(Math.Sin(2 * Math.PI * 440 * frame / sampleRate) * short.MaxValue * 0.2);
-            BitConverter.TryWriteBytes(buffer.AsSpan(frame * sizeof(short), sizeof(short)), sample);
+            for (var channel = 0; channel < channels; channel++)
+            {
+                var offset = ((frame * channels) + channel) * sizeof(short);
+                BitConverter.TryWriteBytes(buffer.AsSpan(offset, sizeof(short)), sample);
+            }
         }
 
         writer.Write(buffer);

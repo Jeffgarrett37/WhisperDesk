@@ -2,13 +2,11 @@
 
 Status date: 2026-09-09
 
-Current implementation commit at handoff preparation: `ea8ca98` (`feat: stabilize transcript experience groundwork`)
+Current implementation commit at checkpoint-2 completion: this file is committed together with the checkpoint 2 code in the same commit (`feat: complete transcript and recording library experience`); use `git rev-parse HEAD` for the exact checked-out HEAD. The prior checkpoint's commit was `9a0fb73` (`docs: prepare coding agent handoff`).
 
 Branch: `main`
 
 Remote: `https://github.com/Jeffgarrett37/WhisperDesk` (private)
-
-The documentation-only handoff commit that contains this file will be newer than `ea8ca98`; use `git rev-parse HEAD` for the exact checked-out HEAD.
 
 ## Overall product goal
 
@@ -21,15 +19,15 @@ Deliver a polished, self-contained, installable x64 Windows desktop application 
 - NAudio 3.1.0 and NAudio.Extras 3.1.0 for capture, resampling, mixing, playback, and import.
 - Whisper.net 1.9.1 and `Whisper.net.Runtime` 1.9.1 for local CPU inference.
 - `Microsoft.Extensions.Hosting` dependency injection and Serilog JSON file logging.
-- xUnit tests targeting the Windows TFM without requiring physical audio hardware.
+- xUnit tests targeting the Windows TFM without requiring physical audio hardware or model downloads.
 
 Projects:
 
-- `src/WhisperDesk.Core`: states, models, settings, storage.
+- `src/WhisperDesk.Core`: states, models, settings, storage, and the pure `RecordingLibraryQuery` search/sort resolver.
 - `src/WhisperDesk.Audio`: capture, synchronized writing/mixing, playback, endpoint/process discovery, import.
-- `src/WhisperDesk.Transcription`: models, downloader, preprocessing, inference, transcript repository/merge/export.
+- `src/WhisperDesk.Transcription`: models, downloader, preprocessing, inference, transcript repository/merge/export, and the lightweight `TryGetStatusAsync` header probe.
 - `src/WhisperDesk.App`: WPF views, ViewModels, converters, desktop-specific adapters.
-- `tests/WhisperDesk.Tests`: deterministic unit/integration-style tests without hardware/model downloads.
+- `tests/WhisperDesk.Tests`: deterministic unit/integration-style tests without hardware/model downloads. References `WhisperDesk.App` (`UseWPF`) so ViewModels are covered directly against in-memory fakes.
 
 Per-user data root is `%LOCALAPPDATA%\WhisperDesk` with `Recordings`, `Models`, and `Logs` subdirectories. Each completed recording folder contains source WAVs where enabled, `mix.wav`, `recording.json`, and optionally `transcript.json`.
 
@@ -47,15 +45,18 @@ Per-user data root is `%LOCALAPPDATA%\WhisperDesk` with `Recordings`, `Models`, 
 - Added explicit model catalog/download/delete, non-destructive preprocessing, sequential source inference, source labeling, timestamp merge, cancellation, partial-result handling, transcript persistence, UI model/transcribe controls, and tests.
 - Commit `7622cdf`.
 
-### Stabilized checkpoint-2 groundwork
+### Checkpoint 2 — transcript and recording library experience
 
-- Corrected a critical `.gitignore` scope bug that had hidden legitimate `src/**/Models` files on Windows; all model/domain source files are now tracked.
-- Added transcript segment ViewModels and commands for seek, edit-save, search navigation, timestamped/plain copy, and export.
-- Added TXT, Markdown, SRT, VTT, and structured JSON formatting/export with tests.
-- Added managed WAV/MP3 import backend that copies the source and builds a 48 kHz stereo float playback WAV. WAV import is tested.
-- Added storage rename/delete operations with a root-boundary safety check and desktop dialog/clipboard adapters.
-- Registered the new services so the application starts cleanly.
-- Commit `ea8ca98`.
+Status: Complete (2026-09-09)
+
+- Wired the existing transcript segment list into `MainWindow.xaml`: click-to-seek timestamps, two-way segment editing with save, search with next/previous navigation and match highlighting, timestamped/plain copy, and export-format selection.
+- Wired recording rename (inline text box) and confirmed delete (dialog-gated, releases the playback handle first) into `MainWindowViewModel` and the completed-recording view.
+- Wired managed WAV/MP3 import into `MainWindowViewModel` and an `Import audio…` sidebar button.
+- Added recording-library search (by name) and newest/oldest sorting via a pure `RecordingLibraryQuery` resolver in Core, plus a persisted `LibrarySortOrder` setting.
+- Added a per-recording transcription-status label in the sidebar via a cheap header-only `TryGetStatusAsync` read.
+- Extended `WhisperDesk.Tests` with a `WhisperDesk.App` project reference so `MainWindowViewModel`/`TranscriptionViewModel` are tested directly, plus broadened storage/import/repository coverage.
+- Full details and validation numbers are in `docs/CODEX_PROGRESS.md`.
+- Commit: see this checkpoint's commit (`feat: complete transcript and recording library experience`).
 
 ## What currently works
 
@@ -65,42 +66,29 @@ Per-user data root is `%LOCALAPPDATA%\WhisperDesk` with `Recordings`, `Models`, 
 - Wall-clock-paced, bounded, incremental 48 kHz stereo float source writers with silence padding and matching stop frame counts.
 - Source-preserving `mic.wav`/`computer.wav`, conservative streamed `mix.wav`, metadata, local logs, settings, history, and asynchronous playback/seek.
 - Post-stop model selection, user-triggered download/removal, language selection, transcription, cancellation, persisted transcript status.
-- Backend transcript edit/save/search/seek/copy/export operations and backend recording rename/delete/import operations compile and are registered.
+- Transcript viewer: click-to-seek, in-place editing with save, search/navigate, copy (timestamped/plain), and export to Text/Markdown/SRT/VTT/JSON — all wired into the WPF UI.
+- Recording library: name search, newest/oldest sort, per-recording transcription-status label, rename, confirmed delete, and WAV/MP3 import — all wired into the WPF UI.
 
 ## What has actually been tested
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
 - Latest Release x64 solution build: 0 warnings, 0 errors.
-- Latest test run: 26 passed, 0 failed, 0 skipped.
-- Tests cover state transitions; storage/settings; format conversion; a deterministic 60-second separated timeline; conservative mixing; transcript schema/serialization/corruption; merge ordering/overlap/missing sources; model state; preprocessing/source preservation/cancellation; all transcript export formats; and managed WAV import.
-- Controlled WPF smoke test after service registration: process remained alive, created a `WhisperDesk` main window, enumerated one real capture endpoint, one render endpoint, and nine visible applications, then closed cleanly with no logged exception. The log reported informational version `0.1.0-beta.1+ea8ca98…`.
+- Latest test run: 60 passed, 0 failed, 0 skipped (up from 26 at the start of this checkpoint).
+- Tests cover state transitions; storage/settings; format conversion; a deterministic 60-second separated timeline; conservative mixing; transcript schema/serialization/corruption/status-probe; merge ordering/overlap/missing sources; model state; preprocessing/source preservation/cancellation; all transcript export formats; managed WAV import (including resampling, downmixing, unsupported/missing input, corrupt-file error handling, and byte-identical original preservation); recording rename/delete (including the root-boundary safety check); library search/sort; and `TranscriptionViewModel`/`MainWindowViewModel` behavior (search, edit/save, copy, export, seek, rename, delete, import, transcript-status propagation) against in-memory fakes.
+- Controlled WPF smoke test (this checkpoint, after the .NET runtime was installed on this machine): the process stayed alive, created a live `WhisperDesk` main window, enumerated one real capture endpoint, one render endpoint, and eight visible applications, logged no error/exception/fatal entries, and closed cleanly via `CloseMainWindow()` within the timeout.
 
-Not tested: actual recording packets, microphone capture, system/process audio capture, long synchronization, playback through speakers, MP3 import, model download, native Whisper inference, transcription cancellation during real inference, or any installer/release behavior.
+Not tested: actual recording packets, microphone capture, system/process audio capture, long synchronization, playback through speakers, MP3 import (see Known bugs — no encoder is available in the pinned NAudio 3.1.0 build to generate a test fixture), model download, native Whisper inference, transcription cancellation during real inference, or any installer/release behavior.
 
 ## Known bugs and limitations
 
-- Checkpoint 2 is not complete: the new transcript viewer/search/edit/copy/export commands are not yet surfaced in XAML, and recording rename/delete/import/library search/sort are not wired into `MainWindowViewModel`/UI.
-- The current completed-recording UI only shows the checkpoint-1 transcription controls and transcript summary.
-- MP3 decoding is implemented through NAudio `AudioFileReader` but has no automated fixture/test yet.
+- MP3 import is implemented (`RecordingImportService` decodes through NAudio's `AudioFileReader`, which uses Media Foundation) but has no automated test. NAudio 3.1.0 as pinned in `Directory.Packages.props` does not include `MediaFoundationEncoder`/`MediaFoundationApi` (confirmed by inspecting its XML docs and DLL contents), so no encoder was available to generate a deterministic MP3 fixture at test time without committing a binary or adding an unapproved package dependency.
 - No Whisper model was downloaded; native inference and actual model progress are unvalidated. Download progress may honestly remain indeterminate when the response stream exposes no total length.
 - Real hardware capture and long-duration synchronization are not tested in this environment. Do not claim they pass.
 - A hard crash can leave an unfinished RIFF header; automatic repair/recovery discovery is not yet implemented.
 - The About/settings/diagnostics screens, application icon, installer, packaging scripts, GitHub workflows, and release tag/assets do not exist yet.
-- Startup logging now uses `AssemblyInformationalVersion`, so prerelease text and source revision are retained.
+- Startup logging uses `AssemblyInformationalVersion`, so prerelease text and source revision are retained.
 - Current Whisper.net documentation should be rechecked for Windows 10 CPU-runtime support during release validation; recording itself targets Windows 10 build 19041+.
-
-## Current work in progress
-
-Checkpoint 2 was interrupted for handoff after backend groundwork. Stable code exists in:
-
-- `src/WhisperDesk.Transcription/TranscriptExporter.cs`
-- `src/WhisperDesk.Audio/Import/RecordingImportService.cs`
-- `src/WhisperDesk.App/ViewModels/TranscriptSegmentViewModel.cs`
-- `src/WhisperDesk.App/ViewModels/TranscriptionViewModel.cs`
-- `src/WhisperDesk.App/Services/`
-- `src/WhisperDesk.Core/Storage/RecordingStorage.cs`
-
-Do not treat checkpoint 2 as done. The code intentionally has no half-wired XAML controls and the existing application remains launchable.
+- Running the built app requires the .NET 10 Desktop Runtime to be installed on the machine (the build is framework-dependent, not self-contained); this was needed once in this environment before the WPF smoke test would launch.
 
 ## Important technical decisions and rationale
 
@@ -113,19 +101,13 @@ Do not treat checkpoint 2 as done. The code intentionally has no half-wired XAML
 - Segment overlap and original generated text are preserved for later editing/auditability.
 - Imported files are copied into managed recording storage; user originals are never overwritten.
 - Version is centralized in MSBuild and the project remains beta because hardware/manual validation is incomplete.
+- `RecordingLibraryQuery` lives in `WhisperDesk.Core` (no WPF/NAudio dependency) so search/sort logic is testable the same way as `DeviceSelectionResolver`, and `MainWindowViewModel` re-applies it in memory instead of re-reading the recordings directory on every keystroke.
+- `ITranscriptRepository.TryGetStatusAsync` reads only `schemaVersion`/`status` via `JsonDocument` so the recording library can show a status label for every row without deserializing every transcript's full segment list.
+- Deleting a recording first calls the now-public `IPlaybackService.CloseAsync()` so an open `mix.wav` playback handle cannot block the delete with a sharing violation.
 
 ## Exact next milestone
 
-Complete **Checkpoint 2 — Transcript Experience** before starting checkpoint 3.
-
-## Recommended next steps
-
-1. Wire the existing `TranscriptionViewModel.Segments`, search/navigation, save, copy, and export commands into the completed-recording XAML. Timestamp buttons must call `SeekSegmentCommand`; transcript text boxes must bind two-way.
-2. Add `MainWindowViewModel` coordination and XAML for recording name/rename, confirmed delete, WAV/MP3 import, library name search, newest/oldest sort, and transcription-status display.
-3. On imported recordings, pass the managed import path as `TranscriptSource.Imported`; the current transcription ViewModel already resolves this.
-4. Add storage rename/delete tests, MP3 import coverage if a tiny deterministic fixture can be generated without committing a large binary, and ViewModel tests where practical.
-5. Build/test with zero warnings, run WPF startup smoke, inspect staged files, update README/changelog/architecture/`docs/CODEX_PROGRESS.md`, commit as `feat: complete transcript and recording library experience`, and push.
-6. Only then continue checkpoints 3–7 from the original continuation brief: settings/reliability/polish; self-contained publish/Inno Setup; CI; release workflow; final beta validation/tag.
+Checkpoint 2 is complete. Continue with checkpoints 3–7 from the original continuation brief: settings/reliability/polish; self-contained publish/Inno Setup; CI; release workflow; final beta validation/tag. Read `docs/CODEX_PROGRESS.md` for the full checkpoint 2 record before starting checkpoint 3.
 
 ## Build, run, and test commands
 

@@ -39,6 +39,45 @@ public sealed class TranscriptTests
         Assert.Null(await repository.TryLoadAsync(temporary.Path));
     }
 
+    [Theory]
+    [InlineData(TranscriptStatus.Complete)]
+    [InlineData(TranscriptStatus.Partial)]
+    public async Task Repository_TryGetStatusAsync_ReturnsStatusWithoutFullDeserialization(TranscriptStatus status)
+    {
+        using var temporary = new TemporaryDirectory();
+        var repository = new TranscriptRepository();
+        var transcript = CreateTranscript();
+        transcript.Status = status;
+        await repository.SaveAsync(temporary.Path, transcript);
+
+        var result = await repository.TryGetStatusAsync(temporary.Path);
+
+        Assert.Equal(status, result);
+    }
+
+    [Fact]
+    public async Task Repository_TryGetStatusAsync_ReturnsNullWhenMissing()
+    {
+        using var temporary = new TemporaryDirectory();
+        var repository = new TranscriptRepository();
+
+        Assert.Null(await repository.TryGetStatusAsync(temporary.Path));
+    }
+
+    [Fact]
+    public async Task Repository_TryGetStatusAsync_ReturnsNullForCorruptOrWrongSchema()
+    {
+        using var temporary = new TemporaryDirectory();
+        var repository = new TranscriptRepository();
+        await File.WriteAllTextAsync(Path.Combine(temporary.Path, "transcript.json"), "{ not-json }");
+        Assert.Null(await repository.TryGetStatusAsync(temporary.Path));
+
+        await File.WriteAllTextAsync(
+            Path.Combine(temporary.Path, "transcript.json"),
+            "{\"schemaVersion\":99,\"status\":\"Complete\"}");
+        Assert.Null(await repository.TryGetStatusAsync(temporary.Path));
+    }
+
     [Fact]
     public void Merger_OrdersTimestampsAndPreservesOverlaps()
     {

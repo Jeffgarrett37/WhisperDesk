@@ -84,7 +84,7 @@ public sealed class PlaybackService(ILogger<PlaybackService> logger) : IPlayback
 
     public async ValueTask DisposeAsync() => await CloseAsync();
 
-    private async Task CloseAsync()
+    public async Task CloseAsync()
     {
         if (player is not null)
         {

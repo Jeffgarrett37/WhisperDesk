@@ -65,4 +65,47 @@ public sealed class TranscriptRepository : ITranscriptRepository
             return null;
         }
     }
+
+    public async Task<TranscriptStatus?> TryGetStatusAsync(
+        string recordingDirectory,
+        CancellationToken cancellationToken = default)
+    {
+        var transcriptPath = Path.Combine(recordingDirectory, "transcript.json");
+        if (!File.Exists(transcriptPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            await using var stream = File.OpenRead(transcriptPath);
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var root = document.RootElement;
+            if (!root.TryGetProperty("schemaVersion", out var schemaVersionElement) ||
+                schemaVersionElement.GetInt32() != Transcript.CurrentSchemaVersion)
+            {
+                return null;
+            }
+
+            if (!root.TryGetProperty("status", out var statusElement))
+            {
+                return null;
+            }
+
+            var statusText = statusElement.GetString();
+            return Enum.TryParse<TranscriptStatus>(statusText, ignoreCase: true, out var status) ? status : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 }

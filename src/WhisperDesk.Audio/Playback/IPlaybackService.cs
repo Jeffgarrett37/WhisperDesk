@@ -14,6 +14,8 @@ public interface IPlaybackService : IAsyncDisposable
 
     Task OpenAsync(string filePath, CancellationToken cancellationToken = default);
 
+    Task CloseAsync();
+
     void Play();
 
     void Pause();

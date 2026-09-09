@@ -1,0 +1,183 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using WhisperDesk.App.Services;
+using WhisperDesk.App.ViewModels;
+using WhisperDesk.Core.Models;
+using WhisperDesk.Core.Storage;
+using WhisperDesk.Transcription;
+using WhisperDesk.Transcription.Models;
+
+namespace WhisperDesk.Tests;
+
+public sealed class TranscriptionViewModelTests
+{
+    [Fact]
+    public async Task Search_MarksMatchingSegmentsAndReportsCount()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+
+        fixture.ViewModel.SearchText = "Kenobi";
+
+        Assert.Equal("1 match", fixture.ViewModel.SearchStatus);
+        Assert.True(fixture.ViewModel.Segments.Single(segment => segment.Text.Contains("Kenobi")).IsMatch);
+        Assert.False(fixture.ViewModel.Segments.Single(segment => segment.Text.Contains("Hello")).IsMatch);
+    }
+
+    [Fact]
+    public async Task Search_NextAndPreviousResult_WrapAround()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+        fixture.ViewModel.SearchText = "e";
+        Assert.True(fixture.ViewModel.HasSearchResults);
+        var first = fixture.ViewModel.SelectedTranscriptSegment;
+
+        fixture.ViewModel.NextSearchResultCommand.Execute(null);
+        var second = fixture.ViewModel.SelectedTranscriptSegment;
+        Assert.NotEqual(first, second);
+
+        fixture.ViewModel.NextSearchResultCommand.Execute(null);
+        Assert.Equal(first, fixture.ViewModel.SelectedTranscriptSegment);
+
+        fixture.ViewModel.PreviousSearchResultCommand.Execute(null);
+        Assert.Equal(second, fixture.ViewModel.SelectedTranscriptSegment);
+    }
+
+    [Fact]
+    public async Task EditingSegment_SetsHasEditAndSaveTranscriptPersistsEditedFlag()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+        var segment = fixture.ViewModel.Segments[0];
+
+        segment.Text = "Edited text";
+        Assert.True(segment.HasEdit);
+
+        await fixture.ViewModel.SaveTranscriptCommand.ExecuteAsync(null);
+
+        var reloaded = await fixture.TranscriptRepository.TryLoadAsync(fixture.Recording.DirectoryPath);
+        Assert.NotNull(reloaded);
+        Assert.True(reloaded.Edited);
+        Assert.Equal("Edited text", reloaded.Segments[0].Text);
+    }
+
+    [Fact]
+    public async Task CopyTranscript_CopiesTimestampedText_AndCopyPlainText_CopiesPlainText()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+
+        fixture.ViewModel.CopyTranscriptCommand.Execute(null);
+        Assert.NotNull(fixture.Clipboard.LastText);
+        Assert.Contains('[', fixture.Clipboard.LastText);
+
+        fixture.ViewModel.CopyPlainTextCommand.Execute(null);
+        Assert.NotNull(fixture.Clipboard.LastText);
+        Assert.DoesNotContain('[', fixture.Clipboard.LastText);
+    }
+
+    [Fact]
+    public async Task ExportTranscript_WritesFileAtDialogChosenDestination()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+        var destination = Path.Combine(fixture.Temporary.Path, "export.txt");
+        fixture.DialogService.TranscriptExportPath = destination;
+
+        await fixture.ViewModel.ExportTranscriptCommand.ExecuteAsync(null);
+
+        Assert.True(File.Exists(destination));
+        var content = await File.ReadAllTextAsync(destination);
+        Assert.Contains("Hello there", content);
+    }
+
+    [Fact]
+    public async Task SeekSegment_SeeksPlaybackServiceToSegmentStart()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+        var segment = fixture.ViewModel.Segments[1];
+
+        fixture.ViewModel.SeekSegmentCommand.Execute(segment);
+
+        Assert.Equal(segment.Segment.Start, fixture.Playback.LastSeek);
+        Assert.Equal(segment, fixture.ViewModel.SelectedTranscriptSegment);
+    }
+
+    private sealed class Fixture : IAsyncDisposable
+    {
+        private Fixture(
+            TemporaryDirectory temporary,
+            RecordingCatalogItem recording,
+            TranscriptionViewModel viewModel,
+            TranscriptRepository transcriptRepository,
+            FakeClipboardService clipboard,
+            FakeDesktopDialogService dialogService,
+            FakePlaybackService playback)
+        {
+            Temporary = temporary;
+            Recording = recording;
+            ViewModel = viewModel;
+            TranscriptRepository = transcriptRepository;
+            Clipboard = clipboard;
+            DialogService = dialogService;
+            Playback = playback;
+        }
+
+        public TemporaryDirectory Temporary { get; }
+
+        public RecordingCatalogItem Recording { get; }
+
+        public TranscriptionViewModel ViewModel { get; }
+
+        public TranscriptRepository TranscriptRepository { get; }
+
+        public FakeClipboardService Clipboard { get; }
+
+        public FakeDesktopDialogService DialogService { get; }
+
+        public FakePlaybackService Playback { get; }
+
+        public static async Task<Fixture> CreateWithTranscriptAsync()
+        {
+            var temporary = new TemporaryDirectory();
+            var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+            var paths = await storage.CreateSessionAsync(DateTimeOffset.Now);
+            var metadata = new RecordingMetadata
+            {
+                Id = paths.Id,
+                CreatedAt = DateTimeOffset.Now,
+                Name = "Test recording",
+                State = RecordingState.Completed,
+                DurationMs = 4_000,
+                MixFile = "mix.wav",
+                Microphone = new MicrophoneMetadata { Enabled = true, File = "mic.wav" },
+                ComputerAudio = new ComputerAudioMetadata { Mode = ComputerAudioMode.None },
+            };
+            await File.WriteAllBytesAsync(paths.MixFile, [0]);
+            await storage.SaveMetadataAsync(paths, metadata);
+            var recording = new RecordingCatalogItem(paths.DirectoryPath, metadata);
+
+            var transcriptRepository = new TranscriptRepository();
+            var transcriptExporter = new TranscriptExporter();
+            var playback = new FakePlaybackService();
+            var dialogService = new FakeDesktopDialogService();
+            var clipboard = new FakeClipboardService();
+            var viewModel = new TranscriptionViewModel(
+                new StubModelManager(),
+                new StubTranscriptionEngine(),
+                transcriptRepository,
+                transcriptExporter,
+                playback,
+                dialogService,
+                clipboard,
+                NullLogger<TranscriptionViewModel>.Instance);
+
+            await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
+            await viewModel.TranscribeCommand.ExecuteAsync(null);
+
+            return new Fixture(temporary, recording, viewModel, transcriptRepository, clipboard, dialogService, playback);
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            ViewModel.Dispose();
+            Temporary.Dispose();
+            return ValueTask.CompletedTask;
+        }
+    }
+}

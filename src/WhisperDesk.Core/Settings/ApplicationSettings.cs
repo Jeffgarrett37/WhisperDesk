@@ -22,6 +22,8 @@ public sealed class ApplicationSettings
 
     public bool AutomaticallyTranscribeAfterRecording { get; set; }
 
+    public RecordingSortOrder LibrarySortOrder { get; set; } = RecordingSortOrder.Newest;
+
     public double? WindowWidth { get; set; }
 
     public double? WindowHeight { get; set; }
