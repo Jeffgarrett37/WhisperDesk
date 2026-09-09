@@ -15,8 +15,8 @@ coverage/
 *.log
 *.tmp
 *.part
-recordings/
-models/
+/recordings/
+/models/
 *.ggml
 *.gguf
 *.bin

@@ -3,6 +3,8 @@ using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
+using WhisperDesk.App.Services;
+using WhisperDesk.Audio.Playback;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Transcription;
 using WhisperDesk.Transcription.Models;
@@ -13,6 +15,10 @@ public partial class TranscriptionViewModel(
     IModelManager modelManager,
     ITranscriptionEngine transcriptionEngine,
     ITranscriptRepository transcriptRepository,
+    ITranscriptExporter transcriptExporter,
+    IPlaybackService playbackService,
+    IDesktopDialogService dialogService,
+    IClipboardService clipboardService,
     ILogger<TranscriptionViewModel> logger) : ObservableObject, IDisposable
 {
     private CancellationTokenSource? activeOperation;
@@ -45,7 +51,23 @@ public partial class TranscriptionViewModel(
     [ObservableProperty]
     private string? errorMessage;
 
+    [ObservableProperty]
+    private string searchText = string.Empty;
+
+    [ObservableProperty]
+    private string searchStatus = string.Empty;
+
+    [ObservableProperty]
+    private TranscriptSegmentViewModel? selectedTranscriptSegment;
+
+    [ObservableProperty]
+    private TranscriptExportFormat selectedExportFormat = TranscriptExportFormat.Text;
+
     public ObservableCollection<ModelOptionViewModel> Models { get; } = [];
+
+    public ObservableCollection<TranscriptSegmentViewModel> Segments { get; } = [];
+
+    public IReadOnlyList<TranscriptExportFormat> ExportFormats { get; } = Enum.GetValues<TranscriptExportFormat>();
 
     public IReadOnlyList<LanguageOption> Languages { get; } =
     [
@@ -68,6 +90,8 @@ public partial class TranscriptionViewModel(
     public string TranscriptSummary => Transcript is null
         ? "No transcript yet"
         : $"{Transcript.Segments.Count} segments · {Transcript.Status}";
+
+    public bool HasSearchResults => Segments.Any(segment => segment.IsMatch);
 
     public async Task LoadRecordingAsync(
         RecordingCatalogItem? value,
@@ -175,8 +199,11 @@ public partial class TranscriptionViewModel(
         try
         {
             var metadata = recording.Metadata;
-            var microphonePath = ResolveSourcePath(recording.DirectoryPath, metadata.Microphone.File);
-            var computerPath = ResolveSourcePath(recording.DirectoryPath, metadata.ComputerAudio.File);
+            var importedPath = recording.ImportedAudioPath;
+            var microphonePath = importedPath ?? ResolveSourcePath(recording.DirectoryPath, metadata.Microphone.File);
+            var computerPath = importedPath is null
+                ? ResolveSourcePath(recording.DirectoryPath, metadata.ComputerAudio.File)
+                : null;
             var request = new TranscriptionRequest(
                 metadata.Id,
                 recording.DirectoryPath,
@@ -185,7 +212,7 @@ public partial class TranscriptionViewModel(
                 recording.Duration,
                 SelectedModel.Model,
                 SelectedLanguage,
-                TranscriptSource.You);
+                importedPath is null ? TranscriptSource.You : TranscriptSource.Imported);
             var progress = new Progress<TranscriptionProgress>(value =>
             {
                 IsProgressIndeterminate = value.Fraction is null;
@@ -224,6 +251,86 @@ public partial class TranscriptionViewModel(
     [RelayCommand]
     private void Cancel() => activeOperation?.Cancel();
 
+    [RelayCommand]
+    private void SeekSegment(TranscriptSegmentViewModel? segment)
+    {
+        if (segment is null)
+        {
+            return;
+        }
+
+        playbackService.Seek(segment.Segment.Start);
+        SelectedTranscriptSegment = segment;
+    }
+
+    [RelayCommand]
+    private async Task SaveTranscriptAsync()
+    {
+        if (Transcript is null || recording is null)
+        {
+            return;
+        }
+
+        Transcript.Edited = Segments.Any(segment => segment.HasEdit);
+        await transcriptRepository.SaveAsync(recording.DirectoryPath, Transcript);
+        StatusMessage = Transcript.Edited ? "Transcript edits saved." : "Transcript saved.";
+        OnPropertyChanged(nameof(TranscriptSummary));
+    }
+
+    [RelayCommand]
+    private void CopyTranscript()
+    {
+        if (Transcript is null)
+        {
+            return;
+        }
+
+        clipboardService.SetText(TranscriptExporter.FormatText(Transcript, includeTimestamps: true));
+        StatusMessage = "Transcript copied with timestamps.";
+    }
+
+    [RelayCommand]
+    private void CopyPlainText()
+    {
+        if (Transcript is null)
+        {
+            return;
+        }
+
+        clipboardService.SetText(TranscriptExporter.FormatText(Transcript, includeTimestamps: false));
+        StatusMessage = "Plain transcript copied.";
+    }
+
+    [RelayCommand]
+    private async Task ExportTranscriptAsync()
+    {
+        if (Transcript is null || recording is null)
+        {
+            return;
+        }
+
+        var suggestedName = SanitizeFileName(recording.DisplayName) + "-transcript";
+        var destination = dialogService.ChooseTranscriptExport(suggestedName, SelectedExportFormat);
+        if (destination is null)
+        {
+            return;
+        }
+
+        await transcriptExporter.ExportAsync(
+            Transcript,
+            SelectedExportFormat,
+            recording.DisplayName,
+            recording.Metadata.CreatedAt,
+            destination);
+        StatusMessage = $"Transcript exported to {destination}";
+    }
+
+    [RelayCommand]
+    private void NextSearchResult() => MoveSearchResult(1);
+
+    [RelayCommand]
+    private void PreviousSearchResult() => MoveSearchResult(-1);
+
     public void Dispose()
     {
         activeOperation?.Cancel();
@@ -240,9 +347,24 @@ public partial class TranscriptionViewModel(
 
     partial void OnTranscriptChanged(Transcript? value)
     {
-        _ = value;
+        Segments.Clear();
+        if (value is not null)
+        {
+            foreach (var segment in value.Segments)
+            {
+                Segments.Add(new TranscriptSegmentViewModel(segment));
+            }
+        }
+
+        ApplySearch();
         OnPropertyChanged(nameof(HasTranscript));
         OnPropertyChanged(nameof(TranscriptSummary));
+    }
+
+    partial void OnSearchTextChanged(string value)
+    {
+        _ = value;
+        ApplySearch();
     }
 
     partial void OnIsTranscribingChanged(bool value)
@@ -276,6 +398,47 @@ public partial class TranscriptionViewModel(
         OnPropertyChanged(nameof(CanTranscribe));
         OnPropertyChanged(nameof(CanCancel));
         OnPropertyChanged(nameof(TranscriptSummary));
+        OnPropertyChanged(nameof(HasSearchResults));
+    }
+
+    private void ApplySearch()
+    {
+        var query = SearchText.Trim();
+        foreach (var segment in Segments)
+        {
+            segment.IsMatch = query.Length > 0 && segment.Text.Contains(query, StringComparison.CurrentCultureIgnoreCase);
+            segment.IsCurrentMatch = false;
+        }
+
+        var first = Segments.FirstOrDefault(segment => segment.IsMatch);
+        if (first is not null)
+        {
+            first.IsCurrentMatch = true;
+            SelectedTranscriptSegment = first;
+        }
+
+        var count = Segments.Count(segment => segment.IsMatch);
+        SearchStatus = query.Length == 0 ? string.Empty : $"{count} match{(count == 1 ? string.Empty : "es")}";
+        OnPropertyChanged(nameof(HasSearchResults));
+    }
+
+    private void MoveSearchResult(int direction)
+    {
+        var matches = Segments.Where(segment => segment.IsMatch).ToArray();
+        if (matches.Length == 0)
+        {
+            return;
+        }
+
+        var current = Array.FindIndex(matches, segment => segment.IsCurrentMatch);
+        var next = current < 0 ? 0 : (current + direction + matches.Length) % matches.Length;
+        foreach (var match in matches)
+        {
+            match.IsCurrentMatch = false;
+        }
+
+        matches[next].IsCurrentMatch = true;
+        SelectedTranscriptSegment = matches[next];
     }
 
     private static string? ResolveSourcePath(string directory, string? fileName) =>
@@ -287,6 +450,13 @@ public partial class TranscriptionViewModel(
         >= 1024L * 1024 => $"{bytes / (1024d * 1024):0.0} MB",
         _ => $"{bytes / 1024d:0.0} KB",
     };
+
+    private static string SanitizeFileName(string value)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var characters = value.Select(character => invalid.Contains(character) ? '-' : character).ToArray();
+        return new string(characters).Trim();
+    }
 }
 
 public sealed record LanguageOption(string Code, string DisplayName);

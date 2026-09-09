@@ -13,4 +13,8 @@ public interface IRecordingStorage
     Task<RecordingMetadata?> TryLoadMetadataAsync(string metadataFile, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<RecordingCatalogItem>> GetHistoryAsync(CancellationToken cancellationToken = default);
+
+    Task RenameAsync(RecordingCatalogItem recording, string name, CancellationToken cancellationToken = default);
+
+    Task DeleteAsync(RecordingCatalogItem recording, CancellationToken cancellationToken = default);
 }

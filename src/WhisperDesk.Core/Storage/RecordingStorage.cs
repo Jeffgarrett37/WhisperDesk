@@ -100,4 +100,45 @@ public sealed class RecordingStorage(AppDataPaths appDataPaths) : IRecordingStor
 
         return results.OrderByDescending(item => item.Metadata.CreatedAt).ToArray();
     }
+
+    public Task RenameAsync(
+        RecordingCatalogItem recording,
+        string name,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(recording);
+        var normalized = name.Trim();
+        if (normalized.Length == 0)
+        {
+            throw new ArgumentException("Recording name cannot be empty.", nameof(name));
+        }
+
+        recording.Metadata.Name = normalized;
+        return SaveMetadataAsync(
+            new RecordingPaths(recording.Metadata.Id, recording.DirectoryPath),
+            recording.Metadata,
+            cancellationToken);
+    }
+
+    public Task DeleteAsync(RecordingCatalogItem recording, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(recording);
+        cancellationToken.ThrowIfCancellationRequested();
+        var recordingsRoot = Path.GetFullPath(appDataPaths.RecordingsDirectory)
+            .TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var target = Path.GetFullPath(recording.DirectoryPath)
+            .TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (!target.StartsWith(recordingsRoot, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(target, recordingsRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("The recording directory is outside WhisperDesk storage.");
+        }
+
+        if (Directory.Exists(recording.DirectoryPath))
+        {
+            Directory.Delete(recording.DirectoryPath, recursive: true);
+        }
+
+        return Task.CompletedTask;
+    }
 }
