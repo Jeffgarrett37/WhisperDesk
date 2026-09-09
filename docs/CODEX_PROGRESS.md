@@ -26,3 +26,15 @@ Status: Complete (2026-09-09)
 - Added serialization, schema, corruption, ordering, overlap, missing-source, model-state, preprocessing, source-preservation, and cancellation tests.
 
 Validation: Release x64 build completed with 0 warnings and 0 errors; all 24 tests passed; a controlled launch produced a live `WhisperDesk` window and closed cleanly. No model was downloaded and real inference remains untested.
+
+## Handoff stabilization — Checkpoint 2 groundwork
+
+Status: Stable but checkpoint incomplete (2026-09-09)
+
+- Added tested transcript export formatting and tested managed WAV import foundations.
+- Added transcript segment/search/edit/copy/export ViewModel commands plus rename/delete storage foundations; these are not yet wired into the visible checkpoint-2 UI.
+- Corrected `.gitignore` so legitimate `src/**/Models` source directories are tracked on Windows.
+- Registered all partial-work services and corrected startup logging to use the informational prerelease version.
+- Added `AGENTS.md`, `PROJECT_STATUS.md`, and `CLAUDE.md` for the next coding agent.
+
+Validation: Release x64 build completed with 0 warnings and 0 errors; all 26 tests passed; the WPF app created a live main window, enumerated real endpoints/applications, logged no startup exception, and closed cleanly. Hardware capture, model download, and real inference remain NOT TESTED.

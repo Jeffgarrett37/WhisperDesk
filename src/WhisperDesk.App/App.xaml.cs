@@ -75,7 +75,9 @@ public partial class App : Application
         };
 
         await host.StartAsync();
-        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "unknown";
+        var version = Assembly.GetExecutingAssembly()
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+            .InformationalVersion ?? "unknown";
         Log.Information("WhisperDesk {Version} starting on {WindowsVersion}; x64={Is64Bit}", version, Environment.OSVersion.VersionString, Environment.Is64BitProcess);
 
         var viewModel = host.Services.GetRequiredService<MainWindowViewModel>();
