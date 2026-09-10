@@ -78,7 +78,7 @@ Status: Complete (2026-09-09)
 - Added a self-contained `win-x64` publish script with payload assertions and a portable ZIP.
 - Added a fixed-identity, per-user/no-elevation Inno Setup installer that never removes `%LOCALAPPDATA%\WhisperDesk` user data.
 - Added version-source and installer-safety tests plus GitHub Actions CI for warning-as-error Release x64 build, tests, and packaging validation on every run; non-PR runs upload the distribution artifacts.
-- GitHub Actions run [34428923467](https://github.com/Jeffgarrett37/WhisperDesk/actions/runs/34428923467) completed successfully: both `build-test` and `package` were green and uploaded their artifacts.
+- GitHub Actions run [34431492668](https://github.com/Jeffgarrett37/WhisperDesk/actions/runs/34431492668) completed successfully after the packaging hardening: both `build-test` and `package` were green and uploaded their artifacts.
 
 ## What currently works
 
@@ -112,7 +112,7 @@ Not tested: installer lifecycle or user-data survival, portable launch on a clea
 - Real hardware capture and long-duration synchronization are not tested in this environment. Do not claim they pass.
 - Crash recovery (`WavHeaderRepair` + `RecordingRecoveryService`) is covered by automated tests but has not been exercised against a real process kill mid-capture in this environment.
 - The single-instance guard and window-placement restore are exercised only by the automated smoke test, not across a reboot or a physically disconnected monitor.
-- Packaging scripts, the installer definition, and CI workflow now exist; the first full CI build/test/package run completed successfully. Release automation, the release tag, and permanent release assets do not exist yet.
+- Packaging scripts, the installer definition, and CI workflow now exist; the post-review CI build/test/package run completed successfully. Release automation, the release tag, and permanent release assets do not exist yet.
 - Startup logging uses `AssemblyInformationalVersion`, so prerelease text and source revision are retained.
 - Current Whisper.net documentation should be rechecked for Windows 10 CPU-runtime support during release validation; recording itself targets Windows 10 build 19041+.
 - Source builds remain framework-dependent, while checkpoint-4 release artifacts are self-contained. A clean-machine launch without an installed .NET Desktop Runtime is still a required manual test.
