@@ -98,8 +98,12 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
-                <TextBlock Grid.Row="4" Text="0.1 beta · local by default" FontSize="11"
-                           Foreground="{StaticResource SecondaryTextBrush}" Margin="0,12,0,0" />
+                <StackPanel Grid.Row="4" Margin="0,12,0,0">
+                    <Button Content="⚙  Settings" Command="{Binding ShowSettingsCommand}" HorizontalContentAlignment="Center"
+                            AutomationProperties.Name="Open settings" ToolTip="Settings and diagnostics (F1)" />
+                    <TextBlock Text="0.1 beta · local by default" FontSize="11"
+                               Foreground="{StaticResource SecondaryTextBrush}" Margin="0,10,0,0" />
+                </StackPanel>
             </Grid>
         </Border>
 
@@ -111,7 +115,7 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <StackPanel>
+                <StackPanel Visibility="{Binding IsMainViewVisible, Converter={StaticResource BooleanToVisibility}}">
                     <TextBlock Text="Audio recorder" FontSize="28" FontWeight="SemiBold" />
                     <TextBlock Text="Capture a microphone, Windows output, or one running application."
                                Foreground="{StaticResource SecondaryTextBrush}" Margin="0,6,0,0" />
@@ -387,6 +391,141 @@
                         </Grid>
                     </StackPanel>
                 </Border>
+
+                <StackPanel Grid.Row="1" Visibility="{Binding IsSettingsVisible, Converter={StaticResource BooleanToVisibility}}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Settings" FontSize="28" FontWeight="SemiBold" />
+                            <TextBlock Text="Defaults, reliability, storage, and diagnostics."
+                                       Foreground="{StaticResource SecondaryTextBrush}" Margin="0,6,0,0" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="← Back" Command="{Binding CloseSettingsCommand}" VerticalAlignment="Top"
+                                AutomationProperties.Name="Close settings" ToolTip="Return to the recorder" />
+                    </Grid>
+
+                    <Border Style="{StaticResource Card}" Margin="0,24,0,0">
+                        <StackPanel>
+                            <TextBlock Text="TRANSCRIPTION" Style="{StaticResource SectionLabel}" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Default model" Style="{StaticResource SectionLabel}" />
+                                    <ComboBox ItemsSource="{Binding Transcription.Models}" SelectedItem="{Binding Transcription.SelectedModel}"
+                                              DisplayMemberPath="DisplayLabel" AutomationProperties.Name="Default transcription model" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Default language" Style="{StaticResource SectionLabel}" />
+                                    <ComboBox ItemsSource="{Binding Transcription.Languages}" DisplayMemberPath="DisplayName"
+                                              SelectedValuePath="Code" SelectedValue="{Binding Transcription.SelectedLanguage}"
+                                              AutomationProperties.Name="Default transcription language" />
+                                </StackPanel>
+                            </Grid>
+                            <CheckBox Content="Transcribe automatically after a recording finishes"
+                                      IsChecked="{Binding AutoTranscribeAfterRecording}" Margin="0,14,0,0"
+                                      ToolTip="Only runs when a model is already installed; never downloads one." />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                        <StackPanel>
+                            <TextBlock Text="LIBRARY" Style="{StaticResource SectionLabel}" />
+                            <TextBlock Text="Default sort order" Style="{StaticResource SectionLabel}" />
+                            <ComboBox ItemsSource="{Binding SortOrders}" DisplayMemberPath="DisplayName" MinWidth="200"
+                                      HorizontalAlignment="Left" SelectedValuePath="Order" SelectedValue="{Binding LibrarySortOrder}"
+                                      AutomationProperties.Name="Default library sort order" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                        <StackPanel>
+                            <TextBlock Text="EXPORT" Style="{StaticResource SectionLabel}" />
+                            <TextBlock Text="Default transcript format" Style="{StaticResource SectionLabel}" />
+                            <ComboBox ItemsSource="{Binding Transcription.ExportFormats}" SelectedItem="{Binding Transcription.SelectedExportFormat}"
+                                      MinWidth="200" HorizontalAlignment="Left" AutomationProperties.Name="Default transcript export format" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                        <StackPanel>
+                            <TextBlock Text="RELIABILITY" Style="{StaticResource SectionLabel}" />
+                            <CheckBox Content="Recover interrupted recordings on startup"
+                                      IsChecked="{Binding RecoverInterruptedRecordings}"
+                                      ToolTip="Repairs and finalizes recordings left behind by a crash the next time WhisperDesk starts." />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                        <StackPanel>
+                            <TextBlock Text="STORAGE &amp; DIAGNOSTICS" Style="{StaticResource SectionLabel}" />
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Recordings" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding RecordingsPath}" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="Open folder" Command="{Binding OpenRecordingsFolderCommand}"
+                                        Margin="12,0,0,0" AutomationProperties.Name="Open recordings folder" />
+                            </Grid>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Models" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding ModelsPath}" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="Open folder" Command="{Binding OpenModelsFolderCommand}"
+                                        Margin="12,0,0,0" AutomationProperties.Name="Open models folder" />
+                            </Grid>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Logs" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding LogsPath}" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="Open folder" Command="{Binding OpenLogsFolderCommand}"
+                                        Margin="12,0,0,0" AutomationProperties.Name="Open logs folder" />
+                            </Grid>
+                            <TextBlock Text="{Binding LogRetentionText}" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}"
+                                       Margin="0,12,0,0" TextWrapping="Wrap" />
+                            <Button Content="Copy diagnostics" Command="{Binding CopyDiagnosticsCommand}" HorizontalAlignment="Left"
+                                    Margin="0,14,0,0" AutomationProperties.Name="Copy diagnostics to clipboard" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Margin="0,16,0,40">
+                        <StackPanel>
+                            <TextBlock Text="ABOUT" Style="{StaticResource SectionLabel}" />
+                            <TextBlock Text="WhisperDesk" FontWeight="SemiBold" FontSize="15" />
+                            <TextBlock Text="{Binding AppVersion, StringFormat=Version {0}}" Foreground="{StaticResource SecondaryTextBrush}"
+                                       Margin="0,4,0,0" />
+                            <TextBlock Text="{Binding OperatingSystemText}" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,2,0,0"
+                                       TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding ArchitectureText, StringFormat=Architecture: {0}}" Foreground="{StaticResource SecondaryTextBrush}"
+                                       Margin="0,2,0,0" />
+                            <TextBlock Text="{Binding LicenseStatusText}" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,10,0,0"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
             </Grid>
         </ScrollViewer>
     </Grid>

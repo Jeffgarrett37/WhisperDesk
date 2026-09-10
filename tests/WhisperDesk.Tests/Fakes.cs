@@ -32,6 +32,10 @@ internal sealed class FakeDesktopDialogService : IDesktopDialogService
 
     public string? LastConfirmDeleteRecordingName { get; private set; }
 
+    public List<string> OpenedFolders { get; } = [];
+
+    public List<string> RevealedFiles { get; } = [];
+
     public string? ChooseAudioImport() => AudioImportPath;
 
     public string? ChooseTranscriptExport(string suggestedBaseName, TranscriptExportFormat format) => TranscriptExportPath;
@@ -41,6 +45,10 @@ internal sealed class FakeDesktopDialogService : IDesktopDialogService
         LastConfirmDeleteRecordingName = recordingName;
         return ConfirmDeleteResult;
     }
+
+    public void OpenFolder(string path) => OpenedFolders.Add(path);
+
+    public void RevealFile(string path) => RevealedFiles.Add(path);
 }
 
 internal sealed class NoOpAudioDeviceService : IAudioDeviceService
@@ -103,6 +111,33 @@ internal sealed class FakeRecordingRecoveryService : IRecordingRecoveryService
 
         return Task.FromResult(Outcome);
     }
+}
+
+internal sealed class StubRecordingService : IRecordingService
+{
+    private RecordingState state = RecordingState.Idle;
+
+    public RecordingCatalogItem? StopResult { get; set; }
+
+    public RecordingProgress Progress => new(state, TimeSpan.Zero, 0f, 0f, false, false, "Ready to record", null);
+
+    public RecordingCatalogItem? LastRecording => StopResult;
+
+    public Task StartAsync(RecordingRequest request, CancellationToken cancellationToken = default)
+    {
+        state = RecordingState.Recording;
+        return Task.CompletedTask;
+    }
+
+    public Task<RecordingCatalogItem?> StopAsync(CancellationToken cancellationToken = default)
+    {
+        state = RecordingState.Completed;
+        return Task.FromResult(StopResult);
+    }
+
+    public void Reset() => state = RecordingState.Idle;
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
 internal sealed class FakePlaybackService : IPlaybackService

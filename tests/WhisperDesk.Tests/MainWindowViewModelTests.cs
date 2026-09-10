@@ -240,6 +240,113 @@ public sealed class MainWindowViewModelTests
         Assert.Single(fixture.ViewModel.Recordings);
     }
 
+    [Fact]
+    public async Task SettingsPane_TogglesVisibilityAndYieldsOtherPanes()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ViewModel.InitializeAsync();
+        Assert.True(fixture.ViewModel.IsSetupVisible);
+        Assert.False(fixture.ViewModel.IsSettingsVisible);
+
+        fixture.ViewModel.ShowSettingsCommand.Execute(null);
+
+        Assert.True(fixture.ViewModel.IsSettingsVisible);
+        Assert.False(fixture.ViewModel.IsSetupVisible);
+        Assert.False(fixture.ViewModel.IsMainViewVisible);
+
+        await fixture.ViewModel.CloseSettingsCommand.ExecuteAsync(null);
+
+        Assert.False(fixture.ViewModel.IsSettingsVisible);
+        Assert.True(fixture.ViewModel.IsSetupVisible);
+    }
+
+    [Fact]
+    public async Task DiagnosticsFolderCommands_CallDialogServiceWithConfiguredPaths()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ViewModel.InitializeAsync();
+
+        fixture.ViewModel.OpenRecordingsFolderCommand.Execute(null);
+        fixture.ViewModel.OpenModelsFolderCommand.Execute(null);
+        fixture.ViewModel.OpenLogsFolderCommand.Execute(null);
+
+        Assert.Equal(
+            new[] { fixture.Storage.Paths.RecordingsDirectory, fixture.Storage.Paths.ModelsDirectory, fixture.Storage.Paths.LogsDirectory },
+            fixture.DialogService.OpenedFolders);
+    }
+
+    [Fact]
+    public async Task OpenFolder_RevealsMixFileThroughDialogService()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Reveal Me");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+
+        fixture.ViewModel.OpenFolderCommand.Execute(null);
+
+        Assert.Equal(fixture.ViewModel.CurrentRecording!.MixPath, Assert.Single(fixture.DialogService.RevealedFiles));
+    }
+
+    [Fact]
+    public async Task CopyDiagnostics_WritesVersionAndPathsToClipboard()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ViewModel.InitializeAsync();
+
+        fixture.ViewModel.CopyDiagnosticsCommand.Execute(null);
+
+        Assert.NotNull(fixture.Clipboard.LastText);
+        Assert.Contains("WhisperDesk", fixture.Clipboard.LastText);
+        Assert.Contains(fixture.Storage.Paths.LogsDirectory, fixture.Clipboard.LastText);
+    }
+
+    [Fact]
+    public async Task StopRecording_AutoTranscribe_FiresWhenEnabledAndModelInstalled()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Auto Transcribe");
+        fixture.RecordingService.StopResult = recording;
+        await fixture.ViewModel.InitializeAsync();
+        fixture.ViewModel.AutoTranscribeAfterRecording = true;
+        fixture.ViewModel.CurrentState = RecordingState.Recording;
+
+        await fixture.ViewModel.StopRecordingCommand.ExecuteAsync(null);
+
+        Assert.NotNull(fixture.ViewModel.Transcription.Transcript);
+    }
+
+    [Fact]
+    public async Task StopRecording_AutoTranscribe_DoesNotFireWhenDisabled()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("No Auto");
+        fixture.RecordingService.StopResult = recording;
+        await fixture.ViewModel.InitializeAsync();
+        fixture.ViewModel.AutoTranscribeAfterRecording = false;
+        fixture.ViewModel.CurrentState = RecordingState.Recording;
+
+        await fixture.ViewModel.StopRecordingCommand.ExecuteAsync(null);
+
+        Assert.Null(fixture.ViewModel.Transcription.Transcript);
+    }
+
+    [Fact]
+    public async Task StopRecording_AutoTranscribe_DoesNotFireWhenNoModelInstalled()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Auto No Model");
+        fixture.RecordingService.StopResult = recording;
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.ViewModel.Transcription.DeleteModelCommand.ExecuteAsync(null); // removes the only installed model
+        fixture.ViewModel.AutoTranscribeAfterRecording = true;
+        fixture.ViewModel.CurrentState = RecordingState.Recording;
+
+        await fixture.ViewModel.StopRecordingCommand.ExecuteAsync(null);
+
+        Assert.Null(fixture.ViewModel.Transcription.Transcript);
+    }
+
     private static void WriteMonoPcmWave(string path)
     {
         using var writer = new NAudio.Wave.WaveFileWriter(path, new NAudio.Wave.WaveFormat(16_000, 16, 1));
@@ -255,6 +362,8 @@ public sealed class MainWindowViewModelTests
             FakeDesktopDialogService dialogService,
             FakePlaybackService playback,
             FakeRecordingRecoveryService recoveryService,
+            FakeClipboardService clipboard,
+            StubRecordingService recordingService,
             MainWindowViewModel viewModel)
         {
             Temporary = temporary;
@@ -263,6 +372,8 @@ public sealed class MainWindowViewModelTests
             DialogService = dialogService;
             Playback = playback;
             RecoveryService = recoveryService;
+            Clipboard = clipboard;
+            RecordingService = recordingService;
             ViewModel = viewModel;
         }
 
@@ -278,6 +389,10 @@ public sealed class MainWindowViewModelTests
 
         public FakeRecordingRecoveryService RecoveryService { get; }
 
+        public FakeClipboardService Clipboard { get; }
+
+        public StubRecordingService RecordingService { get; }
+
         public MainWindowViewModel ViewModel { get; }
 
         public static Task<Fixture> CreateAsync()
@@ -290,6 +405,7 @@ public sealed class MainWindowViewModelTests
             var dialogService = new FakeDesktopDialogService();
             var playback = new FakePlaybackService();
             var recoveryService = new FakeRecordingRecoveryService();
+            var clipboard = new FakeClipboardService();
             var transcription = new TranscriptionViewModel(
                 new StubModelManager(),
                 new StubTranscriptionEngine(),
@@ -297,24 +413,26 @@ public sealed class MainWindowViewModelTests
                 new TranscriptExporter(),
                 playback,
                 dialogService,
-                new FakeClipboardService(),
+                clipboard,
                 NullLogger<TranscriptionViewModel>.Instance);
 
+            var recordingService = new StubRecordingService();
             var viewModel = new MainWindowViewModel(
                 new NoOpAudioDeviceService(),
                 new NoOpProcessApplicationService(),
-                new NoOpRecordingService(),
+                recordingService,
                 recoveryService,
                 playback,
                 new InMemorySettingsStore(),
                 storage,
                 importService,
                 dialogService,
+                clipboard,
                 transcriptRepository,
                 transcription,
                 NullLogger<MainWindowViewModel>.Instance);
 
-            return Task.FromResult(new Fixture(temporary, storage, importService, dialogService, playback, recoveryService, viewModel));
+            return Task.FromResult(new Fixture(temporary, storage, importService, dialogService, playback, recoveryService, clipboard, recordingService, viewModel));
         }
 
         public async Task<RecordingCatalogItem> CreateCompletedRecordingAsync(string name, DateTimeOffset? createdAt = null)

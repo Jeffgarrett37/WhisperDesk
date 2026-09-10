@@ -1,8 +1,8 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -32,6 +32,7 @@ public partial class MainWindowViewModel : ObservableObject
     private readonly IRecordingStorage recordingStorage;
     private readonly IRecordingImportService importService;
     private readonly IDesktopDialogService dialogService;
+    private readonly IClipboardService clipboardService;
     private readonly ITranscriptRepository transcriptRepository;
     private readonly ILogger<MainWindowViewModel> logger;
     private readonly DispatcherTimer uiTimer;
@@ -112,6 +113,15 @@ public partial class MainWindowViewModel : ObservableObject
     [ObservableProperty]
     private string recordingName = string.Empty;
 
+    [ObservableProperty]
+    private bool isSettingsVisible;
+
+    [ObservableProperty]
+    private bool autoTranscribeAfterRecording;
+
+    [ObservableProperty]
+    private bool recoverInterruptedRecordings = true;
+
     public MainWindowViewModel(
         IAudioDeviceService deviceService,
         IProcessApplicationService processService,
@@ -122,6 +132,7 @@ public partial class MainWindowViewModel : ObservableObject
         IRecordingStorage recordingStorage,
         IRecordingImportService importService,
         IDesktopDialogService dialogService,
+        IClipboardService clipboardService,
         ITranscriptRepository transcriptRepository,
         TranscriptionViewModel transcription,
         ILogger<MainWindowViewModel> logger)
@@ -135,6 +146,7 @@ public partial class MainWindowViewModel : ObservableObject
         this.recordingStorage = recordingStorage;
         this.importService = importService;
         this.dialogService = dialogService;
+        this.clipboardService = clipboardService;
         this.transcriptRepository = transcriptRepository;
         Transcription = transcription;
         Transcription.PropertyChanged += OnTranscriptionPropertyChanged;
@@ -169,11 +181,16 @@ public partial class MainWindowViewModel : ObservableObject
 
     public bool IsSourceSelectionEnabled => !IsBusy && CurrentState is RecordingState.Idle or RecordingState.Completed or RecordingState.Error;
 
-    public bool IsSetupVisible => CurrentRecording is null && CurrentState is not (RecordingState.Preparing or RecordingState.Recording or RecordingState.Stopping);
+    public bool IsSetupVisible => !IsSettingsVisible && CurrentRecording is null &&
+        CurrentState is not (RecordingState.Preparing or RecordingState.Recording or RecordingState.Stopping);
 
-    public bool IsRecordingVisible => CurrentState is RecordingState.Preparing or RecordingState.Recording or RecordingState.Stopping;
+    public bool IsRecordingVisible => !IsSettingsVisible &&
+        CurrentState is RecordingState.Preparing or RecordingState.Recording or RecordingState.Stopping;
 
-    public bool IsCompletedVisible => CurrentRecording is not null && !IsRecordingVisible;
+    public bool IsCompletedVisible => !IsSettingsVisible && CurrentRecording is not null &&
+        CurrentState is not (RecordingState.Preparing or RecordingState.Recording or RecordingState.Stopping);
+
+    public bool IsMainViewVisible => !IsSettingsVisible;
 
     public bool CanRecord =>
         IsSetupVisible &&
@@ -207,6 +224,24 @@ public partial class MainWindowViewModel : ObservableObject
 
     public bool IsLibraryActionEnabled => !IsBusy;
 
+    public string RecordingsPath => recordingStorage.Paths.RecordingsDirectory;
+
+    public string ModelsPath => recordingStorage.Paths.ModelsDirectory;
+
+    public string LogsPath => recordingStorage.Paths.LogsDirectory;
+
+    public string LogRetentionText => "Diagnostic logs are kept for 14 days and then deleted automatically.";
+
+    public string AppVersion => Assembly.GetExecutingAssembly()
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+
+    public string OperatingSystemText => System.Runtime.InteropServices.RuntimeInformation.OSDescription;
+
+    public string ArchitectureText => Environment.Is64BitProcess ? "x64" : "x86";
+
+    public string LicenseStatusText =>
+        "All rights reserved. No open-source license has been granted for WhisperDesk.";
+
     public async Task InitializeAsync()
     {
         IsBusy = true;
@@ -214,10 +249,17 @@ public partial class MainWindowViewModel : ObservableObject
         {
             settings = await settingsStore.LoadAsync();
             await Transcription.LoadRecordingAsync(null, GetPreferredTranscriptionModel(), settings.TranscriptionLanguage);
+            if (Enum.TryParse<TranscriptExportFormat>(settings.DefaultExportFormat, ignoreCase: true, out var exportFormat))
+            {
+                Transcription.SelectedExportFormat = exportFormat;
+            }
+
             WindowWidth = settings.WindowWidth is >= 840 ? settings.WindowWidth.Value : 1120;
             WindowHeight = settings.WindowHeight is >= 620 ? settings.WindowHeight.Value : 760;
             ComputerAudioMode = settings.ComputerAudioMode;
             LibrarySortOrder = settings.LibrarySortOrder;
+            AutoTranscribeAfterRecording = settings.AutomaticallyTranscribeAfterRecording;
+            RecoverInterruptedRecordings = settings.RecoverInterruptedRecordingsOnStartup;
             await RefreshDevicesCoreAsync(usePersistedSelection: true);
             await RefreshApplicationsCoreAsync();
             await RecoverInterruptedRecordingsAsync();
@@ -289,6 +331,14 @@ public partial class MainWindowViewModel : ObservableObject
             }
         }
 
+        settings.WindowWidth = width;
+        settings.WindowHeight = height;
+        PopulateSettingsFromState();
+        await settingsStore.SaveAsync(settings);
+    }
+
+    private void PopulateSettingsFromState()
+    {
         settings.SelectedMicrophoneDeviceId = SelectedMicrophone?.IsNone == true ? null : SelectedMicrophone?.Id;
         settings.SelectedMicrophoneFriendlyName = SelectedMicrophone?.FriendlyName;
         settings.ComputerAudioMode = ComputerAudioMode;
@@ -298,9 +348,9 @@ public partial class MainWindowViewModel : ObservableObject
         settings.TranscriptionModel = Transcription.SelectedModel?.Model.ToString() ?? settings.TranscriptionModel;
         settings.TranscriptionLanguage = Transcription.SelectedLanguage;
         settings.LibrarySortOrder = LibrarySortOrder;
-        settings.WindowWidth = width;
-        settings.WindowHeight = height;
-        await settingsStore.SaveAsync(settings);
+        settings.DefaultExportFormat = Transcription.SelectedExportFormat.ToString();
+        settings.AutomaticallyTranscribeAfterRecording = AutoTranscribeAfterRecording;
+        settings.RecoverInterruptedRecordingsOnStartup = RecoverInterruptedRecordings;
     }
 
     [RelayCommand]
@@ -403,6 +453,13 @@ public partial class MainWindowViewModel : ObservableObject
             {
                 await OpenRecordingAsync(recording);
                 await RefreshHistoryAsync();
+
+                // Post-stop only, and CanTranscribe already requires an installed model, so this never
+                // triggers a download and never loads Whisper during capture.
+                if (AutoTranscribeAfterRecording && Transcription.CanTranscribe)
+                {
+                    await Transcription.TranscribeCommand.ExecuteAsync(null);
+                }
             }
         }
         catch (Exception exception)
@@ -466,12 +523,52 @@ public partial class MainWindowViewModel : ObservableObject
             return;
         }
 
-        Process.Start(new ProcessStartInfo
+        dialogService.RevealFile(CurrentRecording.MixPath);
+    }
+
+    [RelayCommand]
+    private void ShowSettings()
+    {
+        if (IsBusy)
         {
-            FileName = "explorer.exe",
-            Arguments = $"/select,\"{CurrentRecording.MixPath}\"",
-            UseShellExecute = true,
-        });
+            return;
+        }
+
+        IsSettingsVisible = true;
+    }
+
+    [RelayCommand]
+    private async Task CloseSettingsAsync()
+    {
+        IsSettingsVisible = false;
+        PopulateSettingsFromState();
+        await settingsStore.SaveAsync(settings);
+    }
+
+    [RelayCommand]
+    private void OpenRecordingsFolder() => dialogService.OpenFolder(RecordingsPath);
+
+    [RelayCommand]
+    private void OpenModelsFolder() => dialogService.OpenFolder(ModelsPath);
+
+    [RelayCommand]
+    private void OpenLogsFolder() => dialogService.OpenFolder(LogsPath);
+
+    [RelayCommand]
+    private void CopyDiagnostics()
+    {
+        var lines = new[]
+        {
+            $"WhisperDesk {AppVersion}",
+            $"OS: {OperatingSystemText}",
+            $"Architecture: {ArchitectureText}",
+            $"Recordings: {RecordingsPath}",
+            $"Models: {ModelsPath}",
+            $"Logs: {LogsPath}",
+            $"Recordings in library: {allRecordings.Count.ToString(CultureInfo.InvariantCulture)}",
+        };
+        clipboardService.SetText(string.Join(Environment.NewLine, lines));
+        StatusMessage = "Diagnostics copied to the clipboard.";
     }
 
     [RelayCommand]
@@ -630,6 +727,12 @@ public partial class MainWindowViewModel : ObservableObject
     }
 
     partial void OnCurrentStateChanged(RecordingState value)
+    {
+        _ = value;
+        NotifyDerivedProperties();
+    }
+
+    partial void OnIsSettingsVisibleChanged(bool value)
     {
         _ = value;
         NotifyDerivedProperties();
@@ -875,6 +978,7 @@ public partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(IsSetupVisible));
         OnPropertyChanged(nameof(IsRecordingVisible));
         OnPropertyChanged(nameof(IsCompletedVisible));
+        OnPropertyChanged(nameof(IsMainViewVisible));
         OnPropertyChanged(nameof(CanRecord));
         OnPropertyChanged(nameof(CanRenameRecording));
         OnPropertyChanged(nameof(CanDeleteRecording));

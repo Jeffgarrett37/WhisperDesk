@@ -90,6 +90,14 @@ Renaming and deleting call the existing `IRecordingStorage.RenameAsync`/`DeleteA
 
 Each library row's transcription status comes from `ITranscriptRepository.TryGetStatusAsync`, which reads only the `schemaVersion`/`status` fields of `transcript.json` via `JsonDocument` rather than deserializing every segment of every recording — so populating the whole sidebar stays cheap. After a transcription completes, `MainWindowViewModel` updates the affected row directly from the in-memory `Transcript.Status` instead of re-reading the file it just wrote.
 
+## Settings screen (checkpoint 3)
+
+Settings are a fourth pane in the existing single-window, boolean-visibility shell (`IsSetupVisible`/`IsRecordingVisible`/`IsCompletedVisible`), not a separate `Window`. `MainWindowViewModel.IsSettingsVisible` gates the other three (and `IsMainViewVisible`), a sidebar-footer **Settings** button sets it, and a **Back** button clears it and persists. All values flow through the existing `JsonSettingsStore` (atomic writes, `JsonStringEnumConverter`). The transcript export format is stored as a string, mirroring `TranscriptionModel`/`TranscriptionLanguage`, so `WhisperDesk.Core` never references `WhisperDesk.Transcription`. Sample rate, channel count, bit depth, buffer durations, and mix gain are deliberately not exposed — AGENTS.md fixes them as invariants — and log retention is shown as read-only text because Serilog is constructed before settings load.
+
+`AutomaticallyTranscribeAfterRecording` is wired in `StopRecordingAsync`, strictly after `OpenRecordingAsync`/`RefreshHistoryAsync`, and only when `TranscriptionViewModel.CanTranscribe` is already true (which requires an installed model), so it can never trigger a download and never loads Whisper during capture.
+
+Folder opening moved out of `MainWindowViewModel` into `IDesktopDialogService.OpenFolder`/`RevealFile` (with the existing `explorer.exe /select` logic), so the recording **Open folder** command and the three diagnostics folder buttons are all testable through `FakeDesktopDialogService`.
+
 ## Still out of scope for v0.1
 
 Live transcription, cloud inference, AI summaries, translation workflows, diarization within the computer track, video, accounts, telemetry, and hardware acceleration are not implemented.

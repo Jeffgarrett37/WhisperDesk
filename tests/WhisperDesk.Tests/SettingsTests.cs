@@ -33,6 +33,37 @@ public sealed class SettingsTests
     }
 
     [Fact]
+    public async Task Settings_NewCheckpoint3Fields_RoundTrip()
+    {
+        using var temporary = new TemporaryDirectory();
+        var store = new JsonSettingsStore(new AppDataPaths(temporary.Path));
+
+        await store.SaveAsync(new ApplicationSettings
+        {
+            DefaultExportFormat = "Markdown",
+            RecoverInterruptedRecordingsOnStartup = false,
+        });
+        var actual = await store.LoadAsync();
+
+        Assert.Equal("Markdown", actual.DefaultExportFormat);
+        Assert.False(actual.RecoverInterruptedRecordingsOnStartup);
+    }
+
+    [Fact]
+    public async Task Settings_MissingCheckpoint3Fields_FallBackToDefaults()
+    {
+        using var temporary = new TemporaryDirectory();
+        var paths = new AppDataPaths(temporary.Path);
+        paths.EnsureCreated();
+        await File.WriteAllTextAsync(paths.SettingsFile, "{\"selectedMicrophoneDeviceId\":\"mic-1\"}");
+
+        var actual = await new JsonSettingsStore(paths).LoadAsync();
+
+        Assert.Equal("Text", actual.DefaultExportFormat);
+        Assert.True(actual.RecoverInterruptedRecordingsOnStartup);
+    }
+
+    [Fact]
     public async Task InvalidStoredEnum_ReturnsSafeDefaults()
     {
         using var temporary = new TemporaryDirectory();

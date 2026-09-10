@@ -10,8 +10,12 @@ Per-process loopback requires Windows 10 build 19041 or later. Refresh the appli
 
 ## A recording completed with warnings
 
-Open `%LOCALAPPDATA%\WhisperDesk\Logs` and inspect the newest JSON log. Source failures are isolated where possible so already-written audio is preserved.
+Open **Settings → Storage & diagnostics → Logs → Open folder** and inspect the newest JSON log (or browse to `%LOCALAPPDATA%\WhisperDesk\Logs`). Source failures are isolated where possible so already-written audio is preserved.
+
+## A recording is labelled "Recovered"
+
+WhisperDesk found a recording that a crash or forced shutdown left unfinalized and repaired it on the next launch: the source WAV headers were corrected and `mix.wav` was regenerated. The recovery note is stored in the recording's metadata. Automatic recovery can be turned off in **Settings → Reliability**.
 
 ## Reporting a problem
 
-Include the WhisperDesk version, Windows build, recording mode, selected device names, reproduction steps, and relevant log excerpt. Do not share a private recording or transcript unless you intentionally want it disclosed.
+Open **Settings → Storage & diagnostics** and use **Copy diagnostics** to capture the WhisperDesk version, OS build, architecture, and storage paths. Add the recording mode, selected device names, reproduction steps, and the relevant log excerpt. Do not share a private recording or transcript unless you intentionally want it disclosed.

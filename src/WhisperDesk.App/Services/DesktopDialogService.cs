@@ -1,4 +1,6 @@
 using Microsoft.Win32;
+using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using WhisperDesk.Transcription.Models;
 
@@ -39,6 +41,46 @@ public sealed class DesktopDialogService : IDesktopDialogService
             OverwritePrompt = true,
         };
         return dialog.ShowDialog() == true ? dialog.FileName : null;
+    }
+
+    public void OpenFolder(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
+        {
+            return;
+        }
+
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = "explorer.exe",
+            Arguments = $"\"{path}\"",
+            UseShellExecute = true,
+        });
+    }
+
+    public void RevealFile(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        if (File.Exists(path))
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"/select,\"{path}\"",
+                UseShellExecute = true,
+            });
+            return;
+        }
+
+        var containing = Path.GetDirectoryName(path);
+        if (containing is not null)
+        {
+            OpenFolder(containing);
+        }
     }
 
     public bool ConfirmRecordingDelete(string recordingName) => MessageBox.Show(

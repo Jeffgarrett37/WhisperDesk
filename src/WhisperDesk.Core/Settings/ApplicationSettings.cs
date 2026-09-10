@@ -24,6 +24,8 @@ public sealed class ApplicationSettings
 
     public RecordingSortOrder LibrarySortOrder { get; set; } = RecordingSortOrder.Newest;
 
+    public string DefaultExportFormat { get; set; } = "Text";
+
     public bool RecoverInterruptedRecordingsOnStartup { get; set; } = true;
 
     public double? WindowWidth { get; set; }
