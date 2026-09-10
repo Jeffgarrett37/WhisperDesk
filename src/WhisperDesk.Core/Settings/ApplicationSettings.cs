@@ -28,6 +28,14 @@ public sealed class ApplicationSettings
 
     public bool RecoverInterruptedRecordingsOnStartup { get; set; } = true;
 
+    public string ComputeBackend { get; set; } = "Auto";
+
+    public int GpuDeviceIndex { get; set; }
+
+    public int TranscriptionThreadCount { get; set; }
+
+    public bool UseFlashAttention { get; set; }
+
     public double? WindowWidth { get; set; }
 
     public double? WindowHeight { get; set; }

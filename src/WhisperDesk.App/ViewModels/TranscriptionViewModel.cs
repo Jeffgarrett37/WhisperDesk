@@ -63,6 +63,15 @@ public partial class TranscriptionViewModel(
     [ObservableProperty]
     private TranscriptExportFormat selectedExportFormat = TranscriptExportFormat.Text;
 
+    [ObservableProperty]
+    private int gpuDeviceIndex;
+
+    [ObservableProperty]
+    private int threadCount;
+
+    [ObservableProperty]
+    private bool useFlashAttention;
+
     public ObservableCollection<ModelOptionViewModel> Models { get; } = [];
 
     public ObservableCollection<TranscriptSegmentViewModel> Segments { get; } = [];
@@ -220,7 +229,10 @@ public partial class TranscriptionViewModel(
                 recording.Duration,
                 SelectedModel.Model,
                 SelectedLanguage,
-                importedPath is null ? TranscriptSource.You : TranscriptSource.Imported);
+                importedPath is null ? TranscriptSource.You : TranscriptSource.Imported,
+                GpuDeviceIndex,
+                ThreadCount,
+                UseFlashAttention);
             var progress = new Progress<TranscriptionProgress>(value =>
             {
                 IsProgressIndeterminate = value.Fraction is null;

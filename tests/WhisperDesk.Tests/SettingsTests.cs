@@ -61,6 +61,10 @@ public sealed class SettingsTests
 
         Assert.Equal("Text", actual.DefaultExportFormat);
         Assert.True(actual.RecoverInterruptedRecordingsOnStartup);
+        Assert.Equal("Auto", actual.ComputeBackend);
+        Assert.Equal(0, actual.GpuDeviceIndex);
+        Assert.Equal(0, actual.TranscriptionThreadCount);
+        Assert.False(actual.UseFlashAttention);
     }
 
     [Fact]

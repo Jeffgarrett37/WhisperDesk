@@ -18,6 +18,7 @@ using WhisperDesk.Core.Models;
 using WhisperDesk.Core.Settings;
 using WhisperDesk.Core.Storage;
 using WhisperDesk.Transcription;
+using WhisperDesk.Transcription.Acceleration;
 using WhisperDesk.Transcription.Models;
 
 namespace WhisperDesk.App.ViewModels;
@@ -35,6 +36,7 @@ public partial class MainWindowViewModel : ObservableObject
     private readonly IDesktopDialogService dialogService;
     private readonly IClipboardService clipboardService;
     private readonly ITranscriptRepository transcriptRepository;
+    private readonly IAccelerationManager accelerationManager;
     private readonly ILogger<MainWindowViewModel> logger;
     private readonly DispatcherTimer uiTimer;
     private readonly List<RecordingCatalogItem> allRecordings = [];
@@ -132,6 +134,16 @@ public partial class MainWindowViewModel : ObservableObject
     [ObservableProperty]
     private bool recoverInterruptedRecordings = true;
 
+    [ObservableProperty]
+    private ComputeBackend selectedComputeBackend = ComputeBackend.Auto;
+
+    [ObservableProperty]
+    private string accelerationStatusText = "Acceleration has not been checked yet.";
+
+    public IReadOnlyList<ComputeBackend> ComputeBackends { get; } = Enum.GetValues<ComputeBackend>();
+
+    public string BackendRestartNotice => "Backend changes take effect after restarting WhisperDesk.";
+
     public MainWindowViewModel(
         IAudioDeviceService deviceService,
         IProcessApplicationService processService,
@@ -144,6 +156,7 @@ public partial class MainWindowViewModel : ObservableObject
         IDesktopDialogService dialogService,
         IClipboardService clipboardService,
         ITranscriptRepository transcriptRepository,
+        IAccelerationManager accelerationManager,
         TranscriptionViewModel transcription,
         ILogger<MainWindowViewModel> logger)
     {
@@ -158,6 +171,7 @@ public partial class MainWindowViewModel : ObservableObject
         this.dialogService = dialogService;
         this.clipboardService = clipboardService;
         this.transcriptRepository = transcriptRepository;
+        this.accelerationManager = accelerationManager;
         Transcription = transcription;
         Transcription.PropertyChanged += OnTranscriptionPropertyChanged;
         this.logger = logger;
@@ -271,6 +285,13 @@ public partial class MainWindowViewModel : ObservableObject
             LibrarySortOrder = settings.LibrarySortOrder;
             AutoTranscribeAfterRecording = settings.AutomaticallyTranscribeAfterRecording;
             RecoverInterruptedRecordings = settings.RecoverInterruptedRecordingsOnStartup;
+            SelectedComputeBackend = Enum.TryParse<ComputeBackend>(settings.ComputeBackend, ignoreCase: true, out var backend)
+                ? backend
+                : ComputeBackend.Auto;
+            Transcription.GpuDeviceIndex = Math.Max(0, settings.GpuDeviceIndex);
+            Transcription.ThreadCount = Math.Max(0, settings.TranscriptionThreadCount);
+            Transcription.UseFlashAttention = settings.UseFlashAttention;
+            RefreshAccelerationStatus();
             await RefreshDevicesCoreAsync(usePersistedSelection: true);
             await RefreshApplicationsCoreAsync();
             await RecoverInterruptedRecordingsAsync();
@@ -382,6 +403,27 @@ public partial class MainWindowViewModel : ObservableObject
         WindowState = settings.WindowMaximized ? WindowState.Maximized : WindowState.Normal;
     }
 
+    private void RefreshAccelerationStatus()
+    {
+        var capabilities = accelerationManager.Probe();
+        if (!capabilities.CudaToolkitAvailable && SelectedComputeBackend == ComputeBackend.Auto)
+        {
+            AccelerationStatusText = "CUDA Toolkit 13.0.1+ not detected — using Vulkan when available.";
+            return;
+        }
+
+        if (!capabilities.CudaToolkitAvailable && SelectedComputeBackend == ComputeBackend.Cuda)
+        {
+            AccelerationStatusText = "CUDA Toolkit 13.0.1+ not detected — forced CUDA will fall back to CPU after restart.";
+            return;
+        }
+
+        var loaded = capabilities.RuntimeInfo == "Whisper runtime has not loaded yet."
+            ? "Runtime loads when transcription starts."
+            : capabilities.RuntimeInfo;
+        AccelerationStatusText = $"Vulkan loader: {(capabilities.VulkanAvailable ? capabilities.VulkanLoaderVersion ?? "detected" : "not detected")}. {loaded}";
+    }
+
     private void PopulateSettingsFromState()
     {
         settings.SelectedMicrophoneDeviceId = SelectedMicrophone?.IsNone == true ? null : SelectedMicrophone?.Id;
@@ -396,6 +438,10 @@ public partial class MainWindowViewModel : ObservableObject
         settings.DefaultExportFormat = Transcription.SelectedExportFormat.ToString();
         settings.AutomaticallyTranscribeAfterRecording = AutoTranscribeAfterRecording;
         settings.RecoverInterruptedRecordingsOnStartup = RecoverInterruptedRecordings;
+        settings.ComputeBackend = SelectedComputeBackend.ToString();
+        settings.GpuDeviceIndex = Math.Max(0, Transcription.GpuDeviceIndex);
+        settings.TranscriptionThreadCount = Math.Max(0, Transcription.ThreadCount);
+        settings.UseFlashAttention = Transcription.UseFlashAttention;
     }
 
     [RelayCommand]
@@ -781,6 +827,12 @@ public partial class MainWindowViewModel : ObservableObject
     {
         _ = value;
         NotifyDerivedProperties();
+    }
+
+    partial void OnSelectedComputeBackendChanged(ComputeBackend value)
+    {
+        _ = value;
+        RefreshAccelerationStatus();
     }
 
     partial void OnCurrentRecordingChanged(RecordingCatalogItem? value)

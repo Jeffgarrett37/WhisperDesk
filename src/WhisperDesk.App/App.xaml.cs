@@ -18,6 +18,7 @@ using WhisperDesk.Core.Models;
 using WhisperDesk.Core.Settings;
 using WhisperDesk.Core.Storage;
 using WhisperDesk.Transcription;
+using WhisperDesk.Transcription.Acceleration;
 
 namespace WhisperDesk.App;
 
@@ -78,6 +79,8 @@ public partial class App : Application, IDisposable
                 services.AddSingleton<IRecordingRecoveryService, RecordingRecoveryService>();
                 services.AddSingleton<IPlaybackService, PlaybackService>();
                 services.AddSingleton<IModelManager, WhisperModelManager>();
+                services.AddSingleton<IAccelerationManager, WhisperAccelerationManager>();
+                services.AddSingleton<INativeLogBridge, WhisperNativeLogBridge>();
                 services.AddSingleton<ITranscriptRepository, TranscriptRepository>();
                 services.AddSingleton<ITranscriptExporter, TranscriptExporter>();
                 services.AddSingleton<AudioTranscriptionPreprocessor>();
@@ -99,6 +102,20 @@ public partial class App : Application, IDisposable
         };
 
         await host.StartAsync();
+        var startupSettings = await host.Services.GetRequiredService<ISettingsStore>().LoadAsync();
+        var backend = Enum.TryParse<ComputeBackend>(startupSettings.ComputeBackend, ignoreCase: true, out var configuredBackend)
+            ? configuredBackend
+            : ComputeBackend.Auto;
+        var acceleration = host.Services.GetRequiredService<IAccelerationManager>();
+        acceleration.Configure(backend);
+        var capabilities = acceleration.Probe();
+        Log.Information(
+            "Whisper acceleration configured for {Backend}; VulkanAvailable={VulkanAvailable}; VulkanVersion={VulkanVersion}; CudaToolkitAvailable={CudaToolkitAvailable}; CudaPackInstalled={CudaPackInstalled}",
+            backend,
+            capabilities.VulkanAvailable,
+            capabilities.VulkanLoaderVersion,
+            capabilities.CudaToolkitAvailable,
+            capabilities.CudaPackInstalled);
         var version = Assembly.GetExecutingAssembly()
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
             .InformationalVersion ?? "unknown";

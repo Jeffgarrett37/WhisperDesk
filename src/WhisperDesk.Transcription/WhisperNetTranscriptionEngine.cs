@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Logging;
 using Whisper.net;
+using Whisper.net.LibraryLoader;
 using WhisperDesk.Core.Models;
+using WhisperDesk.Transcription.Acceleration;
 using WhisperDesk.Transcription.Models;
 
 namespace WhisperDesk.Transcription;
@@ -9,6 +11,8 @@ public sealed class WhisperNetTranscriptionEngine(
     IModelManager modelManager,
     AudioTranscriptionPreprocessor preprocessor,
     RecordingStateMachine recordingStateMachine,
+    IAccelerationManager acceleration,
+    INativeLogBridge nativeLogBridge,
     ILogger<WhisperNetTranscriptionEngine> logger) : ITranscriptionEngine
 {
     public Task<Transcript> TranscribeAsync(
@@ -52,86 +56,108 @@ public sealed class WhisperNetTranscriptionEngine(
 
         var results = new List<TranscriptSegment>();
         var errors = new List<string>();
-        using var factory = WhisperFactory.FromPath(modelManager.GetModelPath(request.Model));
-
-        for (var index = 0; index < tracks.Count; index++)
+        WhisperFactory factory;
+        using (nativeLogBridge.Attach())
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var track = tracks[index];
-            try
+            factory = WhisperFactory.FromPath(
+                modelManager.GetModelPath(request.Model),
+                new WhisperFactoryOptions
+                {
+                    UseGpu = acceleration.SelectedBackend != ComputeBackend.Cpu,
+                    GpuDevice = request.GpuDeviceIndex,
+                    UseFlashAttention = request.UseFlashAttention,
+                });
+        }
+
+        using (factory)
+        {
+            var runtimeInfo = WhisperFactory.GetRuntimeInfo();
+            logger.LogInformation(
+                "Whisper runtime loaded: backend {Backend}; device {Device}; runtime {RuntimeInfo}",
+                RuntimeOptions.LoadedLibrary,
+                nativeLogBridge.DeviceDescription ?? "not reported",
+                runtimeInfo);
+
+            for (var index = 0; index < tracks.Count; index++)
             {
-                progress?.Report(new TranscriptionProgress(
-                    index + 1,
-                    tracks.Count,
-                    track.Source,
-                    TimeSpan.Zero,
-                    request.Duration,
-                    $"Preparing {GetSourceLabel(track.Source)} audio"));
-
-                await using var prepared = await preprocessor.PrepareAsync(
-                    track.Path,
-                    request.RecordingDirectory,
-                    track.Source.ToString().ToLowerInvariant(),
-                    cancellationToken).ConfigureAwait(false);
-
-                var builder = factory.CreateBuilder();
-                if (string.Equals(request.Language, "auto", StringComparison.OrdinalIgnoreCase))
+                cancellationToken.ThrowIfCancellationRequested();
+                var track = tracks[index];
+                try
                 {
-                    builder.WithLanguageDetection();
-                }
-                else
-                {
-                    builder.WithLanguage(request.Language);
-                }
-
-                using var processor = builder.Build();
-                await using var audio = File.OpenRead(prepared.FilePath);
-                await foreach (var segment in processor.ProcessAsync(audio, cancellationToken).ConfigureAwait(false))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var text = segment.Text.Trim();
-                    if (text.Length == 0)
-                    {
-                        continue;
-                    }
-
-                    results.Add(new TranscriptSegment
-                    {
-                        Id = Guid.NewGuid().ToString("N"),
-                        Source = track.Source,
-                        Start = segment.Start,
-                        End = segment.End,
-                        OriginalText = text,
-                        Text = text,
-                    });
                     progress?.Report(new TranscriptionProgress(
                         index + 1,
                         tracks.Count,
                         track.Source,
-                        segment.End,
-                        prepared.Duration,
-                        $"Transcribing {GetSourceLabel(track.Source)} audio"));
-                }
+                        TimeSpan.Zero,
+                        request.Duration,
+                        $"Preparing {GetSourceLabel(track.Source)} audio with {RuntimeOptions.LoadedLibrary ?? RuntimeLibrary.Cpu} · {runtimeInfo}"));
 
-                logger.LogInformation(
-                    "Transcription source {Source} completed for recording {RecordingId}",
-                    track.Source,
-                    request.RecordingId);
-            }
-            catch (OperationCanceledException)
-            {
-                logger.LogInformation("Transcription canceled for recording {RecordingId}", request.RecordingId);
-                throw;
-            }
-            catch (Exception exception)
-            {
-                var error = $"{GetSourceLabel(track.Source)} transcription failed: {exception.Message}";
-                errors.Add(error);
-                logger.LogError(
-                    exception,
-                    "Transcription source {Source} failed for recording {RecordingId}",
-                    track.Source,
-                    request.RecordingId);
+                    await using var prepared = await preprocessor.PrepareAsync(
+                        track.Path,
+                        request.RecordingDirectory,
+                        track.Source.ToString().ToLowerInvariant(),
+                        cancellationToken).ConfigureAwait(false);
+
+                    var builder = factory.CreateBuilder()
+                        .WithThreads(acceleration.ResolveThreadCount(request.ThreadCount));
+                    if (string.Equals(request.Language, "auto", StringComparison.OrdinalIgnoreCase))
+                    {
+                        builder.WithLanguageDetection();
+                    }
+                    else
+                    {
+                        builder.WithLanguage(request.Language);
+                    }
+
+                    using var processor = builder.Build();
+                    await using var audio = File.OpenRead(prepared.FilePath);
+                    await foreach (var segment in processor.ProcessAsync(audio, cancellationToken).ConfigureAwait(false))
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var text = segment.Text.Trim();
+                        if (text.Length == 0)
+                        {
+                            continue;
+                        }
+
+                        results.Add(new TranscriptSegment
+                        {
+                            Id = Guid.NewGuid().ToString("N"),
+                            Source = track.Source,
+                            Start = segment.Start,
+                            End = segment.End,
+                            OriginalText = text,
+                            Text = text,
+                        });
+                        progress?.Report(new TranscriptionProgress(
+                            index + 1,
+                            tracks.Count,
+                            track.Source,
+                            segment.End,
+                            prepared.Duration,
+                            $"Transcribing {GetSourceLabel(track.Source)} audio"));
+                    }
+
+                    logger.LogInformation(
+                        "Transcription source {Source} completed for recording {RecordingId}",
+                        track.Source,
+                        request.RecordingId);
+                }
+                catch (OperationCanceledException)
+                {
+                    logger.LogInformation("Transcription canceled for recording {RecordingId}", request.RecordingId);
+                    throw;
+                }
+                catch (Exception exception)
+                {
+                    var error = $"{GetSourceLabel(track.Source)} transcription failed: {exception.Message}";
+                    errors.Add(error);
+                    logger.LogError(
+                        exception,
+                        "Transcription source {Source} failed for recording {RecordingId}",
+                        track.Source,
+                        request.RecordingId);
+                }
             }
         }
 

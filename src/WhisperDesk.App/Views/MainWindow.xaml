@@ -463,6 +463,42 @@
 
                     <Border Style="{StaticResource Card}" Margin="0,16,0,0">
                         <StackPanel>
+                            <TextBlock Text="ACCELERATION" Style="{StaticResource SectionLabel}" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Compute backend" Style="{StaticResource SectionLabel}" />
+                                    <ComboBox ItemsSource="{Binding ComputeBackends}" SelectedItem="{Binding SelectedComputeBackend}"
+                                              AutomationProperties.Name="Transcription compute backend" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="GPU device index" Style="{StaticResource SectionLabel}" />
+                                    <TextBox Text="{Binding Transcription.GpuDeviceIndex, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.Name="GPU device index" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="CPU threads (0 = auto)" Style="{StaticResource SectionLabel}" />
+                                    <TextBox Text="{Binding Transcription.ThreadCount, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.Name="Transcription thread count" />
+                                </StackPanel>
+                            </Grid>
+                            <CheckBox Content="Use Flash Attention" IsChecked="{Binding Transcription.UseFlashAttention}"
+                                      Margin="0,14,0,0" />
+                            <TextBlock Text="{Binding BackendRestartNotice}" Foreground="{StaticResource AccentBrush}"
+                                       Margin="0,12,0,0" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding AccelerationStatusText}" Foreground="{StaticResource SecondaryTextBrush}"
+                                       Margin="0,4,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                        <StackPanel>
                             <TextBlock Text="LIBRARY" Style="{StaticResource SectionLabel}" />
                             <TextBlock Text="Default sort order" Style="{StaticResource SectionLabel}" />
                             <ComboBox ItemsSource="{Binding SortOrders}" DisplayMemberPath="DisplayName" MinWidth="200"

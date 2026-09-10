@@ -60,9 +60,25 @@ foreach ($nativeFile in $whisperNativeFiles) {
     }
 }
 
+$vulkanRuntimeDir = Join-Path $publishDir 'runtimes\vulkan\win-x64'
+$vulkanNativeFiles = @(
+    'whisper.dll',
+    'ggml-whisper.dll',
+    'ggml-base-whisper.dll',
+    'ggml-cpu-whisper.dll',
+    'ggml-vulkan-whisper.dll'
+)
+foreach ($nativeFile in $vulkanNativeFiles) {
+    $nativePath = Join-Path $vulkanRuntimeDir $nativeFile
+    if (-not (Test-Path -LiteralPath $nativePath -PathType Leaf)) {
+        throw "The win-x64 Vulkan native dependency is missing: '$nativePath'."
+    }
+}
+
 $forbiddenRuntimeDirectories = @(
     (Join-Path $publishDir 'runtimes\win-arm64'),
-    (Join-Path $publishDir 'runtimes\win-x86')
+    (Join-Path $publishDir 'runtimes\win-x86'),
+    (Join-Path $publishDir 'runtimes\vulkan\linux-x64')
 )
 foreach ($forbiddenDirectory in $forbiddenRuntimeDirectories) {
     if (Test-Path -LiteralPath $forbiddenDirectory) {
@@ -96,6 +112,7 @@ Push-Location $publishDir
 try {
     Add-Type -Path (Join-Path $publishDir 'Whisper.net.dll')
     $runtimeInfo = [Whisper.net.WhisperFactory]::GetRuntimeInfo()
+    $loadedLibrary = [Whisper.net.LibraryLoader.RuntimeOptions]::LoadedLibrary
     if ([string]::IsNullOrWhiteSpace($runtimeInfo)) {
         throw "Whisper.net loaded without returning native runtime information."
     }
@@ -108,6 +125,7 @@ finally {
 }
 
 Write-Host "Whisper runtime: $runtimeInfo"
+Write-Host "Whisper loaded library: $loadedLibrary"
 
 if (Test-Path -LiteralPath $portableZip) {
     Remove-Item -LiteralPath $portableZip -Force

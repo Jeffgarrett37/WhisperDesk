@@ -8,4 +8,7 @@ public sealed record TranscriptionRequest(
     TimeSpan Duration,
     TranscriptionModel Model,
     string Language,
-    TranscriptSource SingleTrackSource = TranscriptSource.You);
+    TranscriptSource SingleTrackSource = TranscriptSource.You,
+    int GpuDeviceIndex = 0,
+    int ThreadCount = 0,
+    bool UseFlashAttention = false);

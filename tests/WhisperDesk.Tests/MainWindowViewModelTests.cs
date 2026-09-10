@@ -4,6 +4,7 @@ using WhisperDesk.Audio.Import;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Core.Storage;
 using WhisperDesk.Transcription;
+using WhisperDesk.Transcription.Acceleration;
 using WhisperDesk.Transcription.Models;
 
 namespace WhisperDesk.Tests;
@@ -429,6 +430,7 @@ public sealed class MainWindowViewModelTests
                 dialogService,
                 clipboard,
                 transcriptRepository,
+                new WhisperAccelerationManager(appDataPaths),
                 transcription,
                 NullLogger<MainWindowViewModel>.Instance);
 
