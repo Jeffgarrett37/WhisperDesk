@@ -28,11 +28,12 @@ The installer is per-user, x64-only, and requests no elevation. Its uninstall re
 ## Cutting a release
 
 1. Confirm `Directory.Build.props` contains the intended application version.
-2. Perform and record the applicable acceptance gate in [manual-test-plan.md](manual-test-plan.md). Do not tag an unaccepted build.
-3. Verify the tag locally with `./scripts/verify-release-tag.ps1 v<version>`. The tag must be exactly `v` followed by the canonical version.
-4. Create and push only that tag: `git tag v<version>` followed by `git push origin v<version>`.
-5. Watch the **Release** workflow through completion.
-6. Open the private, auto-published GitHub Release and verify that the portable ZIP, installer, and `SHA256SUMS.txt` are attached. Recompute the downloaded asset hashes and compare them with the manifest.
+2. Finalize `CHANGELOG.md`: rename `## [Unreleased]` to `## [<version>] - <YYYY-MM-DD>`, then add a fresh empty `## [Unreleased]` above it. Use the actual release date.
+3. Perform [the complete acceptance gate](manual-test-plan.md) and commit its version-specific record under [acceptance/](acceptance/), tied to the exact tested commit and artifacts. Do not proceed while any blocking row is `FAIL` or `NOT RUN`.
+4. Verify the tag locally with `./scripts/verify-release-tag.ps1 v<version>`. The tag must be exactly `v` followed by the canonical version.
+5. Create and push only that tag: `git tag v<version>` followed by `git push origin v<version>`.
+6. Watch the **Release** workflow through completion.
+7. Open the private, auto-published GitHub Release and verify that the portable ZIP, installer, and `SHA256SUMS.txt` are attached. Recompute the downloaded asset hashes and compare them with the manifest.
 
 When cut, the current beta release will be private and auto-published as a prerelease. Do not use a test `v*` tag: every matching tag push invokes the publishing path. See [CHANGELOG.md](../CHANGELOG.md) for release contents.
 

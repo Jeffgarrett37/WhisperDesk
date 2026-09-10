@@ -1,134 +1,293 @@
-# WhisperDesk Phase 1A manual test plan
+# WhisperDesk beta acceptance gate
 
-Before testing, build and run the x64 Release configuration. Confirm the selected endpoint names match Windows Settings. For every test, inspect the new folder under `%LOCALAPPDATA%\WhisperDesk\Recordings`, confirm `recording.json` is readable, and note any warning shown in the UI or `%LOCALAPPDATA%\WhisperDesk\Logs`.
+Run this gate against one identified artifact and commit SHA. Every **[BLOCKING]** test must pass before a beta tag may be created. Store raw evidence under `artifacts/acceptance/`; commit only text and measurements under `docs/acceptance/`.
 
-## Test A — microphone only
+Before testing, build or install the x64 Release artifact, confirm endpoint names against Windows Settings, and start a record from `docs/acceptance/TEMPLATE.md`. For each recording, run the verifier against its folder and inspect UI warnings and Error/Fatal log entries. Default thresholds are 0.5 seconds and -60 dBFS.
 
-1. Set Computer Audio to **None**.
-2. Select a USB microphone.
-3. Record for 60 seconds.
-4. Speak intermittently.
-5. Stop.
-6. Play the recording.
+## Recording and capture
 
-Expected:
+### A — Microphone only [BLOCKING]
 
-- Voice is recorded clearly.
-- Duration is approximately 60 seconds.
-- No system audio is present.
-- `mic.wav`, `mix.wav`, and `recording.json` exist; `computer.wav` is omitted.
+Preconditions: Connect a working USB microphone; set Computer Audio to **None**.
 
-## Test B — all-system audio
+Steps: Select the microphone, record for 60 seconds while speaking intermittently, stop, and play the result.
 
-1. Set Microphone to **None**.
-2. Set Computer Audio to **All system audio**.
-3. Select the current speakers or headphones.
-4. Play YouTube or Spotify.
-5. Record for 60 seconds.
+Objective check: `.\scripts\verify-recording.ps1 -Path "<folder>"` exits 0; `mic.wav` and `mix.wav` measure 60 ± 0.5 s; `computer.wav` is absent; microphone peak exceeds -60 dBFS.
 
-Expected:
+Subjective check: Speech is intelligible, with no system audio or audible dropouts.
 
-- System audio is recorded.
-- Duration is approximately 60 seconds.
-- `computer.wav`, `mix.wav`, and `recording.json` exist; `mic.wav` is omitted.
+Record: durations, mic peak/RMS, verifier exit, PASS/FAIL.
 
-## Test C — microphone plus all system audio
+### B — All-system audio [BLOCKING]
 
-1. Select a microphone.
-2. Select **All system audio** and its render endpoint.
-3. Play audio.
-4. Speak over it.
-5. Stop.
+Preconditions: Set Microphone to **None**; select **All system audio** and the current speakers/headphones; prepare YouTube or Spotify playback.
 
-Expected:
+Steps: Play the source, record for 60 seconds, stop, and play the result.
 
-- Both sources are audible in `mix.wav`.
-- Separate `mic.wav` and `computer.wav` files are preserved.
-- Both source files and the mix have effectively identical durations and remain aligned.
+Objective check: the verifier exits 0; `computer.wav` and `mix.wav` measure 60 ± 0.5 s; `mic.wav` is absent; computer peak exceeds -60 dBFS.
 
-## Test D — process capture
+Subjective check: System audio is intelligible and contains no microphone input.
 
-1. Set Computer Audio to **Specific application**.
-2. Select Chrome.
-3. Play audio in Chrome.
-4. Also play audio from Spotify.
-5. Record.
+Record: durations, computer peak/RMS, endpoint, verifier exit, PASS/FAIL.
 
-Expected:
+### C — Microphone plus all-system audio [BLOCKING]
 
-- Chrome is captured.
-- Spotify is not captured.
-- The computer meter responds to Chrome rather than Spotify.
+Preconditions: Select a working microphone, **All system audio**, and its render endpoint.
 
-For browser subprocess validation, open Chrome's task manager and confirm the captured tab belongs to the selected visible browser process tree. If a browser installation launches audible renderer processes outside that tree, record the browser version and process tree in the test notes.
+Steps: Play audio, speak over it, record for 60 seconds, stop, and play the mix and both source tracks.
 
-## Test E — process silence
+Objective check: the verifier exits 0; all three WAVs exist; both source peaks exceed -60 dBFS; source-duration spread is ≤ 0.5 s and mix duration agrees with the longer source within 0.5 s.
 
-1. Record a selected application for 60 seconds.
-2. Let the application produce no audio for the first 20 seconds.
-3. Play audio for 10 seconds.
-4. Remain silent for the final 30 seconds.
+Subjective check: Both sources are audible in the mix and remain aligned.
 
-Expected:
+Record: all durations/levels, spread, verifier exit, PASS/FAIL.
 
-- `computer.wav` remains approximately 60 seconds long.
-- Captured sound appears at approximately 20–30 seconds.
-- The timeline does not collapse to a 10-second file.
+### D — Specific-process capture [BLOCKING]
 
-## Test F — long synchronization
+Preconditions: Set Computer Audio to **Specific application**; select Chrome; prepare simultaneous Chrome and Spotify playback.
 
-Record microphone plus system audio for at least 30 minutes. Generate obvious simultaneous audio events near minute 1, minute 15, and minute 29 (for example, play a count-in through the selected output while making a sharp clap at the same cue).
+Steps: Play both sources and record. Open Chrome's task manager and confirm the audible tab belongs to the selected visible browser process tree. If audible renderer processes fall outside it, record the browser version and process tree.
 
-Expected:
+Objective check: the verifier exits 0; `computer.wav` peak exceeds -60 dBFS; the meter responds to Chrome and returns to its noise floor when only Spotify plays. Record both readings.
 
-- Synchronization remains perceptually correct at all three checkpoints.
-- `mic.wav`, `computer.wav`, and `mix.wav` have matching durations.
-- Memory use remains approximately stable rather than growing with elapsed time.
+Subjective check: Chrome is audible in playback and Spotify is not.
 
-## Test G — application exits
+Record: browser/process details, active and Spotify-only readings, verifier exit, PASS/FAIL.
 
-Start process capture, then close the selected application.
+### E — Process silence preserves timeline [BLOCKING]
 
-Expected:
+Preconditions: Select a specific application for computer capture.
 
-- WhisperDesk does not crash.
-- Existing audio is preserved.
-- The microphone continues when enabled.
-- The UI/log explains that the selected application exited and its remaining timeline is silent.
+Steps: Record 60 seconds: silence for 20 seconds, application audio for 10 seconds, then silence for 30 seconds.
 
-## Test H — microphone disconnect
+Objective check: the verifier exits 0; `computer.wav` and `mix.wav` measure 60 ± 0.5 s, not 10 s; waveform/playback places sound at approximately 20–30 s.
 
-Start recording with a USB microphone and disconnect it.
+Subjective check: Only the intended 10-second interval contains application sound.
 
-Expected:
+Record: durations, audible start/end, peak, verifier exit, PASS/FAIL.
 
-- WhisperDesk does not crash.
-- Previously written microphone audio is preserved.
-- Another healthy computer-audio source continues when enabled.
-- The failure is reported in the UI and log.
+### F — Long synchronization [BLOCKING]
 
-## Additional safety checks
+Preconditions: Select microphone plus system audio; arrange simultaneous count-in/clap cues near minutes 1, 15, and 29; note working-set memory.
 
-1. Start recording and verify every source selector and history item is disabled/inert until stop completes.
-2. Attempt a second start while recording through UI automation or command invocation; it must be rejected by the state machine.
-3. Unplug the selected render endpoint during all-system capture; verify the same preservation and reporting behavior as Test H.
-4. Terminate WhisperDesk after 30 seconds without pressing Stop (kill the process; do not press Stop). Confirm source file data grew incrementally on disk. Relaunch WhisperDesk. Expected: a startup notice reports "Recovered 1 interrupted recording"; the recording appears in the library with a **Recovered** chip; its `recording.json` shows `state: Completed`, `recovered: true`, and a recovery note in `errors`; `mix.wav` now exists; and the recording plays back for approximately the pre-kill duration. Toggling off **Recover interrupted recordings on startup** in settings and relaunching leaves the folder untouched.
-5. Restart after removing a remembered microphone. Confirm it is displayed as unavailable and no different microphone is silently selected.
+Steps: Record for at least 30 minutes, create each cue, periodically record memory, then inspect all three cue points.
 
-## Packaging checks — not yet performed
+Objective check: the verifier exits 0; source-duration spread is ≤ 0.5 s; mix agrees with the longer source within 0.5 s; record start, maximum, and end working-set MiB and any sustained growth trend.
 
-These checks require clean-machine/manual acceptance and have not been performed for the beta artifacts yet.
+Subjective check: Each cue remains perceptually synchronized and no dropout is heard.
 
-### Installer lifecycle
+Record: durations/spread, cue offsets, memory measurements, verifier exit, PASS/FAIL.
 
-1. On a supported x64 Windows test machine, run `WhisperDesk-Setup-<version>.exe` and confirm no elevation prompt appears.
-2. Launch WhisperDesk from the Start Menu shortcut.
-3. Make one hardware recording, download a model, and transcribe the recording.
-4. Uninstall WhisperDesk through Windows Settings.
-5. Confirm `%LOCALAPPDATA%\WhisperDesk\Recordings`, `%LOCALAPPDATA%\WhisperDesk\Models`, and `%LOCALAPPDATA%\WhisperDesk\Logs` all remain intact.
+### G — Captured application exits [BLOCKING]
 
-### Portable build
+Preconditions: Start specific-process capture, with microphone enabled for the two-source variant.
 
-1. On a supported x64 Windows machine without the .NET Desktop Runtime installed, extract `WhisperDesk-<version>-win-x64-portable.zip` completely.
-2. Run `WhisperDesk.App.exe` from the extracted folder.
-3. Confirm the main window opens and the Settings pane is usable.
+Steps: Produce application audio, close the selected application, continue at least 15 seconds, then stop.
+
+Objective check: the verifier exits 0; earlier computer audio remains non-silent; the track spans the full recording; microphone duration is within 0.5 s when enabled; record metadata errors and matching Error/Fatal log entries.
+
+Subjective check: WhisperDesk remains responsive and explains that the application exited and its remaining timeline is silent.
+
+Record: durations/levels, UI message, metadata/log error, verifier exit, PASS/FAIL.
+
+### H — Microphone disconnect [BLOCKING]
+
+Preconditions: Start microphone plus healthy computer capture using a USB microphone.
+
+Steps: Speak, disconnect the microphone, continue computer playback at least 15 seconds, then stop.
+
+Objective check: the verifier exits 0; pre-disconnect microphone audio is preserved; computer peak exceeds -60 dBFS; source-duration spread is ≤ 0.5 s; record metadata errors and matching Error/Fatal entries.
+
+Subjective check: WhisperDesk does not crash, computer audio continues, and the failure is reported.
+
+Record: durations/levels, UI message, metadata/log error, verifier exit, PASS/FAIL.
+
+## Safety and recovery
+
+### S1 — Controls remain inert during capture [BLOCKING]
+
+Preconditions: Start any two-source recording.
+
+Steps: Try every source selector and history item while recording; stop normally.
+
+Objective check: record each attempt and confirm its value/selection did not change; the verifier exits 0.
+
+Subjective check: Disabled state is visually clear.
+
+Record: control matrix, verifier exit, PASS/FAIL.
+
+### S2 — Second start is rejected [BLOCKING]
+
+Preconditions: Start a recording.
+
+Steps: Attempt a second start through UI automation or command invocation, then stop the original.
+
+Objective check: exactly one new recording folder exists; it contains one Completed session; the verifier exits 0.
+
+Subjective check: The original session continues without interruption.
+
+Record: folder count, state-machine response, verifier exit, PASS/FAIL.
+
+### S3 — Render endpoint disconnect [BLOCKING]
+
+Preconditions: Start all-system capture, preferably with a healthy microphone.
+
+Steps: Play audio, unplug the selected render endpoint, continue at least 15 seconds, then stop.
+
+Objective check: the verifier exits 0; prior computer audio is non-silent; microphone continues when enabled; spread is ≤ 0.5 s; record metadata errors and matching Error/Fatal entries.
+
+Subjective check: WhisperDesk remains responsive and reports the endpoint failure.
+
+Record: durations/levels, UI message, metadata/log error, verifier exit, PASS/FAIL.
+
+### S4 — Kill-mid-recording recovery [BLOCKING]
+
+Preconditions: Enable **Recover interrupted recordings on startup** and start microphone plus computer capture.
+
+Steps: After 30 seconds terminate WhisperDesk without Stop. Confirm source files grew. Relaunch, inspect the notice/chip, and play the result. Separately relaunch with recovery disabled against an interrupted folder and confirm it stays untouched.
+
+Objective check: recovered metadata has `state: "Completed"`, `recovered: true`, and a recovery note in `errors`; `mix.wav` exists; the verifier exits 0 and measures approximately the pre-kill duration. For the disabled case, file sizes/timestamps are identical before and after.
+
+Subjective check: playback works and the UI reports “Recovered 1 interrupted recording” with a **Recovered** chip.
+
+Record: pre/post sizes, recovered duration/levels, note, verifier exit, disabled-case comparison, PASS/FAIL.
+
+### S5 — Remembered microphone becomes unavailable [BLOCKING]
+
+Preconditions: Persist a USB microphone selection, close WhisperDesk, then remove it.
+
+Steps: Restart and inspect microphone selection.
+
+Objective check: record the saved ID/name and displayed unavailable entry; confirm no available device ID was substituted.
+
+Subjective check: The unavailable state prevents an accidental wrong-device recording.
+
+Record: saved/displayed IDs and names, PASS/FAIL.
+
+## Models and transcription
+
+### M1 — Model download lifecycle [BLOCKING]
+
+Preconditions: Ensure `small.en` is not installed and inventory the Models folder.
+
+Steps: Start download and observe progress. Cancel mid-flight and inspect the folder. Download again, use it for a short transcription, then delete it in the UI.
+
+Objective check: cancellation leaves no `.part` or truncated final model; success leaves one atomically named model with recorded size; deletion removes it. Record numeric versus indeterminate progress—indeterminate is informational if no content length is exposed.
+
+Subjective check: Download, cancellation, retry, and deletion states are understandable.
+
+Record: progress mode, names/sizes, `.part` counts, usability, PASS/FAIL.
+
+### T1 — Native inference and source merge [BLOCKING]
+
+Preconditions: Install `small.en`; choose a real microphone-plus-computer recording with overlapping speech.
+
+Steps: Transcribe, inspect labels/timestamps/overlap ordering, and seek from sample segments. Start another recording with the model installed and attempt transcription actions during capture.
+
+Objective check: segments include both `You` and `Computer`; timestamps are monotonic per source and seek within 1 second of speech; overlaps remain overlaps; logs show no model-load/inference event between recording start and stop.
+
+Subjective check: Text is plausible and overlapping speakers remain attributable.
+
+Record: counts by source, sampled seek offsets, overlap example, log interval, PASS/FAIL.
+
+### T2 — Cancel during real inference [BLOCKING]
+
+Preconditions: Save a completed transcript, then begin a new inference run on that recording.
+
+Steps: Cancel while native inference is active; close and reopen the recording.
+
+Objective check: SHA256/size of `transcript.json` before and after cancellation match; the stored transcript remains parseable.
+
+Subjective check: UI returns to a usable state without presenting partial output as complete.
+
+Record: before/after size/SHA, cancellation state, PASS/FAIL.
+
+### T3 — Transcript round-trip and exports [BLOCKING]
+
+Preconditions: Open a completed transcript.
+
+Steps: Edit a segment, save, close/reopen, and inspect `transcript.json`. Export Text, Markdown, SRT, VTT, and JSON and open each.
+
+Objective check: edited `text` persists while `originalText` retains its generated value; five non-empty exports exist; SRT/VTT timestamps and JSON parse.
+
+Subjective check: Each export is readable and reflects the edit.
+
+Record: values without committing transcript text, export names/sizes, PASS/FAIL.
+
+### T4 — Auto-transcribe only after finalization [BLOCKING]
+
+Preconditions: Install a model and enable auto-transcription.
+
+Steps: Record and stop; observe files/logs. Repeat after removing the model.
+
+Objective check: with a model, metadata is Completed and `mix.wav` finalized before inference starts; without a model, no inference starts and no partial transcript appears.
+
+Subjective check: UI clearly transitions from finalization to transcription.
+
+Record: stop/finalization/inference timestamps, no-model behavior, PASS/FAIL.
+
+### I1 — Real MP3 import [BLOCKING]
+
+Preconditions: Obtain a real known-good MP3 with audible content; record original size and duration.
+
+Steps: Import, play the managed recording, and transcribe if a model is installed.
+
+Objective check: metadata references a byte-identical managed `import.mp3`; `mix.wav` is 48 kHz stereo float; the verifier exits 0; mix duration is within 0.5 s of source and peak exceeds -60 dBFS.
+
+Subjective check: Playback is intelligible without obvious decode artifacts.
+
+Record: source/managed SHA and sizes, durations/level, verifier exit, PASS/FAIL.
+
+## Desktop behavior and packaging
+
+### D1 — Single-instance guard across reboot [BLOCKING]
+
+Preconditions: Reboot and ensure no WhisperDesk process runs.
+
+Steps: Launch WhisperDesk, then launch the same artifact again.
+
+Objective check: process count remains one; second process exits within 5 seconds; first stays responsive.
+
+Subjective check: No duplicate window remains.
+
+Record: process IDs/count, second exit time/code, PASS/FAIL.
+
+### D2 — Window placement after monitor disconnect [BLOCKING]
+
+Preconditions: Place WhisperDesk on a secondary monitor and close it.
+
+Steps: Disconnect that monitor, reboot, and relaunch.
+
+Objective check: main-window bounds intersect the remaining virtual screen and the full title bar is reachable.
+
+Subjective check: The window is usable without reconnecting the monitor.
+
+Record: saved/restored/virtual-screen bounds, PASS/FAIL.
+
+### P1 — Installer lifecycle and user-data survival [BLOCKING]
+
+Preconditions: Use a supported clean x64 Windows account; identify installer filename/SHA; take a baseline evidence snapshot.
+
+Steps: Run `WhisperDesk-Setup-<version>.exe`; launch from Start; make one hardware recording, download a model, and transcribe; collect evidence; uninstall through Windows Settings; inspect `%LOCALAPPDATA%\WhisperDesk`.
+
+Objective check: no elevation prompt; installed ProductVersion is recorded; recording verifier exits 0; after uninstall, Recordings, Models, Logs, settings, and transcripts remain with matching counts/sizes.
+
+Subjective check: Start Menu launch and uninstall complete normally.
+
+Record: artifact SHA, ProductVersion, before/after counts/sizes, verifier exit, PASS/FAIL.
+
+### P2 — Portable launch without Desktop Runtime [BLOCKING]
+
+Preconditions: Use a supported clean x64 machine. Run the evidence collector and verify—not assume—that the .NET Desktop Runtime is absent. Identify portable ZIP filename/SHA.
+
+Steps: Extract `WhisperDesk-<version>-win-x64-portable.zip` completely and run `WhisperDesk.App.exe`.
+
+Objective check: evidence reports no Microsoft.WindowsDesktop.App runtime; process stays up at least 30 seconds with one main window; Settings opens; record ProductVersion and Error/Fatal count.
+
+Subjective check: Main window and Settings render/respond normally.
+
+Record: runtime evidence, artifact SHA, ProductVersion, process/window observation, error count, PASS/FAIL.
+
+## Finish
+
+Run `.\scripts\collect-acceptance-evidence.ps1`, then copy measured numbers from its printed, ignored evidence directory into the acceptance record. Never commit audio, transcript text, model bytes, or full logs. A tag is prohibited while any blocking row is `FAIL` or `NOT RUN`.
