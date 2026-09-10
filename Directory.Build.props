@@ -11,5 +11,8 @@
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <Deterministic>true</Deterministic>
+    <!-- CI already builds with -warnaserror; make a local Release build fail on warnings too so
+         they are caught before the pipeline. Debug builds stay warning-tolerant for fast iteration. -->
+    <TreatWarningsAsErrors Condition="'$(Configuration)' == 'Release'">true</TreatWarningsAsErrors>
   </PropertyGroup>
 </Project>

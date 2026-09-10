@@ -36,6 +36,10 @@ public sealed class JsonSettingsStore(AppDataPaths paths) : ISettingsStore
         {
             return new ApplicationSettings();
         }
+        catch (UnauthorizedAccessException)
+        {
+            return new ApplicationSettings();
+        }
     }
 
     public async Task SaveAsync(ApplicationSettings settings, CancellationToken cancellationToken = default)

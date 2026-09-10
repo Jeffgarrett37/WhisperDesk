@@ -100,6 +100,44 @@ public sealed class TranscriptionViewModelTests
     }
 
     [Fact]
+    public async Task ExportTranscript_WriteFailure_SurfacesErrorInsteadOfThrowing()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+        fixture.DialogService.TranscriptExportPath =
+            Path.Combine(fixture.Temporary.Path, "missing-directory", "export.txt");
+
+        await fixture.ViewModel.ExportTranscriptCommand.ExecuteAsync(null);
+
+        Assert.NotNull(fixture.ViewModel.ErrorMessage);
+        Assert.False(File.Exists(fixture.DialogService.TranscriptExportPath));
+    }
+
+    [Fact]
+    public async Task CopyTranscript_ClipboardUnavailable_SurfacesErrorInsteadOfThrowing()
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var recording = await Fixture.CreateRecordingAsync(storage, "Clipboard Down");
+        var viewModel = new TranscriptionViewModel(
+            new StubModelManager(),
+            new StubTranscriptionEngine(),
+            new TranscriptRepository(),
+            new TranscriptExporter(),
+            new FakePlaybackService(),
+            new FakeDesktopDialogService(),
+            new ThrowingClipboardService(),
+            new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
+            NullLogger<TranscriptionViewModel>.Instance);
+        await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
+        await viewModel.TranscribeCommand.ExecuteAsync(null);
+
+        viewModel.CopyTranscriptCommand.Execute(null);
+
+        Assert.NotNull(viewModel.ErrorMessage);
+        viewModel.Dispose();
+    }
+
+    [Fact]
     public async Task SeekSegment_SeeksPlaybackServiceToSegmentStart()
     {
         await using var fixture = await Fixture.CreateWithTranscriptAsync();

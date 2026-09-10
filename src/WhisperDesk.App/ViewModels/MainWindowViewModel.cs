@@ -52,6 +52,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private ApplicationSettings settings = new();
     private bool updatingPlaybackPosition;
 
+    // Set while the user drags the playback position slider so the 40 ms UI timer does not fight the
+    // drag by writing the play cursor back over it. The view relays Thumb.DragStarted/DragCompleted.
+    private bool isScrubbingPlayback;
+
     [ObservableProperty]
     private AudioDeviceInfo? selectedMicrophone;
 
@@ -359,11 +363,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             await RefreshHistoryAsync();
             var savedToken = await updateCredentialStore.LoadAsync();
             HasSavedUpdateToken = savedToken is not null;
-            if (CheckForUpdatesOnStartup && savedToken is not null)
-            {
-                await CheckForUpdatesCoreAsync(savedToken);
-            }
-            else if (HasSavedUpdateToken)
+            if (HasSavedUpdateToken && !(CheckForUpdatesOnStartup && savedToken is not null))
             {
                 UpdateStatusText = "GitHub token saved. Update checks are manual unless startup checks are enabled.";
             }
@@ -371,8 +371,6 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             {
                 ErrorMessage = PlatformMessage;
             }
-
-            uiTimer.Start();
         }
         catch (Exception exception)
         {
@@ -383,6 +381,33 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             IsBusy = false;
             NotifyDerivedProperties();
+
+            // Start the live-value pump no matter how initialization went: a failure above must never
+            // leave the UI frozen with stale metering and elapsed time.
+            uiTimer.Start();
+        }
+
+        // Deliberately not awaited: a slow or black-hole GitHub connection must not delay the window
+        // becoming visible and responsive. The method observes all of its own exceptions.
+        if (CheckForUpdatesOnStartup && HasSavedUpdateToken)
+        {
+            _ = RunStartupUpdateCheckAsync();
+        }
+    }
+
+    private async Task RunStartupUpdateCheckAsync()
+    {
+        try
+        {
+            var token = await updateCredentialStore.LoadAsync();
+            if (token is not null)
+            {
+                await CheckForUpdatesCoreAsync(token);
+            }
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Startup update check failed");
         }
     }
 
@@ -660,6 +685,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        IsBusy = true;
         try
         {
             await OpenRecordingAsync(item.Item);
@@ -668,6 +694,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             ErrorMessage = $"Recording could not be opened: {exception.Message}";
             logger.LogError(exception, "Failed to open recording {RecordingId}", item.Item.Metadata.Id);
+        }
+        finally
+        {
+            IsBusy = false;
+            NotifyDerivedProperties();
         }
     }
 
@@ -794,11 +825,18 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanDownloadAndInstallUpdate));
         try
         {
-            var result = await updateService.CheckAsync(token, IncludePrereleaseUpdates);
+            // Bound the check independently of HttpClient.Timeout: with ResponseHeadersRead the body
+            // read is not covered by it, so a stalled connection could otherwise hang here.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var result = await updateService.CheckAsync(token, IncludePrereleaseUpdates, timeout.Token);
             availableUpdate = result.Release;
             UpdateStatusText = result.Message;
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (OperationCanceledException)
+        {
+            UpdateStatusText = "Update check timed out. Check your connection and try again.";
+        }
+        catch (Exception exception)
         {
             UpdateStatusText = $"Update check failed: {exception.Message}";
             logger.LogError(exception, "Authenticated GitHub update check failed");
@@ -844,7 +882,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                     : $"Downloading WhisperDesk {release.DisplayVersion} · {value.BytesReceived / (1024d * 1024):0.0} MB";
             });
             var installer = await updateService.DownloadAsync(release, token, progress, updateOperation.Token);
-            UpdateStatusText = "Installer verified. Closing WhisperDesk to install the update…";
+            UpdateStatusText = "Installer verified. WhisperDesk will close and reopen to finish the update…";
             updateService.LaunchInstaller(installer);
             Application.Current?.Shutdown();
         }
@@ -971,8 +1009,16 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             $"Logs: {LogsPath}",
             $"Recordings in library: {allRecordings.Count.ToString(CultureInfo.InvariantCulture)}",
         };
-        clipboardService.SetText(string.Join(Environment.NewLine, lines));
-        StatusMessage = "Diagnostics copied to the clipboard.";
+        try
+        {
+            clipboardService.SetText(string.Join(Environment.NewLine, lines));
+            StatusMessage = "Diagnostics copied to the clipboard.";
+        }
+        catch (Exception exception)
+        {
+            StatusMessage = exception.Message;
+            logger.LogWarning(exception, "Copying diagnostics to the clipboard failed");
+        }
     }
 
     [RelayCommand]
@@ -1358,10 +1404,20 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             throw new FileNotFoundException("The mixed playback file is missing.", recording.MixPath);
         }
 
+        isScrubbingPlayback = false;
         await playbackService.OpenAsync(recording.MixPath);
         CurrentRecording = recording;
         RecordingName = recording.DisplayName;
         await Transcription.LoadRecordingAsync(recording, GetPreferredTranscriptionModel(), settings.TranscriptionLanguage);
+        RefreshPlaybackValues();
+    }
+
+    public void BeginPlaybackScrub() => isScrubbingPlayback = true;
+
+    public void EndPlaybackScrub()
+    {
+        isScrubbingPlayback = false;
+        playbackService.Seek(TimeSpan.FromSeconds(PlaybackPositionSeconds));
         RefreshPlaybackValues();
     }
 
@@ -1394,7 +1450,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         updatingPlaybackPosition = true;
         PlaybackDurationSeconds = Math.Max(1, playbackService.Duration.TotalSeconds);
-        PlaybackPositionSeconds = playbackService.Position.TotalSeconds;
+        if (!isScrubbingPlayback)
+        {
+            PlaybackPositionSeconds = playbackService.Position.TotalSeconds;
+        }
+
         updatingPlaybackPosition = false;
         OnPropertyChanged(nameof(PlaybackPositionText));
         OnPropertyChanged(nameof(PlaybackDurationText));

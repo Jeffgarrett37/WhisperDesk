@@ -166,3 +166,62 @@ Status: Complete (2026-09-10)
 Validation before each of the three commits: restore succeeded; Release x64 build completed with 0 warnings and 0 errors; all 109 tests passed. Direct script exercise under ignored synthetic artifacts produced verifier exit 0 for a healthy two-source fixture, exit 1 for a deliberately silent enabled source, and evidence-collector exit 0.
 
 Not tested in this checkpoint: any real recording or model (both local stores were empty), actual recording packets, microphone/system/process capture, speaker playback, 30-minute synchronization, a real process-kill recovery run, real MP3 import, model download, native Whisper inference, real-inference cancellation, installer lifecycle/user-data survival, portable launch on a clean machine without the Desktop Runtime, the real tag-triggered publishing path, or the manual acceptance gate itself. The verifier was validated against synthetic fixtures only. No WPF smoke test was run because this checkpoint changed no application, DI, or XAML code.
+
+## Post-checkpoint-7 full-codebase review and fixes
+
+Status: Complete (2026-09-10)
+
+A whole-repository review (not a diff review — the branch was level with `origin/main`) produced a set
+of edge-case fixes. None touch the NAudio WASAPI capture/synchronization pipeline, the mix philosophy,
+or the transcription decisions.
+
+Medium:
+
+- **Startup could hang on a stalled network.** The injected `HttpClient` had `Timeout.InfiniteTimeSpan`
+  and the startup update check was `await`ed inside `InitializeAsync` before `uiTimer.Start()`. Now:
+  `HttpClient.Timeout` is 100 s; `RunStartupUpdateCheckAsync` is fire-and-forget with its own
+  exception handling; `CheckForUpdatesCoreAsync` wraps the call in a 30 s `CancellationTokenSource`
+  (the body read is not covered by `HttpClient.Timeout` under `ResponseHeadersRead`); and
+  `uiTimer.Start()` is in `InitializeAsync`'s `finally`.
+- **`CaptureSession.StopAndFinalizeSourcesAsync` leaked recorders/WAV writers if the stop was
+  cancelled.** Teardown (`CompleteTo` + `Writer.Dispose` + `DisposeAsync`) moved into a `finally`.
+- **Recovery retried an unmixable folder on every launch.** A re-mix failure other than "no usable
+  audio" now marks the recording `Error` and deletes any partial `mix.wav`.
+- **Clipboard copy could crash the app.** `WpfClipboardService.SetText` retries `CLIPBRD_E_CANT_OPEN`
+  (up to ~0.5 s) then throws a friendly `InvalidOperationException`; `CopyTranscript`,
+  `CopyPlainText`, and `CopyDiagnostics` catch it and show a message.
+
+Low / polish:
+
+- Per-model `SemaphoreSlim` gate around `WhisperModelManager` download/delete so a second download of
+  the same model cannot delete the first's `.part`.
+- `SelectRecordingAsync` now sets `IsBusy` for its duration (a double-click could open two players).
+- `ExportTranscriptAsync` / `SaveTranscriptAsync` catch and surface failures like the other commands.
+- `JsonSettingsStore.LoadAsync` catches `UnauthorizedAccessException`.
+- SRT/VTT cue text collapses embedded line breaks and neutralizes a literal `-->`.
+- `WavHeaderRepair` clamps a >4 GiB corrected size to the largest block-aligned value that fits the
+  32-bit field instead of writing a wrapped value.
+- `RecordingImportService` cleanup in its `catch` uses a swallowing `TryDelete` so a secondary I/O
+  error cannot mask the real import failure.
+- `GitHubUpdateService` pages `/releases` at `per_page=100`.
+- `Directory.Build.props` sets `TreatWarningsAsErrors` for `Release` so a local build matches CI.
+- Playback position slider: the view relays `Thumb.DragStarted`/`DragCompleted` to
+  `BeginPlaybackScrub`/`EndPlaybackScrub`, and `RefreshPlaybackValues` does not rewrite the position
+  while a drag is in progress.
+- `WhisperDesk.iss` adds a silent-only `[Run]` entry so an in-app (silent) update relaunches the app.
+- `WhisperNativeLogBridge.DeviceDescription` uses a `volatile` backing field (written from a native
+  callback thread).
+
+Not real (checked, no change): `NAudio.Extras` `RealtimeCaptureMixer` / `CaptureMixerInput` are not
+`IDisposable` in 3.1.0, so `RealtimeSourceWriter.Dispose` disposing only the `WaveFileWriter` is
+correct.
+
+New tests (6): SRT/VTT cue sanitization (theory), recovery marks `Error` on an unmixable source and
+does not re-attempt, playback-scrub keeps the slider position, transcript export write-failure
+surfaces an error, and transcript copy with an unavailable clipboard surfaces an error.
+
+Validation: restore succeeded; Release x64 build 0 warnings / 0 errors (now `-warnaserror` locally);
+185 tests passed. Controlled WPF startup/shutdown smoke test on the built Release exe opened a live
+`WhisperDesk` window, closed via `CloseMainWindow()` with exit code 0, and today's
+`whisperdesk-*.jsonl` had 0 Warning/Error/Fatal entries. Not run: real hardware capture, model
+download, native inference, the authenticated update round-trip, or the installer lifecycle.

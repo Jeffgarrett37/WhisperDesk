@@ -5,7 +5,10 @@ namespace WhisperDesk.Transcription.Acceleration;
 
 public sealed class WhisperNativeLogBridge(ILogger<WhisperNativeLogBridge> logger) : INativeLogBridge
 {
-    public string? DeviceDescription { get; private set; }
+    private volatile string? deviceDescription;
+
+    // Written from a native logging callback thread; read from the transcription task thread.
+    public string? DeviceDescription => deviceDescription;
 
     public IDisposable Attach() => LogProvider.AddLogger((_, message) =>
     {
@@ -17,7 +20,7 @@ public sealed class WhisperNativeLogBridge(ILogger<WhisperNativeLogBridge> logge
 
         if (line.Contains("device", StringComparison.OrdinalIgnoreCase))
         {
-            DeviceDescription = line;
+            deviceDescription = line;
         }
 
         logger.LogInformation("Whisper native backend: {BackendMessage}", line);

@@ -205,52 +205,56 @@ internal sealed class CaptureSession(
         Clock.Stop();
         var targetFrames = Math.Max(1, (long)Math.Round(Clock.Elapsed.TotalSeconds * RealtimeSourceWriter.SampleRate));
 
-        foreach (var source in Sources)
+        try
         {
-            await source.StopAsync(cancellationToken);
-        }
-
-        // RealtimeCaptureMixer intentionally retains a 50 ms pre-roll cushion. Let its
-        // wall clock release that final buffered cushion before freezing the writer pump.
-        await Task.Delay(TimeSpan.FromMilliseconds(60), cancellationToken);
-
-        sessionCancellation.Cancel();
-        if (pumpTask is not null)
-        {
-            try
+            foreach (var source in Sources)
             {
-                await pumpTask;
+                await source.StopAsync(cancellationToken);
             }
-            catch (OperationCanceledException)
-            {
-                // Expected during orderly shutdown.
-            }
-        }
 
-        if (processMonitorTask is not null)
-        {
-            try
-            {
-                await processMonitorTask;
-            }
-            catch (OperationCanceledException)
-            {
-                // Expected during orderly shutdown.
-            }
+            // RealtimeCaptureMixer intentionally retains a 50 ms pre-roll cushion. Let its
+            // wall clock release that final buffered cushion before freezing the writer pump.
+            await Task.Delay(TimeSpan.FromMilliseconds(60), cancellationToken);
         }
-
-        foreach (var source in Sources)
+        finally
         {
-            source.Writer.CompleteTo(targetFrames);
-            source.Writer.Dispose();
-        }
+            // Always tear the pipeline down and close the WAV/native handles, even if the wait above
+            // was cancelled — otherwise a leaked WaveFileWriter keeps the source file locked and its
+            // header stale until finalization.
+            sessionCancellation.Cancel();
+            await AwaitQuietly(pumpTask);
+            await AwaitQuietly(processMonitorTask);
 
-        foreach (var source in Sources)
-        {
-            await source.DisposeAsync();
+            foreach (var source in Sources)
+            {
+                source.Writer.CompleteTo(targetFrames);
+                source.Writer.Dispose();
+            }
+
+            foreach (var source in Sources)
+            {
+                await source.DisposeAsync();
+            }
         }
 
         return targetFrames;
+    }
+
+    private static async Task AwaitQuietly(Task? task)
+    {
+        if (task is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await task;
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected during orderly shutdown.
+        }
     }
 
     public async Task AbortAsync()

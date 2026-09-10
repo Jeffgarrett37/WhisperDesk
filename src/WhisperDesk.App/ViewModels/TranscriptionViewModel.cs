@@ -352,10 +352,18 @@ public partial class TranscriptionViewModel(
             return;
         }
 
-        Transcript.Edited = Segments.Any(segment => segment.HasEdit);
-        await transcriptRepository.SaveAsync(recording.DirectoryPath, Transcript);
-        StatusMessage = Transcript.Edited ? "Transcript edits saved." : "Transcript saved.";
-        OnPropertyChanged(nameof(TranscriptSummary));
+        try
+        {
+            Transcript.Edited = Segments.Any(segment => segment.HasEdit);
+            await transcriptRepository.SaveAsync(recording.DirectoryPath, Transcript);
+            StatusMessage = Transcript.Edited ? "Transcript edits saved." : "Transcript saved.";
+            OnPropertyChanged(nameof(TranscriptSummary));
+        }
+        catch (Exception exception)
+        {
+            ErrorMessage = $"Transcript could not be saved: {exception.Message}";
+            logger.LogError(exception, "Saving the transcript for {RecordingId} failed", recording.Metadata.Id);
+        }
     }
 
     [RelayCommand]
@@ -366,8 +374,9 @@ public partial class TranscriptionViewModel(
             return;
         }
 
-        clipboardService.SetText(TranscriptExporter.FormatText(Transcript, includeTimestamps: true));
-        StatusMessage = "Transcript copied with timestamps.";
+        CopyToClipboard(
+            TranscriptExporter.FormatText(Transcript, includeTimestamps: true),
+            "Transcript copied with timestamps.");
     }
 
     [RelayCommand]
@@ -378,8 +387,23 @@ public partial class TranscriptionViewModel(
             return;
         }
 
-        clipboardService.SetText(TranscriptExporter.FormatText(Transcript, includeTimestamps: false));
-        StatusMessage = "Plain transcript copied.";
+        CopyToClipboard(
+            TranscriptExporter.FormatText(Transcript, includeTimestamps: false),
+            "Plain transcript copied.");
+    }
+
+    private void CopyToClipboard(string text, string successMessage)
+    {
+        try
+        {
+            clipboardService.SetText(text);
+            StatusMessage = successMessage;
+        }
+        catch (Exception exception)
+        {
+            ErrorMessage = exception.Message;
+            logger.LogWarning(exception, "Copying transcript text to the clipboard failed");
+        }
     }
 
     [RelayCommand]
@@ -397,13 +421,21 @@ public partial class TranscriptionViewModel(
             return;
         }
 
-        await transcriptExporter.ExportAsync(
-            Transcript,
-            SelectedExportFormat,
-            recording.DisplayName,
-            recording.Metadata.CreatedAt,
-            destination);
-        StatusMessage = $"Transcript exported to {destination}";
+        try
+        {
+            await transcriptExporter.ExportAsync(
+                Transcript,
+                SelectedExportFormat,
+                recording.DisplayName,
+                recording.Metadata.CreatedAt,
+                destination);
+            StatusMessage = $"Transcript exported to {destination}";
+        }
+        catch (Exception exception)
+        {
+            ErrorMessage = $"Transcript could not be exported: {exception.Message}";
+            logger.LogError(exception, "Exporting the transcript for {RecordingId} failed", recording.Metadata.Id);
+        }
     }
 
     [RelayCommand]

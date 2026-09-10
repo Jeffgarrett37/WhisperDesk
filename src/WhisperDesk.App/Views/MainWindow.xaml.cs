@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls.Primitives;
 using WhisperDesk.App.ViewModels;
 
 namespace WhisperDesk.App.Views;
@@ -29,6 +30,20 @@ public partial class MainWindow : Window
         _ = sender;
         UpdateTokenPasswordBox.Clear();
         await viewModel.ClearUpdateTokenAsync();
+    }
+
+    private void OnPlaybackScrubStarted(object sender, DragStartedEventArgs e)
+    {
+        _ = sender;
+        _ = e;
+        viewModel.BeginPlaybackScrub();
+    }
+
+    private void OnPlaybackScrubCompleted(object sender, DragCompletedEventArgs e)
+    {
+        _ = sender;
+        _ = e;
+        viewModel.EndPlaybackScrub();
     }
 
     private async void OnClosing(object? sender, CancelEventArgs e)

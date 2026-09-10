@@ -85,10 +85,11 @@ public sealed class RecordingImportService(
         }
         catch (Exception exception)
         {
-            File.Delete(temporaryMixPath);
+            // Best-effort cleanup: a secondary I/O error here must not mask the real import failure.
+            TryDelete(temporaryMixPath);
             if (managedPath is not null)
             {
-                File.Delete(managedPath);
+                TryDelete(managedPath);
             }
 
             metadata.State = RecordingState.Error;
@@ -96,6 +97,20 @@ public sealed class RecordingImportService(
             await storage.SaveMetadataAsync(paths, metadata, CancellationToken.None).ConfigureAwait(false);
             logger.LogError(exception, "Media import failed for {SourcePath}", source);
             throw;
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
         }
     }
 

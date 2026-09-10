@@ -109,6 +109,33 @@ Status: Implementation complete; consolidated manual gate NOT RUN (2026-09-10)
 - Added the Windows-only `WhisperDesk.Update` project: SemVer 2.0.0 prerelease ordering, DPAPI token storage, authenticated private GitHub Releases queries, token-gated asset downloads, two-stage SHA-256 verification, and silent installer handoff. Automatic startup checks remain off by default.
 - Added `AppMutex=WhisperDesk.SingleInstance.v1`, updater/credential/settings tests, and the consolidated unfilled `docs/acceptance/0.2.0-beta.1.md` gate record.
 
+### Post-checkpoint-7 full-codebase review fixes (2026-09-10)
+
+A whole-repository review found and fixed a set of edge-case reliability issues, none in the core
+record/mix/transcribe path:
+
+- **Startup can no longer freeze on a stalled network.** `HttpClient` now has a finite (100 s)
+  timeout, the startup update check runs off the initialization critical path and bounds itself with
+  a 30 s `CancellationTokenSource`, and `uiTimer.Start()` moved into `finally` so a failure anywhere
+  in `InitializeAsync` can never leave the UI without live values.
+- **Stop-during-cancellation no longer leaks capture handles.** `CaptureSession.StopAndFinalizeSourcesAsync`
+  disposes every source writer/recorder in a `finally`, so a cancelled stop still closes the WAV
+  handles and finalizes headers instead of leaking them.
+- **Recovery no longer loops forever on an unmixable folder.** A re-mix failure that is not "no usable
+  audio" now marks the recording `Error` (was left in an interrupted state and retried every launch).
+- **Clipboard copy is resilient.** `WpfClipboardService` retries `CLIPBRD_E_CANT_OPEN` and the three
+  copy commands surface a message instead of crashing to the unhandled-exception dialog.
+- Smaller fixes: per-model download/delete gate in `WhisperModelManager`; `SelectRecordingAsync`
+  `IsBusy` guard; `ExportTranscript`/`SaveTranscript` now catch and report; `JsonSettingsStore`
+  catches `UnauthorizedAccessException`; SRT/VTT cue text strips embedded line breaks and `-->`;
+  `WavHeaderRepair` clamps a >4 GiB size instead of writing a wrapped one; media-import cleanup no
+  longer masks the real failure; `/releases` is paged at 100; a `Release` build now fails on warnings
+  locally (`TreatWarningsAsErrors`); playback slider no longer fights the UI timer while dragging; the
+  installer relaunches the app after a silent (in-app) update.
+- Validation: Release x64 build 0 warnings / 0 errors; 185 tests pass (6 added); controlled
+  startup/shutdown smoke test opened a live `WhisperDesk` window, closed with exit code 0, and
+  produced 0 Warning/Error/Fatal log entries.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -131,13 +158,13 @@ Status: Implementation complete; consolidated manual gate NOT RUN (2026-09-10)
 ## What has actually been tested
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
-- Latest Release x64 solution build: 0 warnings, 0 errors.
-- Latest test run: 179 passed, 0 failed, 0 skipped.
+- Latest Release x64 solution build: 0 warnings, 0 errors (now also `-warnaserror` locally via `Directory.Build.props`).
+- Latest test run: 185 passed, 0 failed, 0 skipped.
 - Tests cover state transitions; storage/settings; format conversion; a deterministic 60-second separated timeline; conservative mixing; transcript schema/serialization/corruption/status-probe; merge ordering/overlap/missing sources; model state/catalog/recommendations and download races; preprocessing/source preservation/cancellation; all transcript export formats; managed WAV and generated MP3 import; MP4 audio extraction without a managed video copy; recording rename/delete; interrupted-recording discovery and recovery; library search/sort; `TranscriptionViewModel`/`MainWindowViewModel`; acceleration backend order/thread selection/native-log filtering; CUDA pack hash/extraction/path safety/cleanup/version pin; SemVer parsing and §11 prerelease ordering; authenticated update selection/filtering/error handling; installer asset/hash verification and mismatch cleanup; DPAPI credential round-trip/overwrite/clear; settings/diagnostics credential exclusion; installer mutex/version safeguards; and the acceptance scripts against synthetic fixtures.
 - Checkpoint-6 script exercise against ignored synthetic recordings: healthy verifier exit 0, deliberately silent enabled-source verifier exit 1, evidence collector exit 0. These were synthetic fixtures only; no real recording or model was available.
 - Controlled WPF smoke test (checkpoint 3, Release exe): a live `WhisperDesk` main window, the settings pane opened and closed via UI Automation, a second launch exited immediately while the first stayed alive (single-instance guard), the first closed cleanly via `CloseMainWindow()` (exit code 0), and today's `whisperdesk-*.jsonl` had no `Error`/`Fatal` entries.
 - Checkpoint-4 packaging: self-contained publish 210,589,835 bytes (200.83 MiB), portable ZIP 85,003,706 bytes (81.07 MiB), and unsigned Setup executable 58,661,099 bytes (55.94 MiB). The publish-time native Whisper loader probe succeeded, and the published executable opened a live `WhisperDesk` window and closed cleanly with no current Error/Fatal log entries. Native computer-use support was unavailable, so the Settings-pane click was not repeated against the published layout.
-- Latest automated validation: Release x64 build completed with 0 warnings and 0 errors; all 179 tests passed. An empirical NAudio 3.1.0 probe on the application TFM successfully started Media Foundation, encoded and decoded MP3, and encoded and decoded an audio-only MP4. The publish-time packaged-app probe loaded `Vulkan`. The self-contained publish measured 270,675,618 bytes (258.14 MiB), the portable ZIP 103,278,576 bytes (98.49 MiB), and the unsigned Setup executable 64,305,197 bytes (61.33 MiB). Controlled published-app startup/shutdown tests opened a live `WhisperDesk` window, closed with exit code 0, and produced 0 new Error/Fatal log entries.
+- Earlier packaging validation (pre-review): Release x64 build completed with 0 warnings and 0 errors; all tests passed. An empirical NAudio 3.1.0 probe on the application TFM successfully started Media Foundation, encoded and decoded MP3, and encoded and decoded an audio-only MP4. The publish-time packaged-app probe loaded `Vulkan`. The self-contained publish measured 270,675,618 bytes (258.14 MiB), the portable ZIP 103,278,576 bytes (98.49 MiB), and the unsigned Setup executable 64,305,197 bytes (61.33 MiB). Controlled published-app startup/shutdown tests opened a live `WhisperDesk` window, closed with exit code 0, and produced 0 new Error/Fatal log entries.
 
 Not tested: the real tag-triggered publishing path, installer lifecycle or user-data survival, portable launch on a clean machine without the .NET Desktop Runtime, actual recording packets, microphone capture, system/process audio capture, long synchronization, playback through speakers, a real kill-mid-recording recovery run, real-world MP3/MP4 import, visual confirmation/screenshots of open dropdowns and live keyboard navigation (native app automation was unavailable in the validation environment), any real model download, native CPU/GPU inference, transcription cancellation during real inference, a real CUDA-pack download/install/remove cycle, Vulkan adapter switching, or the authenticated update round-trip/silent upgrade.
 

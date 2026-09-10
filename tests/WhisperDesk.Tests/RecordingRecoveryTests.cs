@@ -100,6 +100,38 @@ public sealed class RecordingRecoveryTests
     }
 
     [Fact]
+    public async Task Recover_SourceAudioPresentButUnmixable_EndsAsErrorNotStuckRecording()
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var paths = await storage.CreateSessionAsync(DateTimeOffset.Now);
+
+        // A real file with audio bytes, but a sample rate the synchronized mixer rejects (44.1 kHz, not
+        // the canonical 48 kHz stereo float; ToSampleProvider does not resample). Recovery must not
+        // loop on this folder forever.
+        await using (var writer = new WaveFileWriter(paths.MicrophoneFile, WaveFormat.CreateIeeeFloatWaveFormat(44_100, 2)))
+        {
+            writer.WriteSamples(new float[44_100 * 2], 0, 44_100 * 2);
+        }
+
+        await storage.SaveMetadataAsync(paths, InterruptedMetadata(paths.Id, micFile: "mic.wav"));
+
+        var outcome = await CreateService(storage).RecoverInterruptedRecordingsAsync();
+
+        Assert.Equal(0, outcome.RecoveredCount);
+        Assert.Equal(1, outcome.FailedCount);
+        var reloaded = await storage.TryLoadMetadataAsync(paths.MetadataFile);
+        Assert.Equal(RecordingState.Error, reloaded!.State);
+        Assert.True(reloaded.Recovered);
+        Assert.False(File.Exists(paths.MixFile));
+
+        // A second startup must leave it alone (no longer in an interrupted state).
+        var second = await CreateService(storage).RecoverInterruptedRecordingsAsync();
+        Assert.Equal(0, second.RecoveredCount);
+        Assert.Equal(0, second.FailedCount);
+    }
+
+    [Fact]
     public async Task Recover_NoUsableAudio_EndsAsErrorNotStuckRecording()
     {
         using var temporary = new TemporaryDirectory();

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Whisper.net.Ggml;
 using WhisperDesk.Core.Storage;
 using WhisperDesk.Transcription.Models;
@@ -6,6 +7,10 @@ namespace WhisperDesk.Transcription;
 
 public sealed class WhisperModelManager(AppDataPaths paths) : IModelManager
 {
+    // Serializes file operations for a given model so a second download of the same model cannot
+    // delete the first one's ".part" file, and a delete cannot race an in-flight download's rename.
+    private readonly ConcurrentDictionary<TranscriptionModel, SemaphoreSlim> modelGates = new();
+
     private static readonly ModelDefinition[] Definitions =
     [
         new(TranscriptionModel.TinyEn, GgmlType.TinyEn, QuantizationType.NoQuantization, "Tiny.en", "Fastest / lowest accuracy", "ggml-tiny.en.bin", 77_700_000),
@@ -67,8 +72,15 @@ public sealed class WhisperModelManager(AppDataPaths paths) : IModelManager
             return;
         }
 
+        var gate = modelGates.GetOrAdd(model, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (IsInstalled(model))
+            {
+                return;
+            }
+
             File.Delete(partialPath);
             await using var source = await WhisperGgmlDownloader.Default
                 .GetGgmlModelAsync(definition.GgmlType, definition.Quantization, cancellationToken)
@@ -102,14 +114,26 @@ public sealed class WhisperModelManager(AppDataPaths paths) : IModelManager
             TryDelete(partialPath);
             throw;
         }
+        finally
+        {
+            gate.Release();
+        }
     }
 
-    public Task DeleteAsync(TranscriptionModel model, CancellationToken cancellationToken = default)
+    public async Task DeleteAsync(TranscriptionModel model, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        File.Delete(GetModelPath(model));
-        File.Delete(GetModelPath(model) + ".part");
-        return Task.CompletedTask;
+        var gate = modelGates.GetOrAdd(model, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            File.Delete(GetModelPath(model));
+            File.Delete(GetModelPath(model) + ".part");
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     private static long? TryGetLength(Stream stream)

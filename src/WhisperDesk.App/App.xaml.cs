@@ -90,7 +90,10 @@ public partial class App : Application, IDisposable
                 services.AddSingleton<IPlaybackService, PlaybackService>();
                 services.AddSingleton(_ => new HttpClient
                 {
-                    Timeout = Timeout.InfiniteTimeSpan,
+                    // A finite ceiling so a black-hole connection cannot hang a request forever.
+                    // Large asset downloads stream with HttpCompletionOption.ResponseHeadersRead and
+                    // carry their own CancellationToken, so this only bounds connect/headers for them.
+                    Timeout = TimeSpan.FromSeconds(100),
                     DefaultRequestHeaders = { { "User-Agent", "WhisperDesk" } },
                 });
                 services.AddSingleton<IModelManager, WhisperModelManager>();

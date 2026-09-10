@@ -249,7 +249,9 @@
                                    HorizontalAlignment="Center" />
                         <TextBlock Text="{Binding CompletedDurationText}" FontSize="42" FontWeight="Light" HorizontalAlignment="Center" Margin="0,8,0,24" />
                         <Slider Minimum="0" Maximum="{Binding PlaybackDurationSeconds}" Value="{Binding PlaybackPositionSeconds, Mode=TwoWay}"
-                                IsMoveToPointEnabled="True" />
+                                IsMoveToPointEnabled="True"
+                                Thumb.DragStarted="OnPlaybackScrubStarted" Thumb.DragCompleted="OnPlaybackScrubCompleted"
+                                AutomationProperties.Name="Playback position" />
                         <Grid Margin="0,5,0,22">
                             <TextBlock Text="{Binding PlaybackPositionText}" Foreground="{StaticResource SecondaryTextBrush}" />
                             <TextBlock Text="{Binding PlaybackDurationText}" Foreground="{StaticResource SecondaryTextBrush}" HorizontalAlignment="Right" />

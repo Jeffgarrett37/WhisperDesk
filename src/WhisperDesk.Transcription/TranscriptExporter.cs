@@ -111,7 +111,7 @@ public sealed class TranscriptExporter : ITranscriptExporter
                 .AppendLine(FormatSubtitleTime(segment.End, ','))
                 .Append(segment.Source)
                 .Append(": ")
-                .AppendLine(segment.Text.Trim())
+                .AppendLine(ToCueText(segment.Text))
                 .AppendLine();
         }
 
@@ -130,11 +130,21 @@ public sealed class TranscriptExporter : ITranscriptExporter
                 .AppendLine(FormatSubtitleTime(segment.End, '.'))
                 .Append(segment.Source)
                 .Append(": ")
-                .AppendLine(segment.Text.Trim())
+                .AppendLine(ToCueText(segment.Text))
                 .AppendLine();
         }
 
         return builder.ToString().TrimEnd();
+    }
+
+    // A subtitle cue is delimited by a blank line and must not contain the "-->" sequence, so collapse
+    // any embedded line breaks to spaces and neutralize a literal arrow before writing the cue body.
+    private static string ToCueText(string text)
+    {
+        var singleLine = text.Trim().ReplaceLineEndings(" ");
+        return singleLine.Contains("-->", StringComparison.Ordinal)
+            ? singleLine.Replace("-->", "->", StringComparison.Ordinal)
+            : singleLine;
     }
 
     private static string FormatClock(TimeSpan value) => string.Create(

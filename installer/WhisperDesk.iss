@@ -43,6 +43,9 @@ Name: "{autodesktop}\WhisperDesk"; Filename: "{app}\WhisperDesk.App.exe"; Workin
 
 [Run]
 Filename: "{app}\WhisperDesk.App.exe"; Description: "Launch WhisperDesk"; Flags: nowait postinstall skipifsilent
+; The in-app updater runs Setup with /SILENT after closing WhisperDesk. Reopen it afterwards so a
+; user-initiated update lands them back in the app; interactive installs keep the checkbox above.
+Filename: "{app}\WhisperDesk.App.exe"; Flags: nowait postinstall; Check: WizardSilent
 
 [UninstallDelete]
 ; Deliberately empty. User recordings, transcripts, models, settings, and logs live under

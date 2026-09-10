@@ -15,7 +15,7 @@ public sealed class GitHubUpdateService(
     AppVersionInfo currentVersion) : IUpdateService
 {
     private static readonly Uri ReleasesUri = new(
-        "https://api.github.com/repos/Jeffgarrett37/WhisperDesk/releases",
+        "https://api.github.com/repos/Jeffgarrett37/WhisperDesk/releases?per_page=100",
         UriKind.Absolute);
 
     public async Task<UpdateCheckResult> CheckAsync(

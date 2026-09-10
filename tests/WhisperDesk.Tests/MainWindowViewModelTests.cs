@@ -202,6 +202,25 @@ public sealed class MainWindowViewModelTests
     }
 
     [Fact]
+    public async Task PlaybackScrub_KeepsSliderPositionUntilTheDragEnds()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Scrub Me");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+
+        fixture.ViewModel.BeginPlaybackScrub();
+        fixture.ViewModel.PlaybackPositionSeconds = 3; // user drags the thumb
+
+        // A refresh that would normally rewrite the position from the play cursor must be ignored mid-drag.
+        fixture.ViewModel.StopPlaybackCommand.Execute(null);
+        Assert.Equal(3, fixture.ViewModel.PlaybackPositionSeconds);
+
+        fixture.ViewModel.EndPlaybackScrub();
+        Assert.Equal(TimeSpan.FromSeconds(3), fixture.Playback.LastSeek);
+    }
+
+    [Fact]
     public async Task NewRecording_WhileBusy_DoesNotClearCurrentRecording()
     {
         await using var fixture = await Fixture.CreateAsync();

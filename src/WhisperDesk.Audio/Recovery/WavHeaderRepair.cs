@@ -80,6 +80,16 @@ public static class WavHeaderRepair
 
         var availableBytes = fileLength - dataPayloadOffset;
         var correctedDataSize = availableBytes - (availableBytes % blockAlign);
+
+        // The RIFF/data size fields are unsigned 32-bit. A recording that ran long enough to exceed
+        // 4 GiB cannot express its real length here, so cap to the largest block-aligned size that
+        // fits: downstream readers then see a valid (if truncated) file rather than a wrapped size.
+        var maxDataSize = uint.MaxValue - (dataPayloadOffset - 8);
+        if (correctedDataSize > maxDataSize)
+        {
+            correctedDataSize = maxDataSize - (maxDataSize % blockAlign);
+        }
+
         var correctedRiffSize = dataPayloadOffset + correctedDataSize - 8;
 
         if (declaredDataSize == correctedDataSize && declaredRiffSize == correctedRiffSize)

@@ -74,9 +74,28 @@ public sealed class RecordingRecoveryService(
             return false;
         }
 
-        // Reuse the exact pipeline mixer: it clears its buffers each iteration and zero-fills whatever a
-        // short source does not supply, so max(...) keeps the longer track whole and pads the shorter.
-        await SynchronizedMixWriter.CreateAsync(microphoneFile, computerFile, paths.MixFile, targetFrames, cancellationToken);
+        try
+        {
+            // Reuse the exact pipeline mixer: it clears its buffers each iteration and zero-fills whatever a
+            // short source does not supply, so max(...) keeps the longer track whole and pads the shorter.
+            await SynchronizedMixWriter.CreateAsync(microphoneFile, computerFile, paths.MixFile, targetFrames, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // The source audio existed but could not be re-mixed (e.g. an unexpected source format, or
+            // no disk space). Mark the recording as an error so it is not re-attempted on every launch.
+            TryDeletePartialMix(paths.MixFile);
+            metadata.State = RecordingState.Error;
+            metadata.Recovered = true;
+            metadata.Errors.Add(FormattableString.Invariant(
+                $"Recording was interrupted (state: {previousState}) and could not be recovered: {exception.Message}"));
+            await storage.SaveMetadataAsync(paths, metadata, CancellationToken.None);
+            logger.LogError(
+                exception,
+                "Interrupted recording {RecordingId} had source audio but could not be re-mixed; marked Error",
+                metadata.Id);
+            return false;
+        }
 
         metadata.DurationMs = (long)Math.Round(targetFrames * 1000d / RealtimeSourceWriter.SampleRate);
         metadata.MixFile = Path.GetFileName(paths.MixFile);
@@ -92,6 +111,20 @@ public sealed class RecordingRecoveryService(
             metadata.DurationMs,
             recording.DirectoryPath);
         return true;
+    }
+
+    private static void TryDeletePartialMix(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     private string? RepairSource(string directory, string? fileName, out long frames)

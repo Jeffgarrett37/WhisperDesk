@@ -26,6 +26,12 @@ internal sealed class FakeClipboardService : IClipboardService
     public void SetText(string text) => LastText = text;
 }
 
+internal sealed class ThrowingClipboardService : IClipboardService
+{
+    public void SetText(string text) =>
+        throw new InvalidOperationException("The Windows clipboard is in use by another application.");
+}
+
 internal sealed class FakeDesktopDialogService : IDesktopDialogService
 {
     public string? AudioImportPath { get; set; }

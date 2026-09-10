@@ -36,4 +36,36 @@ public sealed class TranscriptExporterTests
         Assert.StartsWith("WEBVTT", exporter.Format(transcript, TranscriptExportFormat.Vtt, "Demo", transcript.GeneratedAt));
         Assert.Contains("\"originalText\": \"Hello\"", exporter.Format(transcript, TranscriptExportFormat.Json, "Demo", transcript.GeneratedAt));
     }
+
+    [Theory]
+    [InlineData(TranscriptExportFormat.Srt)]
+    [InlineData(TranscriptExportFormat.Vtt)]
+    public void SubtitleFormats_CollapseEmbeddedLineBreaksAndArrowsInCueText(TranscriptExportFormat format)
+    {
+        var transcript = new Transcript
+        {
+            RecordingId = "recording",
+            GeneratedAt = DateTimeOffset.UnixEpoch,
+            Model = TranscriptionModel.SmallEn,
+            Language = "en",
+            DurationMs = 4_000,
+            Segments =
+            [
+                new TranscriptSegment
+                {
+                    Id = "one",
+                    Source = TranscriptSource.You,
+                    Start = TimeSpan.FromSeconds(1),
+                    End = TimeSpan.FromSeconds(3),
+                    OriginalText = "line one\nline two --> still here",
+                    Text = "line one\nline two --> still here",
+                },
+            ],
+        };
+
+        var output = new TranscriptExporter().Format(transcript, format, "Demo", transcript.GeneratedAt);
+        var cueLine = output.Split('\n').Select(line => line.TrimEnd('\r')).Single(line => line.StartsWith("You: ", StringComparison.Ordinal));
+
+        Assert.Equal("You: line one line two -> still here", cueLine);
+    }
 }
