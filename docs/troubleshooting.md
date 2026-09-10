@@ -20,6 +20,23 @@ Open **Settings → Storage & diagnostics → Logs → Open folder** and inspect
 
 WhisperDesk found a recording that a crash or forced shutdown left unfinalized and repaired it on the next launch: the source WAV headers were corrected and `mix.wav` was regenerated. The recovery note is stored in the recording's metadata. Automatic recovery can be turned off in **Settings → Reliability**.
 
+## The expected GPU backend is not detected
+
+Open **Settings → Acceleration** and read the detected-runtime status. Backend changes require a
+restart. Vulkan needs a working Vulkan 1.1+ loader and driver; on a two-adapter system, try the
+other GPU device index after restarting. CUDA needs both the optional CUDA 13 runtime pack and
+CUDA Toolkit 13.0.1+ installed. If the toolkit is missing, WhisperDesk reports that it is using
+Vulkan rather than silently claiming CUDA. Select **CPU**, restart, and retry to isolate a GPU
+driver/runtime problem. See [acceleration.md](acceleration.md).
+
+## An update check or download fails
+
+Confirm that the saved fine-grained GitHub token has read access to the private WhisperDesk
+repository, then save it again and retry. A 401/403 response is shown as a token/access problem.
+Enable **Include prerelease updates** for beta releases. If download verification fails,
+WhisperDesk deletes the staged installer; retry from **Check for updates** rather than launching a
+file from the Updates folder. See [updates.md](updates.md).
+
 ## Reporting a problem
 
 Open **Settings → Storage & diagnostics** and use **Copy diagnostics** to capture the WhisperDesk version, OS build, architecture, and storage paths. Add the recording mode, selected device names, reproduction steps, and the relevant log excerpt. Do not share a private recording or transcript unless you intentionally want it disclosed.

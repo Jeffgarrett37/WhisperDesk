@@ -2,7 +2,7 @@
 
 Status date: 2026-09-10
 
-Checkpoint 7 is in progress for `0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager. The owner explicitly authorized this work ahead of the unrun `0.1.0-beta.1` gate. The consolidated gate has not been run and no release tag exists. Use `git rev-parse HEAD` for the exact checked-out HEAD.
+Checkpoint 7 implementation is complete for `0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager. The owner explicitly authorized this work ahead of the unrun `0.1.0-beta.1` gate. The consolidated gate has not been run and no release tag exists. Use `git rev-parse HEAD` for the exact checked-out HEAD.
 
 Branch: `main`
 
@@ -17,7 +17,7 @@ Deliver a polished, self-contained, installable x64 Windows desktop application 
 - C# and .NET 10 LTS; local SDK is `.dotnet\dotnet.exe` version 10.0.401.
 - WPF targeting `net10.0-windows10.0.19041.0`, x64, with CommunityToolkit.Mvvm.
 - NAudio 3.1.0 and NAudio.Extras 3.1.0 for capture, resampling, mixing, playback, and import.
-- Whisper.net 1.9.1 and `Whisper.net.Runtime` 1.9.1 for local CPU inference.
+- Whisper.net 1.9.1 with bundled CPU and Vulkan runtimes; an optional pinned CUDA 13 native pack is downloaded into per-user application data.
 - `Microsoft.Extensions.Hosting` dependency injection and Serilog JSON file logging.
 - xUnit tests targeting the Windows TFM without requiring physical audio hardware or model downloads.
 
@@ -26,6 +26,7 @@ Projects:
 - `src/WhisperDesk.Core`: states, models, settings, storage, and the pure `RecordingLibraryQuery` search/sort resolver.
 - `src/WhisperDesk.Audio`: capture, synchronized writing/mixing, playback, endpoint/process discovery, import.
 - `src/WhisperDesk.Transcription`: models, downloader, preprocessing, inference, transcript repository/merge/export, and the lightweight `TryGetStatusAsync` header probe.
+- `src/WhisperDesk.Update`: SemVer release selection, DPAPI-protected GitHub credentials, authenticated release assets, SHA-256 verification, and installer launch.
 - `src/WhisperDesk.App`: WPF views, ViewModels, converters, desktop-specific adapters.
 - `tests/WhisperDesk.Tests`: deterministic unit/integration-style tests without hardware/model downloads. References `WhisperDesk.App` (`UseWPF`) so ViewModels are covered directly against in-memory fakes.
 
@@ -98,6 +99,16 @@ Status: Complete (2026-09-10)
 - Replaced the old Phase 1A checklist with an objective, blocking beta gate covering recording modes, disruption/recovery, model lifecycle, native inference/cancellation, transcript round-trip/exports, auto-transcription, real MP3 import, desktop behavior, installer lifecycle, and clean-machine portable launch.
 - Added the unfilled `docs/acceptance/0.1.0-beta.1.md` record and release instructions that prohibit tagging while a blocking row is `FAIL` or `NOT RUN`.
 
+### Checkpoint 7 — acceleration, model manager, and in-app updates
+
+Status: Implementation complete; consolidated manual gate NOT RUN (2026-09-10)
+
+- Bundled the Whisper.net Vulkan runtime alongside CPU, added startup-once Auto/CUDA/Vulkan/CPU selection, device index, Flash Attention, and an auto thread heuristic. Native logging is attached only around factory creation and filters to backend/device lines.
+- Added the optional pinned-SHA CUDA 13 pack manager with allowlisted extraction, traversal/duplicate rejection, atomic installation, cancellation, and removal.
+- Expanded the model manager with Large v3 Turbo and verified Q5_0 variants, per-row sizes/state/actions, recommendation badges, and independent download cancellation while preserving Small.en as the serialized default.
+- Added the Windows-only `WhisperDesk.Update` project: SemVer 2.0.0 prerelease ordering, DPAPI token storage, authenticated private GitHub Releases queries, token-gated asset downloads, two-stage SHA-256 verification, and silent installer handoff. Automatic startup checks remain off by default.
+- Added `AppMutex=WhisperDesk.SingleInstance.v1`, updater/credential/settings tests, and the consolidated unfilled `docs/acceptance/0.2.0-beta.1.md` gate record.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -106,6 +117,9 @@ Status: Complete (2026-09-10)
 - Wall-clock-paced, bounded, incremental 48 kHz stereo float source writers with silence padding and matching stop frame counts.
 - Source-preserving `mic.wav`/`computer.wav`, conservative streamed `mix.wav`, metadata, local logs, settings, history, and asynchronous playback/seek.
 - Post-stop model selection, user-triggered download/removal, language selection, transcription, cancellation, persisted transcript status.
+- Bundled Vulkan acceleration with CPU fallback, optional per-user CUDA 13 pack management, configurable GPU device index/thread count, and truthful loaded-runtime status.
+- Expanded model rows with sizes, install state, recommendations, Large v3 Turbo, and curated Q5_0 variants.
+- Authenticated private-repository update checks and installer downloads with DPAPI-protected credentials, SemVer ordering, SHA-256 verification, and opt-in startup checks.
 - Transcript viewer: click-to-seek, in-place editing with save, search/navigate, copy (timestamped/plain), and export to Text/Markdown/SRT/VTT/JSON — all wired into the WPF UI.
 - Recording library: name search, newest/oldest sort, per-recording transcription-status label, rename, confirmed delete, and WAV/MP3 import — all wired into the WPF UI.
 - Startup crash recovery: interrupted recordings are header-repaired, re-mixed, finalized, and shown with a **Recovered** chip.
@@ -118,18 +132,21 @@ Status: Complete (2026-09-10)
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
 - Latest Release x64 solution build: 0 warnings, 0 errors.
-- Latest test run: 109 passed, 0 failed, 0 skipped.
-- Tests cover state transitions; storage/settings (including the new checkpoint-3 fields); format conversion; a deterministic 60-second separated timeline; conservative mixing; transcript schema/serialization/corruption/status-probe; merge ordering/overlap/missing sources; model state; preprocessing/source preservation/cancellation; all transcript export formats; managed WAV import (including resampling, downmixing, unsupported/missing input, corrupt-file error handling, and byte-identical original preservation); recording rename/delete (including the root-boundary safety check); `GetInterruptedAsync` filtering; byte-level `WavHeaderRepair` (stale/truncated/already-valid/no-data-chunk); `RecordingRecoveryService` (mic-only, unequal mic+computer lengths, Completed/Error left untouched, no-usable-audio → Error); library search/sort; `TranscriptionViewModel`/`MainWindowViewModel` behavior; and the acceptance scripts against synthetic fixtures (healthy two-source, duration mismatch, silence, missing file, stale header, wrong format, and privacy-limited collection).
+- Latest test run: 169 passed, 0 failed, 0 skipped.
+- Tests cover state transitions; storage/settings; format conversion; a deterministic 60-second separated timeline; conservative mixing; transcript schema/serialization/corruption/status-probe; merge ordering/overlap/missing sources; model state/catalog/recommendations and download races; preprocessing/source preservation/cancellation; all transcript export formats; managed WAV import; recording rename/delete; interrupted-recording discovery and recovery; library search/sort; `TranscriptionViewModel`/`MainWindowViewModel`; acceleration backend order/thread selection/native-log filtering; CUDA pack hash/extraction/path safety/cleanup/version pin; SemVer parsing and §11 prerelease ordering; authenticated update selection/filtering/error handling; installer asset/hash verification and mismatch cleanup; DPAPI credential round-trip/overwrite/clear; settings/diagnostics credential exclusion; installer mutex/version safeguards; and the acceptance scripts against synthetic fixtures.
 - Checkpoint-6 script exercise against ignored synthetic recordings: healthy verifier exit 0, deliberately silent enabled-source verifier exit 1, evidence collector exit 0. These were synthetic fixtures only; no real recording or model was available.
 - Controlled WPF smoke test (checkpoint 3, Release exe): a live `WhisperDesk` main window, the settings pane opened and closed via UI Automation, a second launch exited immediately while the first stayed alive (single-instance guard), the first closed cleanly via `CloseMainWindow()` (exit code 0), and today's `whisperdesk-*.jsonl` had no `Error`/`Fatal` entries.
 - Checkpoint-4 packaging: self-contained publish 210,589,835 bytes (200.83 MiB), portable ZIP 85,003,706 bytes (81.07 MiB), and unsigned Setup executable 58,661,099 bytes (55.94 MiB). The publish-time native Whisper loader probe succeeded, and the published executable opened a live `WhisperDesk` window and closed cleanly with no current Error/Fatal log entries. Native computer-use support was unavailable, so the Settings-pane click was not repeated against the published layout.
+- Checkpoint-7 automated validation: Release x64 build completed with 0 warnings and 0 errors; all 169 tests passed. The publish-time packaged-app probe loaded `Vulkan`. The self-contained publish measured 270,672,034 bytes (258.13 MiB), the portable ZIP 103,277,049 bytes (98.49 MiB), and the unsigned Setup executable 64,316,872 bytes (61.34 MiB). A controlled published-app UI Automation smoke test opened the `WhisperDesk` window and Settings pane, found the GitHub token and update-check controls without making a network request, closed with exit code 0, and produced 0 new Error/Fatal log entries.
 
-Not tested: the real tag-triggered publishing path, installer lifecycle or user-data survival, portable launch on a clean machine without the .NET Desktop Runtime, actual recording packets, microphone capture, system/process audio capture, long synchronization, playback through speakers, a real kill-mid-recording recovery run (captures live audio — the automated recovery tests are the mandatory coverage), MP3 import (see Known bugs — no encoder is available in the pinned NAudio 3.1.0 build to generate a test fixture), model download, native Whisper inference, or transcription cancellation during real inference.
+Not tested: the real tag-triggered publishing path, installer lifecycle or user-data survival, portable launch on a clean machine without the .NET Desktop Runtime, actual recording packets, microphone capture, system/process audio capture, long synchronization, playback through speakers, a real kill-mid-recording recovery run, real MP3 import, any real model download, native CPU/GPU inference, transcription cancellation during real inference, a real CUDA-pack download/install/remove cycle, Vulkan adapter switching, or the authenticated update round-trip/silent upgrade.
 
 ## Known bugs and limitations
 
 - MP3 import is implemented (`RecordingImportService` decodes through NAudio's `AudioFileReader`, which uses Media Foundation) but has no automated test. NAudio 3.1.0 as pinned in `Directory.Packages.props` does not include `MediaFoundationEncoder`/`MediaFoundationApi` (confirmed by inspecting its XML docs and DLL contents), so no encoder was available to generate a deterministic MP3 fixture at test time without committing a binary or adding an unapproved package dependency.
-- No Whisper model was downloaded; native inference and actual model progress are unvalidated. Download progress may honestly remain indeterminate when the response stream exposes no total length.
+- No Whisper model was downloaded; native CPU/GPU inference and actual model progress are unvalidated. Download progress may honestly remain indeterminate when the response stream exposes no total length.
+- The packaged native probe loaded Vulkan on this machine, but no real audio was transcribed. GPU device-index switching and CUDA operation remain unvalidated; the CUDA Toolkit is not installed on this machine.
+- The updater is covered against deterministic fake HTTP responses only. No real GitHub token was saved and no private release check, asset download, or installer handoff was performed.
 - Real hardware capture and long-duration synchronization are not tested in this environment. Do not claim they pass.
 - Crash recovery (`WavHeaderRepair` + `RecordingRecoveryService`) is covered by automated tests but has not been exercised against a real process kill mid-capture in this environment.
 - The single-instance guard and window-placement restore are exercised only by the automated smoke test, not across a reboot or a physically disconnected monitor.
@@ -159,7 +176,7 @@ Not tested: the real tag-triggered publishing path, installer lifecycle or user-
 
 ## Exact next milestone
 
-Checkpoint 6 is complete and checkpoint 7 is authorized and in progress for `0.2.0-beta.1`. Implement bundled Vulkan and optional CUDA 13 acceleration, the authenticated private-repository updater, and the expanded model manager; then run the consolidated human gate in `docs/manual-test-plan.md` and record it in `docs/acceptance/0.2.0-beta.1.md`. Do not create or push any tag until every blocking row passes.
+Checkpoint 7 implementation is complete for `0.2.0-beta.1`. Run the consolidated human gate in `docs/manual-test-plan.md` and fill `docs/acceptance/0.2.0-beta.1.md`. Do not create or push any tag until every blocking row passes and the owner explicitly authorizes the release tag.
 
 ## Build, run, and test commands
 

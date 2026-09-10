@@ -6,7 +6,26 @@ WhisperDesk is local by default:
 - Transcripts remain beside their recording metadata.
 - Whisper inference runs on this computer after recording is complete.
 - Models are stored under `%LOCALAPPDATA%\WhisperDesk\Models` and are downloaded only when requested.
+- Optional CUDA runtime files are stored under `%LOCALAPPDATA%\WhisperDesk\Runtimes`.
+- Update installers are staged under `%LOCALAPPDATA%\WhisperDesk\Updates`.
 - No WhisperDesk server, account, telemetry, or analytics service exists.
-- Recording audio is not uploaded by WhisperDesk.
+- Recording audio and transcript text are never uploaded by WhisperDesk.
 
-Network access in the first release is intended primarily for explicit model downloads. Logs contain technical events and device/process identifiers, never audio contents or transcript text.
+## Network destinations
+
+WhisperDesk makes no background network request by default. Network access occurs only after an
+explicit user action, except that a user may separately opt in to update checks at startup.
+
+| Destination | Purpose | When used |
+| --- | --- | --- |
+| `huggingface.co` | Download a selected Whisper model from the upstream whisper.cpp mirror. | The user selects **Download** for a model. |
+| `api.nuget.org` | Download the optional, version-pinned CUDA 13 native runtime pack. | The user selects **Download pack**. |
+| `api.github.com` | List private-repository releases and download a selected release's installer and checksum manifest. | The user selects **Check for updates** / **Download and install**, or explicitly enables startup checks. |
+
+The GitHub personal access token is DPAPI-encrypted for the current Windows user in
+`%LOCALAPPDATA%\WhisperDesk\update-token.bin`. It is not stored in `settings.json`, logs, or
+**Copy diagnostics** output. It leaves the machine only in the HTTPS `Authorization` header sent
+to `api.github.com`; WhisperDesk does not send it to redirected asset hosts.
+
+Local structured logs contain technical events and device/process identifiers, never audio
+contents, transcript text, or update credentials.

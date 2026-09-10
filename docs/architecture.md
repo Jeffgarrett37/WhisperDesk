@@ -1,4 +1,4 @@
-# WhisperDesk Phase 1A architecture
+# WhisperDesk architecture
 
 ## Boundaries
 
@@ -6,6 +6,7 @@
 - `WhisperDesk.Audio` owns Windows endpoint/process discovery, WASAPI capture, synchronization, WAV writing, final mixing, and playback.
 - `WhisperDesk.App` is a WPF MVVM shell. It maps the domain state to controls and polls immutable progress snapshots at 25 FPS. Capture callbacks never dispatch to or wait for WPF.
 - `WhisperDesk.Transcription` owns local post-recording preprocessing, model management, Whisper inference, transcript merging, and transcript persistence.
+- `WhisperDesk.Update` owns Semantic Versioning comparison, DPAPI-protected private-repository credentials, GitHub release/asset access, installer checksum verification, and installer launch.
 - `WhisperDesk.Tests` validates state, settings, storage, format adaptation, timeline preservation, mixing, and transcription logic without physical audio hardware or model downloads. It references `WhisperDesk.App` (with `UseWPF`) to exercise `MainWindowViewModel`/`TranscriptionViewModel` directly against in-memory fakes for every injected service (no hardware, network, or model download in any test).
 
 Dependency injection is provided by `Microsoft.Extensions.Hosting`. Serilog writes JSON-lines diagnostic logs to `%LOCALAPPDATA%\WhisperDesk\Logs`; no audio content is logged.
@@ -74,9 +75,9 @@ Capture sources report stop/error events independently. A selected process exit,
 
 ## Post-recording transcription
 
-`WhisperModelManager` manages explicit, cancellable model downloads outside the install directory. `AudioTranscriptionPreprocessor` creates temporary 16 kHz mono PCM copies without modifying source WAVs. `WhisperNetTranscriptionEngine` runs source tracks sequentially, `TranscriptMerger` preserves shared timestamps and overlap, and `TranscriptRepository` atomically persists schema-versioned JSON.
+`WhisperModelManager` manages explicit, cancellable model downloads outside the install directory. `WhisperAccelerationManager` selects the process-wide CUDA/Vulkan/CPU runtime once at startup, and the optional CUDA native pack remains under per-user application data. `AudioTranscriptionPreprocessor` creates temporary 16 kHz mono PCM copies without modifying source WAVs. `WhisperNetTranscriptionEngine` runs source tracks sequentially, `TranscriptMerger` preserves shared timestamps and overlap, and `TranscriptRepository` atomically persists schema-versioned JSON.
 
-The WPF shell accesses this pipeline through interfaces and a focused `TranscriptionViewModel`. The engine checks the shared `RecordingStateMachine` before loading a model, ensuring native Whisper resources never compete with active capture. CPU inference resources are disposed after each job.
+The WPF shell accesses this pipeline through interfaces and a focused `TranscriptionViewModel`. The engine checks the shared `RecordingStateMachine` before loading a model, ensuring native Whisper resources never compete with active capture. Native inference resources are disposed after each job.
 
 ## Transcript experience (checkpoint 2)
 
@@ -106,6 +107,6 @@ Folder opening moved out of `MainWindowViewModel` into `IDesktopDialogService.Op
 - **Shortcuts**: `Window.InputBindings` — `Ctrl+R/S/P/N/I` and `F1`. Bare `Space`/`Delete` are avoided so transcript editing is unaffected.
 - **Window placement**: `WindowLeft`/`WindowTop`/`WindowMaximized` persist alongside width/height. On restore, `MainWindowViewModel` intersects the saved rectangle with `SystemParameters.VirtualScreen*` and only applies it when a usable portion remains visible. `MainWindow` passes `RestoreBounds` (not the maximized bounds) on close.
 
-## Still out of scope for v0.1
+## Still out of scope
 
-Live transcription, cloud inference, AI summaries, translation workflows, diarization within the computer track, video, accounts, telemetry, and hardware acceleration are not implemented.
+Live transcription, cloud inference, AI summaries, translation workflows, diarization within the computer track, video, accounts, and telemetry are not implemented.

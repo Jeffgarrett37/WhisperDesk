@@ -2,7 +2,7 @@
 
 `Directory.Build.props` is the only canonical application-version source. Git tags use `v<version>` and must match the MSBuild `Version` value exactly.
 
-The first release remains `0.1.0-beta.1` until physical Windows audio and transcription acceptance tests are complete.
+The current release target is `0.2.0-beta.1` until the consolidated physical-hardware and manual acceptance gate is complete.
 
 ## Build release artifacts
 
@@ -24,6 +24,10 @@ The installer is per-user, x64-only, and requests no elevation. Its uninstall re
 `.github/workflows/ci.yml` restores, builds the Release x64 solution with warnings treated as errors, runs the hardware-independent tests, and uploads test results. Every run validates the portable ZIP and installer; pushes to `main` and manually dispatched runs upload them as seven-day workflow artifacts, while pull requests skip only the large upload.
 
 `.github/workflows/release.yml` runs the same quality gate and builds the distribution from the exact tagged commit. A pushed `v*` tag that exactly matches the canonical version automatically publishes a GitHub Release with the portable ZIP, `Setup.exe`, and `SHA256SUMS.txt`. Versions containing a prerelease suffix are published as prereleases. A manual workflow dispatch is a dry run: it uploads short-lived workflow artifacts but cannot create a release.
+
+The same published release feeds the authenticated in-app updater. Do not rename or omit
+`SHA256SUMS.txt` or `WhisperDesk-Setup-<version>.exe`: the updater selects those exact asset names,
+downloads both through the GitHub asset API, and verifies the installer hash before launch.
 
 ## Cutting a release
 

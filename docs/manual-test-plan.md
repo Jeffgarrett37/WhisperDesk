@@ -164,6 +164,69 @@ Subjective check: The unavailable state prevents an accidental wrong-device reco
 
 Record: saved/displayed IDs and names, PASS/FAIL.
 
+## Transcription acceleration
+
+### X1 — Automatic GPU backend selection [BLOCKING]
+
+Preconditions: Use the target GPU machine with its Vulkan driver present, no CUDA Toolkit, and
+**Compute backend = Auto**. Install a model suitable for a short real recording.
+
+Steps: Restart WhisperDesk, transcribe the recording, and inspect the acceleration status and
+filtered backend/device log lines.
+
+Objective check: the packaged runtime reports `LoadedLibrary = Vulkan`; inference completes; the
+selected device/backend is recorded; no Whisper factory or inference activity occurs during any
+recording interval; no transcript text appears in logs.
+
+Subjective check: The UI reports the actual fallback plainly and the transcript is usable.
+
+Record: backend, device description/index, model, elapsed inference time, filtered log result,
+PASS/FAIL.
+
+### X2 — Forced CPU fallback [BLOCKING]
+
+Preconditions: Use the same recording/model; select **CPU** and restart WhisperDesk.
+
+Steps: Transcribe and inspect status/log output.
+
+Objective check: `LoadedLibrary = Cpu`; inference completes without loading Vulkan/CUDA; configured
+thread count is recorded (`0` must resolve to the documented auto value).
+
+Subjective check: The UI identifies CPU and remains responsive.
+
+Record: loaded library, configured/resolved threads, elapsed inference time, PASS/FAIL.
+
+### X3 — CUDA pack download, verification, and removal [BLOCKING]
+
+Preconditions: Ensure no CUDA pack or `.part` content exists. This row may be performed without the
+CUDA Toolkit; actual CUDA inference additionally requires Toolkit 13.0.1+.
+
+Steps: Download the pack in Settings, inspect the installed file set, restart and inspect the
+missing-toolkit/fallback message when applicable, then remove the pack and inspect the directory.
+
+Objective check: the nupkg hash matches the pinned value; exactly the five allowlisted
+`runtimes\cuda\win-x64\*.dll` files are installed after an atomic move; no `.part` remains; removal
+deletes the pack. Without the toolkit, Vulkan/CPU fallback is explicit rather than reported as CUDA.
+
+Subjective check: Progress, prerequisite, restart, and removal messages are understandable.
+
+Record: downloaded bytes/hash, installed filenames, toolkit state, loaded fallback, post-remove
+inventory, PASS/FAIL.
+
+### X4 — Vulkan device-index switch [BLOCKING]
+
+Preconditions: Use the reference dual-adapter machine (RTX 4060 Laptop plus Intel Iris Xe), Vulkan
+backend, and one installed model.
+
+Steps: Transcribe once with each valid device index, restarting after each setting change.
+
+Objective check: both runs complete; filtered native output identifies the intended adapter for
+each index; record elapsed time and any invalid-index behavior.
+
+Subjective check: Device selection is understandable and a bad index fails safely.
+
+Record: index-to-adapter mapping, runtime, elapsed times, PASS/FAIL.
+
 ## Models and transcription
 
 ### M1 — Model download lifecycle [BLOCKING]
@@ -177,6 +240,21 @@ Objective check: cancellation leaves no `.part` or truncated final model; succes
 Subjective check: Download, cancellation, retry, and deletion states are understandable.
 
 Record: progress mode, names/sizes, `.part` counts, usability, PASS/FAIL.
+
+### M2 — Turbo and quantized model downloads [BLOCKING]
+
+Preconditions: Ensure Large v3 Turbo and at least one Q5_0 catalog entry are not installed.
+
+Steps: Download Large v3 Turbo and one curated quantized model from the Settings model manager;
+transcribe a short real recording with each; then remove both.
+
+Objective check: final filenames and sizes match the selected catalog rows; no `.part` remains;
+both models load and complete inference on the selected backend; removal deletes each final file.
+
+Subjective check: Size, installed state, recommendation badge, and per-row actions remain clear.
+
+Record: model keys/files/sizes, backend/device, inference result/time, post-remove inventory,
+PASS/FAIL.
 
 ### T1 — Native inference and source merge [BLOCKING]
 
@@ -239,6 +317,43 @@ Subjective check: Playback is intelligible without obvious decode artifacts.
 Record: source/managed SHA and sizes, durations/level, verifier exit, PASS/FAIL.
 
 ## Desktop behavior and packaging
+
+### U1 — Update token storage and diagnostics exclusion [BLOCKING]
+
+Preconditions: Create a fine-grained GitHub token with read access only to this private repository;
+capture the current `settings.json` and diagnostics output without recording their full contents.
+
+Steps: Save the token, restart WhisperDesk, perform a check, use **Copy diagnostics**, inspect
+`settings.json`, clear the token, and try checking again.
+
+Objective check: `update-token.bin` exists while saved and is not plaintext; neither the token nor
+a token field appears in settings, diagnostics, or logs; after Clear the file is absent and checks
+require a token.
+
+Subjective check: Save/clear/access-failure states are understandable and the PasswordBox never
+reveals the stored value.
+
+Record: token-file presence/size only, exclusion checks, clear result, PASS/FAIL. Never record the
+token itself.
+
+### U2 — End-to-end authenticated update [BLOCKING]
+
+Preconditions: Install an older signed-or-identified test build, preserve representative
+Recordings/Models/settings/logs, and publish a newer private prerelease with its installer and
+`SHA256SUMS.txt`. Enable **Include prerelease updates**.
+
+Steps: Check for updates, select **Download and install**, observe download/hash verification and
+application shutdown, allow the silent installer to complete, relaunch, and inventory user data.
+
+Objective check: the newest SemVer release is selected from `/releases`; both assets are fetched
+through the authenticated asset API; staged Setup SHA-256 matches the manifest; the old process
+exits; the installed ProductVersion is newer; all `%LOCALAPPDATA%\WhisperDesk` data counts/sizes
+match the pre-update inventory.
+
+Subjective check: Status/progress are clear and relaunch opens the updated app normally.
+
+Record: old/new versions, release tag, asset names/hash, process/installer timing, before/after
+data inventory, PASS/FAIL.
 
 ### D1 — Single-instance guard across reboot [BLOCKING]
 

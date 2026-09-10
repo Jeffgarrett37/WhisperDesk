@@ -30,6 +30,9 @@ All notable user-visible changes to WhisperDesk are documented here.
 - A per-user, no-elevation Inno Setup installer with Start Menu and optional desktop shortcuts; uninstall preserves all user data.
 - GitHub Actions CI that enforces a warning-free Release x64 build, runs the test suite, and packages short-lived workflow artifacts for non-PR runs.
 - Tag-triggered GitHub release automation that rebuilds and tests the tagged commit, then publishes checksummed portable and installer assets.
+- Bundled Vulkan transcription acceleration with CPU fallback, configurable GPU device/thread options, and an optional verified CUDA 13 runtime-pack download.
+- An expanded model manager with model sizes, installed state, recommendation badges, Large v3 Turbo, and curated Q5_0 variants.
+- Authenticated in-app updates for the private repository, with DPAPI-protected credentials, SemVer prerelease ordering, SHA-256-verified installer assets, and off-by-default startup checks.
 
 ### Fixed
 

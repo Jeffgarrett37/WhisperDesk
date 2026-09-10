@@ -14,6 +14,9 @@ It follows a record-first workflow: capture reliable, source-separated audio fir
 - Import an existing WAV or MP3 file into the managed recording library.
 - Play completed recordings, click a transcript timestamp to seek playback.
 - Run local post-recording transcription with separately labeled `You` and `Computer` segments.
+- Use bundled Vulkan acceleration (with CPU fallback), or optionally install the local CUDA 13 runtime pack.
+- Manage the expanded Whisper model catalog with download sizes, installed state, recommendations, Turbo, and curated quantized variants.
+- Check and install authenticated private-repository releases from inside Settings; startup checks are opt-in and off by default.
 - Review, search, edit, save, copy (with or without timestamps), and export transcripts (Text, Markdown, SRT, VTT, JSON).
 - Automatically recover recordings interrupted by a crash on the next launch.
 - Configure defaults, optional auto-transcription, and view storage paths and diagnostics from an in-app **Settings** screen.
@@ -35,10 +38,10 @@ It follows a record-first workflow: capture reliable, source-separated audio fir
 
 ## Installation
 
-The first installable build is `0.1.0-beta.1` because physical audio and transcription acceptance testing is not available in this environment. When the release is published, choose one of these self-contained x64 assets:
+The current installable target is `0.2.0-beta.1` because the consolidated physical-hardware and manual acceptance gate has not yet run. When the release is published, choose one of these self-contained x64 assets:
 
-- `WhisperDesk-Setup-0.1.0-beta.1.exe` — per-user installer with a Start Menu shortcut and optional desktop shortcut. It requires no administrator elevation.
-- `WhisperDesk-0.1.0-beta.1-win-x64-portable.zip` — extract the entire folder and run `WhisperDesk.App.exe`; no separate .NET runtime is required.
+- `WhisperDesk-Setup-0.2.0-beta.1.exe` — per-user installer with a Start Menu shortcut and optional desktop shortcut. It requires no administrator elevation.
+- `WhisperDesk-0.2.0-beta.1-win-x64-portable.zip` — extract the entire folder and run `WhisperDesk.App.exe`; no separate .NET runtime is required.
 
 The beta is unsigned and may show a Windows SmartScreen warning. Uninstalling the application deliberately preserves recordings, transcripts, downloaded models, settings, and logs under `%LOCALAPPDATA%\WhisperDesk`.
 
@@ -52,7 +55,7 @@ The beta is unsigned and may show a Windows SmartScreen warning. Uninstalling th
 6. Rename or delete a recording from the completed-recording view, or import an existing WAV/MP3 file with **Import audio…**.
 7. Download/select a local model and select **Transcribe**.
 8. Search the transcript, click a timestamp to seek playback, edit segment text and **Save edits**, or **Copy**/**Export** the transcript.
-9. Open **Settings** (sidebar footer or `F1`) to set defaults, enable automatic transcription, reach the storage folders, or copy diagnostics.
+9. Open **Settings** (sidebar footer or `F1`) to set defaults, choose acceleration, manage models, configure authenticated updates, reach storage folders, or copy diagnostics.
 
 If WhisperDesk is force-closed mid-recording, the next launch repairs the interrupted recording and shows it in the library marked **Recovered**.
 
@@ -73,7 +76,7 @@ Models are not bundled with the application or installer. They are downloaded on
 
 ## Privacy
 
-Recordings and transcripts remain on this computer. Whisper inference is local. No WhisperDesk server, account, telemetry, or analytics service exists. Network access is used primarily for user-requested model downloads. See [privacy.md](docs/privacy.md).
+Recordings and transcripts remain on this computer. Whisper inference is local. No WhisperDesk server, account, telemetry, or analytics service exists. Network access is opt-in for model/runtime downloads and authenticated private-repository updates. See [privacy.md](docs/privacy.md).
 
 ## System Requirements
 
@@ -89,6 +92,8 @@ Application data lives under `%LOCALAPPDATA%\WhisperDesk`:
 - `Recordings` — source audio, mix, metadata, and transcripts
 - `Models` — user-downloaded Whisper models
 - `Logs` — local diagnostic logs
+- `Runtimes` — optional downloaded acceleration packs
+- `Updates` — verified installers staged by the in-app updater
 
 ## Troubleshooting
 
@@ -124,7 +129,7 @@ WhisperDesk uses Semantic Versioning. `Directory.Build.props` is the canonical v
 
 ## Roadmap
 
-Potential post-v0.1 work includes hardware acceleration, multi-speaker diarization, video-file transcription, meeting detection, tray controls, pause/resume, global shortcuts, automatic updates, code signing, translation, word-level timestamps, and a waveform editor.
+Potential future work includes multi-speaker diarization, video-file transcription, meeting detection, tray controls, pause/resume, global shortcuts, code signing, translation, word-level timestamps, and a waveform editor.
 
 ## License Status
 

@@ -2,6 +2,9 @@
 
 This directory holds the committed, human-reviewed record for each release gate. It contains text and measurements only.
 
+The active consolidated gate is `0.2.0-beta.1.md`. The unrun `0.1.0-beta.1.md` record is retained
+as superseded history; none of its results may be inferred or copied forward as passed.
+
 1. Build, install, or extract the exact artifact under test and record its commit SHA and checksum.
 2. Copy `TEMPLATE.md` to a version-specific record.
 3. Run `docs/manual-test-plan.md` in order. At every recording checkpoint, run `.\scripts\verify-recording.ps1 -Path "<recording folder>"` and transcribe its measurements.
