@@ -31,6 +31,7 @@ All notable user-visible changes to WhisperDesk are documented here.
 
 ### Fixed
 
+- Manual release dry runs cannot publish even when dispatched against a tag reference; release creation now requires both a tag ref and a tag-push event.
 - `AutomaticallyTranscribeAfterRecording` is now actually honored — it was previously a persisted setting that nothing read. It only runs after a recording finishes and only when a model is already installed.
 - Deleting a recording no longer races an in-flight transcription of it; delete now waits for the transcription to actually stop, and the Delete button disables while a transcription is running.
 - Selecting a different recording, or starting a new recording, while a rename/delete/import was in progress could clobber the selection or throw; both are now blocked until the in-progress action finishes.

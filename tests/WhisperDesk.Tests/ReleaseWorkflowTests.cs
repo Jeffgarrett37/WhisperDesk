@@ -22,12 +22,36 @@ public sealed class ReleaseWorkflowTests
     }
 
     [Fact]
-    public void ReleaseCreation_IsGuardedByATagRefCondition()
+    public void ReleaseWorkflow_DeclaresManualDryRunTrigger()
+    {
+        var content = File.ReadAllText(GetReleaseWorkflowPath());
+        var triggerSection = GetSection(content, "on:", "permissions:");
+
+        Assert.Contains("workflow_dispatch:", triggerSection, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReleaseCreation_IsGuardedByAPushEventAndVersionTagRefCondition()
     {
         var content = File.ReadAllText(GetReleaseWorkflowPath());
         var releaseStep = GetSection(content, "- name: Create GitHub release", null);
 
-        Assert.Contains("if: startsWith(github.ref, 'refs/tags/", releaseStep, StringComparison.Ordinal);
+        Assert.Contains(
+            "if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')",
+            releaseStep,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReleaseWorkflow_RunsTestsBeforePackaging()
+    {
+        var content = File.ReadAllText(GetReleaseWorkflowPath());
+        var testStep = GetSection(content, "- name: Test", "- name: Install Inno Setup when needed");
+        var testIndex = content.IndexOf("- name: Test", StringComparison.Ordinal);
+        var packagingIndex = content.IndexOf("- name: Build distribution artifacts", StringComparison.Ordinal);
+
+        Assert.Contains("dotnet test WhisperDesk.sln", testStep, StringComparison.Ordinal);
+        Assert.True(testIndex >= 0 && packagingIndex > testIndex, "The release test step must run before packaging.");
     }
 
     private static string GetReleaseWorkflowPath() =>

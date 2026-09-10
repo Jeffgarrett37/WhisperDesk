@@ -13,7 +13,7 @@ if (-not (Test-Path -LiteralPath $distDir -PathType Container)) {
 
 $files = @(
     Get-ChildItem -LiteralPath $distDir -File |
-        Where-Object { $_.Name -cne 'SHA256SUMS.txt' } |
+        Where-Object { -not [string]::Equals($_.Name, 'SHA256SUMS.txt', [StringComparison]::OrdinalIgnoreCase) } |
         Sort-Object -Property Name
 )
 if ($files.Count -eq 0) {
