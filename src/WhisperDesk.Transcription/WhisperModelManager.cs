@@ -8,11 +8,15 @@ public sealed class WhisperModelManager(AppDataPaths paths) : IModelManager
 {
     private static readonly ModelDefinition[] Definitions =
     [
-        new(TranscriptionModel.TinyEn, GgmlType.TinyEn, "Tiny.en", "Fastest / lowest accuracy", "ggml-tiny.en.bin"),
-        new(TranscriptionModel.BaseEn, GgmlType.BaseEn, "Base.en", "Fast", "ggml-base.en.bin"),
-        new(TranscriptionModel.SmallEn, GgmlType.SmallEn, "Small.en", "Recommended", "ggml-small.en.bin"),
-        new(TranscriptionModel.MediumEn, GgmlType.MediumEn, "Medium.en", "Higher accuracy", "ggml-medium.en.bin"),
-        new(TranscriptionModel.LargeV3, GgmlType.LargeV3, "Large v3", "Highest accuracy", "ggml-large-v3.bin"),
+        new(TranscriptionModel.TinyEn, GgmlType.TinyEn, QuantizationType.NoQuantization, "Tiny.en", "Fastest / lowest accuracy", "ggml-tiny.en.bin", 77_700_000),
+        new(TranscriptionModel.BaseEn, GgmlType.BaseEn, QuantizationType.NoQuantization, "Base.en", "Fast and usable", "ggml-base.en.bin", 147_900_000),
+        new(TranscriptionModel.SmallEn, GgmlType.SmallEn, QuantizationType.NoQuantization, "Small.en", "Balanced CPU choice", "ggml-small.en.bin", 487_600_000),
+        new(TranscriptionModel.MediumEn, GgmlType.MediumEn, QuantizationType.NoQuantization, "Medium.en", "Higher English accuracy", "ggml-medium.en.bin", 1_530_000_000),
+        new(TranscriptionModel.MediumEnQ5_0, GgmlType.MediumEn, QuantizationType.Q5_0, "Medium.en Q5_0", "Smaller English accuracy model", "ggml-medium.en-q5_0.bin", 539_000_000),
+        new(TranscriptionModel.LargeV3Turbo, GgmlType.LargeV3Turbo, QuantizationType.NoQuantization, "Large v3 Turbo", "Fast, near-large accuracy", "ggml-large-v3-turbo.bin", 1_620_000_000),
+        new(TranscriptionModel.LargeV3TurboQ5_0, GgmlType.LargeV3Turbo, QuantizationType.Q5_0, "Large v3 Turbo Q5_0", "Compact Turbo variant", "ggml-large-v3-turbo-q5_0.bin", 574_000_000),
+        new(TranscriptionModel.LargeV3, GgmlType.LargeV3, QuantizationType.NoQuantization, "Large v3", "Highest accuracy", "ggml-large-v3.bin", 3_100_000_000),
+        new(TranscriptionModel.LargeV3Q5_0, GgmlType.LargeV3, QuantizationType.Q5_0, "Large v3 Q5_0", "Compact high-accuracy variant", "ggml-large-v3-q5_0.bin", 1_080_000_000),
     ];
 
     public IReadOnlyList<ModelDescriptor> GetModels() => Definitions
@@ -26,7 +30,8 @@ public sealed class WhisperModelManager(AppDataPaths paths) : IModelManager
                 definition.Description,
                 definition.FileName,
                 info.Exists && info.Length > 0,
-                info.Exists ? info.Length : null);
+                info.Exists ? info.Length : null,
+                definition.ApproximateSizeBytes);
         })
         .ToArray();
 
@@ -41,6 +46,11 @@ public sealed class WhisperModelManager(AppDataPaths paths) : IModelManager
         var file = new FileInfo(GetModelPath(model));
         return file.Exists && file.Length > 0;
     }
+
+    public TranscriptionModel GetRecommendedModel(Acceleration.ComputeBackend backend) =>
+        backend is Acceleration.ComputeBackend.Cuda or Acceleration.ComputeBackend.Vulkan
+            ? TranscriptionModel.LargeV3Turbo
+            : TranscriptionModel.SmallEn;
 
     public async Task DownloadAsync(
         TranscriptionModel model,
@@ -57,11 +67,11 @@ public sealed class WhisperModelManager(AppDataPaths paths) : IModelManager
             return;
         }
 
-        File.Delete(partialPath);
         try
         {
+            File.Delete(partialPath);
             await using var source = await WhisperGgmlDownloader.Default
-                .GetGgmlModelAsync(definition.GgmlType, cancellationToken: cancellationToken)
+                .GetGgmlModelAsync(definition.GgmlType, definition.Quantization, cancellationToken)
                 .ConfigureAwait(false);
             var total = TryGetLength(source);
             await using var destination = new FileStream(
@@ -89,7 +99,7 @@ public sealed class WhisperModelManager(AppDataPaths paths) : IModelManager
         }
         catch
         {
-            File.Delete(partialPath);
+            TryDelete(partialPath);
             throw;
         }
     }
@@ -114,6 +124,20 @@ public sealed class WhisperModelManager(AppDataPaths paths) : IModelManager
         }
     }
 
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
     private static ModelDefinition GetDefinition(TranscriptionModel model) =>
         Definitions.FirstOrDefault(definition => definition.Model == model)
         ?? throw new ArgumentOutOfRangeException(nameof(model), model, "Unsupported Whisper model.");
@@ -121,7 +145,9 @@ public sealed class WhisperModelManager(AppDataPaths paths) : IModelManager
     private sealed record ModelDefinition(
         TranscriptionModel Model,
         GgmlType GgmlType,
+        QuantizationType Quantization,
         string DisplayName,
         string Description,
-        string FileName);
+        string FileName,
+        long ApproximateSizeBytes);
 }

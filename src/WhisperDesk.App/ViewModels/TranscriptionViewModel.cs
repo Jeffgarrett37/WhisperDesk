@@ -7,6 +7,7 @@ using WhisperDesk.App.Services;
 using WhisperDesk.Audio.Playback;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Transcription;
+using WhisperDesk.Transcription.Acceleration;
 using WhisperDesk.Transcription.Models;
 
 namespace WhisperDesk.App.ViewModels;
@@ -19,9 +20,11 @@ public partial class TranscriptionViewModel(
     IPlaybackService playbackService,
     IDesktopDialogService dialogService,
     IClipboardService clipboardService,
+    IAccelerationManager accelerationManager,
     ILogger<TranscriptionViewModel> logger) : ObservableObject, IDisposable
 {
-    private CancellationTokenSource? activeOperation;
+    private CancellationTokenSource? transcriptionOperation;
+    private CancellationTokenSource? downloadOperation;
     private RecordingCatalogItem? recording;
 
     [ObservableProperty]
@@ -90,7 +93,7 @@ public partial class TranscriptionViewModel(
 
     public bool HasSegments => Segments.Count > 0;
 
-    public bool CanDownload => recording is not null && SelectedModel is { IsInstalled: false } && !IsBusy;
+    public bool CanDownload => SelectedModel is { IsInstalled: false } && !IsBusy;
 
     public bool CanDelete => SelectedModel is { IsInstalled: true } && !IsBusy;
 
@@ -128,18 +131,31 @@ public partial class TranscriptionViewModel(
     [RelayCommand]
     private async Task DownloadModelAsync()
     {
-        if (!CanDownload || SelectedModel is null)
+        await DownloadModelCoreAsync(SelectedModel);
+    }
+
+    [RelayCommand]
+    private async Task DownloadModelRowAsync(ModelOptionViewModel? model)
+    {
+        await DownloadModelCoreAsync(model);
+    }
+
+    private async Task DownloadModelCoreAsync(ModelOptionViewModel? model)
+    {
+        if (model is not { IsInstalled: false } || IsBusy)
         {
             return;
         }
 
-        var selected = SelectedModel.Model;
-        activeOperation = new CancellationTokenSource();
+        var targetRecording = recording;
+        var selected = model.Model;
+        var selectedDisplayName = model.DisplayName;
+        downloadOperation = new CancellationTokenSource();
         IsDownloading = true;
         IsProgressIndeterminate = true;
         ProgressValue = 0;
         ErrorMessage = null;
-        StatusMessage = $"Downloading {SelectedModel.DisplayName}…";
+        StatusMessage = $"Downloading {selectedDisplayName}…";
         NotifyDerivedProperties();
 
         try
@@ -149,12 +165,18 @@ public partial class TranscriptionViewModel(
                 IsProgressIndeterminate = value.Fraction is null;
                 ProgressValue = value.Fraction ?? 0;
                 StatusMessage = value.TotalBytes is > 0
-                    ? $"Downloading {SelectedModel?.DisplayName} · {value.Fraction:P0}"
-                    : $"Downloading {SelectedModel?.DisplayName} · {FormatBytes(value.BytesReceived)}";
+                    ? $"Downloading {selectedDisplayName} · {value.Fraction:P0}"
+                    : $"Downloading {selectedDisplayName} · {FormatBytes(value.BytesReceived)}";
             });
-            await modelManager.DownloadAsync(selected, progress, activeOperation.Token);
-            RefreshModels(selected);
-            StatusMessage = $"{SelectedModel?.DisplayName} is installed.";
+            await modelManager.DownloadAsync(selected, progress, downloadOperation.Token);
+            var preferred = recording == targetRecording
+                ? selected
+                : SelectedModel?.Model ?? selected;
+            RefreshModels(preferred);
+            if (recording == targetRecording)
+            {
+                StatusMessage = $"{selectedDisplayName} is installed.";
+            }
         }
         catch (OperationCanceledException)
         {
@@ -168,8 +190,8 @@ public partial class TranscriptionViewModel(
         }
         finally
         {
-            activeOperation.Dispose();
-            activeOperation = null;
+            downloadOperation.Dispose();
+            downloadOperation = null;
             IsDownloading = false;
             IsProgressIndeterminate = false;
             NotifyDerivedProperties();
@@ -192,6 +214,27 @@ public partial class TranscriptionViewModel(
     }
 
     [RelayCommand]
+    private async Task DeleteModelRowAsync(ModelOptionViewModel? model)
+    {
+        if (model is not { IsInstalled: true } || IsBusy)
+        {
+            return;
+        }
+
+        await modelManager.DeleteAsync(model.Model);
+        RefreshModels(SelectedModel?.Model ?? model.Model);
+        StatusMessage = $"{model.DisplayName} was removed.";
+        NotifyDerivedProperties();
+    }
+
+    [RelayCommand]
+    private void UseRecommendedModel()
+    {
+        var recommended = modelManager.GetRecommendedModel(accelerationManager.Probe().SelectedBackend);
+        SelectedModel = Models.FirstOrDefault(model => model.Model == recommended) ?? SelectedModel;
+    }
+
+    [RelayCommand]
     private async Task TranscribeAsync()
     {
         if (!CanTranscribe || recording is null || SelectedModel is null)
@@ -205,7 +248,7 @@ public partial class TranscriptionViewModel(
         var recordingId = recording.Metadata.Id;
         var recordingDirectory = recording.DirectoryPath;
 
-        activeOperation = new CancellationTokenSource();
+        transcriptionOperation = new CancellationTokenSource();
         IsTranscribing = true;
         IsProgressIndeterminate = true;
         ProgressValue = 0;
@@ -240,8 +283,8 @@ public partial class TranscriptionViewModel(
                 StatusMessage = $"Track {value.TrackNumber} of {value.TrackCount} · {value.Source} · {value.Message}";
             });
 
-            var generated = await transcriptionEngine.TranscribeAsync(request, progress, activeOperation.Token);
-            await transcriptRepository.SaveAsync(recordingDirectory, generated, activeOperation.Token);
+            var generated = await transcriptionEngine.TranscribeAsync(request, progress, transcriptionOperation.Token);
+            await transcriptRepository.SaveAsync(recordingDirectory, generated, transcriptionOperation.Token);
 
             // The user may have switched to a different recording while this awaited; only reflect the
             // result in the UI if the recording this transcription was for is still the one loaded. The
@@ -274,8 +317,8 @@ public partial class TranscriptionViewModel(
         }
         finally
         {
-            activeOperation.Dispose();
-            activeOperation = null;
+            transcriptionOperation.Dispose();
+            transcriptionOperation = null;
             IsTranscribing = false;
             IsProgressIndeterminate = false;
             NotifyDerivedProperties();
@@ -283,7 +326,11 @@ public partial class TranscriptionViewModel(
     }
 
     [RelayCommand]
-    private void Cancel() => activeOperation?.Cancel();
+    private void Cancel()
+    {
+        transcriptionOperation?.Cancel();
+        downloadOperation?.Cancel();
+    }
 
     [RelayCommand]
     private void SeekSegment(TranscriptSegmentViewModel? segment)
@@ -367,9 +414,12 @@ public partial class TranscriptionViewModel(
 
     public void Dispose()
     {
-        activeOperation?.Cancel();
-        activeOperation?.Dispose();
-        activeOperation = null;
+        transcriptionOperation?.Cancel();
+        transcriptionOperation?.Dispose();
+        transcriptionOperation = null;
+        downloadOperation?.Cancel();
+        downloadOperation?.Dispose();
+        downloadOperation = null;
         GC.SuppressFinalize(this);
     }
 
@@ -414,12 +464,16 @@ public partial class TranscriptionViewModel(
         OnPropertyChanged(nameof(IsBusy));
     }
 
+    public void RefreshModelsForSettings() =>
+        RefreshModels(SelectedModel?.Model ?? TranscriptionModel.SmallEn);
+
     private void RefreshModels(TranscriptionModel preferred)
     {
+        var recommended = modelManager.GetRecommendedModel(accelerationManager.Probe().SelectedBackend);
         Models.Clear();
         foreach (var descriptor in modelManager.GetModels())
         {
-            Models.Add(new ModelOptionViewModel(descriptor));
+            Models.Add(new ModelOptionViewModel(descriptor, descriptor.Model == recommended));
         }
 
         SelectedModel = Models.FirstOrDefault(item => item.Model == preferred) ?? Models.FirstOrDefault();
@@ -479,7 +533,7 @@ public partial class TranscriptionViewModel(
     private static string? ResolveSourcePath(string directory, string? fileName) =>
         string.IsNullOrWhiteSpace(fileName) ? null : Path.Combine(directory, fileName);
 
-    private static string FormatBytes(long bytes) => bytes switch
+    public static string FormatBytes(long bytes) => bytes switch
     {
         >= 1024L * 1024 * 1024 => $"{bytes / (1024d * 1024 * 1024):0.0} GB",
         >= 1024L * 1024 => $"{bytes / (1024d * 1024):0.0} MB",

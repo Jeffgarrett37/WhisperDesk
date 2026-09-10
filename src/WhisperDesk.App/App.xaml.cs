@@ -36,6 +36,14 @@ public partial class App : Application, IDisposable
     {
         base.OnStartup(e);
 
+        // Headless native-runtime probe for the packaging scripts: it must run before the
+        // single-instance guard, DI, and logging, and always exits the process itself.
+        if (RuntimeProbe.ShouldRun(e.Args))
+        {
+            RuntimeProbe.RunAndExit(e.Args);
+            return;
+        }
+
         // Single-instance guard: a second launch signals the first to surface and exits. This also closes
         // the race where two startups would recover the same interrupted folder simultaneously.
         singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var isFirstInstance);

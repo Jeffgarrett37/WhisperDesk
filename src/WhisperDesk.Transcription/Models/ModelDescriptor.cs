@@ -6,4 +6,5 @@ public sealed record ModelDescriptor(
     string Description,
     string FileName,
     bool IsInstalled,
-    long? FileSizeBytes);
+    long? FileSizeBytes,
+    long ApproximateSizeBytes);

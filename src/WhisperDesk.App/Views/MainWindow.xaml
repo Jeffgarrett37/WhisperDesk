@@ -499,6 +499,54 @@
 
                     <Border Style="{StaticResource Card}" Margin="0,16,0,0">
                         <StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="MODELS" Style="{StaticResource SectionLabel}" />
+                                <Button Grid.Column="1" Content="Use recommended"
+                                        Command="{Binding Transcription.UseRecommendedModelCommand}"
+                                        AutomationProperties.Name="Use recommended transcription model" />
+                            </Grid>
+                            <ItemsControl ItemsSource="{Binding Transcription.Models}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding SizeLabel, StringFormat= · {0}}"
+                                                               Foreground="{StaticResource SecondaryTextBrush}" />
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding Description}" Foreground="{StaticResource SecondaryTextBrush}" />
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding StateLabel}" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                                    <TextBlock Text="{Binding BadgeLabel, StringFormat= · {0}}" FontSize="11" Foreground="#F2C879" />
+                                                    <TextBlock Text="{Binding RecommendationLabel, StringFormat= · {0}}" FontSize="11"
+                                                               Foreground="{StaticResource AccentBrush}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <Button Grid.Column="1" Content="Download" Margin="12,0,0,0" IsEnabled="{Binding CanDownload}"
+                                                    Command="{Binding DataContext.Transcription.DownloadModelRowCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Grid.Column="2" Content="Remove" Margin="8,0,0,0" IsEnabled="{Binding CanRemove}"
+                                                    Command="{Binding DataContext.Transcription.DeleteModelRowCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                        <StackPanel>
                             <TextBlock Text="LIBRARY" Style="{StaticResource SectionLabel}" />
                             <TextBlock Text="Default sort order" Style="{StaticResource SectionLabel}" />
                             <ComboBox ItemsSource="{Binding SortOrders}" DisplayMemberPath="DisplayName" MinWidth="200"

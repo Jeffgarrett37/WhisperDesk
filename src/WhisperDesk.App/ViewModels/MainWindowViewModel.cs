@@ -625,6 +625,7 @@ public partial class MainWindowViewModel : ObservableObject
             return;
         }
 
+        Transcription.RefreshModelsForSettings();
         IsSettingsVisible = true;
     }
 

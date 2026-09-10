@@ -40,6 +40,7 @@ New-Item -ItemType Directory -Path $distDir -Force | Out-Null
     --runtime win-x64 `
     --self-contained true `
     --output $publishDir `
+    --disable-build-servers `
     -p:DebugSymbols=false `
     -p:DebugType=None
 if ($LASTEXITCODE -ne 0) {
@@ -108,20 +109,53 @@ if ($forbiddenFiles.Count -gt 0) {
     throw "Forbidden files were found in the publish output:$([Environment]::NewLine)$forbiddenList"
 }
 
-Push-Location $publishDir
+# Confirm the published native runtime actually loads, under the exact runtime and native
+# layout that ships. The self-contained app's headless --probe-runtime mode reports both
+# WhisperFactory.GetRuntimeInfo() and RuntimeOptions.LoadedLibrary. It runs from a throwaway
+# copy so nothing holds a handle on the real publish directory during the archive step (a
+# reflection load in this PowerShell host would both fail to bind the net10 assembly and lock
+# the output files for this process's lifetime).
+$runtimeInfo = $null
+$loadedLibrary = $null
+$probeDir = Join-Path ([System.IO.Path]::GetTempPath()) ("whisperdesk-probe-" + [System.Guid]::NewGuid().ToString('N'))
+$probeOutput = Join-Path $probeDir 'runtime-probe.txt'
+Copy-Item -LiteralPath $publishDir -Destination $probeDir -Recurse -Force
 try {
-    Add-Type -Path (Join-Path $publishDir 'Whisper.net.dll')
-    $runtimeInfo = [Whisper.net.WhisperFactory]::GetRuntimeInfo()
-    $loadedLibrary = [Whisper.net.LibraryLoader.RuntimeOptions]::LoadedLibrary
-    if ([string]::IsNullOrWhiteSpace($runtimeInfo)) {
-        throw "Whisper.net loaded without returning native runtime information."
+    $probe = Start-Process -FilePath (Join-Path $probeDir 'WhisperDesk.App.exe') `
+        -ArgumentList @('--probe-runtime', $probeOutput) `
+        -WorkingDirectory $probeDir -NoNewWindow -Wait -PassThru
+    if (-not (Test-Path -LiteralPath $probeOutput -PathType Leaf)) {
+        throw "The packaged Whisper runtime probe produced no output (exit code $($probe.ExitCode))."
     }
-}
-catch {
-    throw "The published Whisper native runtime could not be loaded: $($_.Exception.Message)"
+
+    $probeResult = @{}
+    foreach ($line in (Get-Content -LiteralPath $probeOutput)) {
+        $separator = $line.IndexOf('=')
+        if ($separator -ge 1) {
+            $probeResult[$line.Substring(0, $separator)] = $line.Substring($separator + 1)
+        }
+    }
+    if ($probe.ExitCode -ne 0 -or $probeResult['status'] -ne 'ok') {
+        throw "The published Whisper native runtime could not be loaded: $($probeResult['error'])"
+    }
+
+    $runtimeInfo = $probeResult['runtimeInfo']
+    $loadedLibrary = $probeResult['loadedLibrary']
 }
 finally {
-    Pop-Location
+    for ($cleanupAttempt = 0; $cleanupAttempt -lt 5; $cleanupAttempt++) {
+        try {
+            Remove-Item -LiteralPath $probeDir -Recurse -Force -ErrorAction Stop
+            break
+        }
+        catch {
+            Start-Sleep -Seconds 2
+        }
+    }
+}
+
+if ([string]::IsNullOrWhiteSpace($runtimeInfo)) {
+    throw "Whisper.net loaded without returning native runtime information."
 }
 
 Write-Host "Whisper runtime: $runtimeInfo"
@@ -131,7 +165,21 @@ if (Test-Path -LiteralPath $portableZip) {
     Remove-Item -LiteralPath $portableZip -Force
 }
 
-Compress-Archive -Path (Join-Path $publishDir '*') -DestinationPath $portableZip -CompressionLevel Optimal
+$archiveAttempt = 0
+while ($true) {
+    try {
+        Compress-Archive -Path (Join-Path $publishDir '*') -DestinationPath $portableZip -CompressionLevel Optimal -Force
+        break
+    }
+    catch [System.IO.IOException] {
+        $archiveAttempt++
+        if ($archiveAttempt -ge 5) {
+            throw
+        }
+        Write-Host "Archive step retrying after a transient file lock ($archiveAttempt/5)…"
+        Start-Sleep -Seconds 2
+    }
+}
 
 $publishBytes = (Get-ChildItem -LiteralPath $publishDir -Recurse -File | Measure-Object -Property Length -Sum).Sum
 $zipBytes = (Get-Item -LiteralPath $portableZip).Length

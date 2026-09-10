@@ -34,12 +34,23 @@ public sealed class WhisperAccelerationManager(AppDataPaths paths) : IAccelerati
             ? "Whisper runtime has not loaded yet."
             : WhisperFactory.GetRuntimeInfo() ?? "Whisper runtime did not report details.";
 
+        var effectiveBackend = RuntimeOptions.LoadedLibrary switch
+        {
+            RuntimeLibrary.Cuda or RuntimeLibrary.Cuda12 => ComputeBackend.Cuda,
+            RuntimeLibrary.Vulkan => ComputeBackend.Vulkan,
+            RuntimeLibrary.Cpu or RuntimeLibrary.CpuNoAvx => ComputeBackend.Cpu,
+            _ when SelectedBackend == ComputeBackend.Auto && cudaAvailable && cudaPackInstalled => ComputeBackend.Cuda,
+            _ when SelectedBackend == ComputeBackend.Auto && vulkanAvailable => ComputeBackend.Vulkan,
+            _ when SelectedBackend == ComputeBackend.Cuda && !cudaAvailable => ComputeBackend.Cpu,
+            _ => SelectedBackend,
+        };
+
         return new AccelerationCapabilities(
             vulkanAvailable,
             vulkanVersion,
             cudaAvailable,
             cudaPackInstalled,
-            SelectedBackend,
+            effectiveBackend,
             runtimeInfo,
             null);
     }

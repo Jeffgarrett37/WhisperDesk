@@ -7,6 +7,7 @@ using WhisperDesk.Audio.Recovery;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Core.Settings;
 using WhisperDesk.Transcription;
+using WhisperDesk.Transcription.Acceleration;
 using WhisperDesk.Transcription.Models;
 
 namespace WhisperDesk.Tests;
@@ -229,13 +230,18 @@ internal sealed class StubModelManager : IModelManager
 
     public IReadOnlyList<ModelDescriptor> GetModels() =>
     [
-        new(TranscriptionModel.TinyEn, "Tiny (English)", "Fastest, least accurate", "ggml-tiny.en.bin", installed.Contains(TranscriptionModel.TinyEn), 75_000_000),
-        new(TranscriptionModel.SmallEn, "Small (English)", "Balanced default", "ggml-small.en.bin", installed.Contains(TranscriptionModel.SmallEn), 465_000_000),
+        new(TranscriptionModel.TinyEn, "Tiny (English)", "Fastest, least accurate", "ggml-tiny.en.bin", installed.Contains(TranscriptionModel.TinyEn), 75_000_000, 75_000_000),
+        new(TranscriptionModel.SmallEn, "Small (English)", "Balanced default", "ggml-small.en.bin", installed.Contains(TranscriptionModel.SmallEn), 465_000_000, 465_000_000),
     ];
 
     public string GetModelPath(TranscriptionModel model) => $"stub-model-{model}.bin";
 
     public bool IsInstalled(TranscriptionModel model) => installed.Contains(model);
+
+    public TranscriptionModel GetRecommendedModel(ComputeBackend backend) =>
+        backend is ComputeBackend.Cuda or ComputeBackend.Vulkan
+            ? TranscriptionModel.LargeV3Turbo
+            : TranscriptionModel.SmallEn;
 
     public Task DownloadAsync(
         TranscriptionModel model,
@@ -244,6 +250,45 @@ internal sealed class StubModelManager : IModelManager
     {
         installed.Add(model);
         return Task.CompletedTask;
+    }
+
+    public Task DeleteAsync(TranscriptionModel model, CancellationToken cancellationToken = default)
+    {
+        installed.Remove(model);
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class GatedDownloadModelManager : IModelManager
+{
+    private readonly TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly HashSet<TranscriptionModel> installed = [TranscriptionModel.SmallEn];
+
+    public Task Started => started.Task;
+
+    public void Release() => release.TrySetResult();
+
+    public IReadOnlyList<ModelDescriptor> GetModels() =>
+    [
+        new(TranscriptionModel.TinyEn, "Tiny.en", "Fastest", "ggml-tiny.en.bin", installed.Contains(TranscriptionModel.TinyEn), null, 77_700_000),
+        new(TranscriptionModel.SmallEn, "Small.en", "Balanced", "ggml-small.en.bin", installed.Contains(TranscriptionModel.SmallEn), 487_600_000, 487_600_000),
+    ];
+
+    public string GetModelPath(TranscriptionModel model) => $"gated-{model}.bin";
+
+    public bool IsInstalled(TranscriptionModel model) => installed.Contains(model);
+
+    public TranscriptionModel GetRecommendedModel(ComputeBackend backend) => TranscriptionModel.SmallEn;
+
+    public async Task DownloadAsync(
+        TranscriptionModel model,
+        IProgress<ModelDownloadProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        started.TrySetResult();
+        await release.Task;
+        installed.Add(model);
     }
 
     public Task DeleteAsync(TranscriptionModel model, CancellationToken cancellationToken = default)

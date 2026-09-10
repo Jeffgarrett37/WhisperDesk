@@ -4,6 +4,7 @@ using WhisperDesk.App.ViewModels;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Core.Storage;
 using WhisperDesk.Transcription;
+using WhisperDesk.Transcription.Acceleration;
 using WhisperDesk.Transcription.Models;
 
 namespace WhisperDesk.Tests;
@@ -128,6 +129,7 @@ public sealed class TranscriptionViewModelTests
             new FakePlaybackService(),
             new FakeDesktopDialogService(),
             new FakeClipboardService(),
+            new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
             NullLogger<TranscriptionViewModel>.Instance);
 
         await viewModel.LoadRecordingAsync(recordingA, TranscriptionModel.SmallEn, "auto");
@@ -145,6 +147,39 @@ public sealed class TranscriptionViewModelTests
         // The UI now shows B; it must not have been overwritten with A's just-completed transcript.
         Assert.Null(viewModel.Transcript);
 
+        viewModel.Dispose();
+    }
+
+    [Fact]
+    public async Task DownloadAsync_RecordingSwitchedMidDownload_PreservesNewSelectionAndStatus()
+    {
+        using var temporary = new TemporaryDirectory();
+        var paths = new AppDataPaths(temporary.Path);
+        var storage = new RecordingStorage(paths);
+        var recordingA = await Fixture.CreateRecordingAsync(storage, "Recording A");
+        var recordingB = await Fixture.CreateRecordingAsync(storage, "Recording B");
+        var models = new GatedDownloadModelManager();
+        var viewModel = new TranscriptionViewModel(
+            models,
+            new StubTranscriptionEngine(),
+            new TranscriptRepository(),
+            new TranscriptExporter(),
+            new FakePlaybackService(),
+            new FakeDesktopDialogService(),
+            new FakeClipboardService(),
+            new WhisperAccelerationManager(paths),
+            NullLogger<TranscriptionViewModel>.Instance);
+
+        await viewModel.LoadRecordingAsync(recordingA, TranscriptionModel.TinyEn, "auto");
+        var download = viewModel.DownloadModelCommand.ExecuteAsync(null);
+        await models.Started;
+        await viewModel.LoadRecordingAsync(recordingB, TranscriptionModel.SmallEn, "auto");
+
+        models.Release();
+        await download;
+
+        Assert.Equal(TranscriptionModel.SmallEn, viewModel.SelectedModel?.Model);
+        Assert.Equal("Recording is ready for optional local transcription.", viewModel.StatusMessage);
         viewModel.Dispose();
     }
 
@@ -220,6 +255,7 @@ public sealed class TranscriptionViewModelTests
                 playback,
                 dialogService,
                 clipboard,
+                new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
                 NullLogger<TranscriptionViewModel>.Instance);
 
             await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");

@@ -1,4 +1,5 @@
 using WhisperDesk.Transcription.Models;
+using WhisperDesk.Transcription.Acceleration;
 
 namespace WhisperDesk.Transcription;
 
@@ -9,6 +10,8 @@ public interface IModelManager
     string GetModelPath(TranscriptionModel model);
 
     bool IsInstalled(TranscriptionModel model);
+
+    TranscriptionModel GetRecommendedModel(ComputeBackend backend);
 
     Task DownloadAsync(
         TranscriptionModel model,
