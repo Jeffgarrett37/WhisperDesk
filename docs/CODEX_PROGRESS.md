@@ -116,7 +116,7 @@ Not tested in this session (unchanged from prior checkpoints): actual recording/
 
 ## Checkpoint 4 — packaging, installer, and CI
 
-Status: Complete locally (2026-09-09)
+Status: Complete (2026-09-09)
 
 - Added `scripts/publish.ps1`, which reads `Directory.Build.props`, publishes a self-contained `win-x64` WPF application, flattens only the x64 Whisper native DLLs, rejects non-x64 runtimes/debug docs/config leftovers/model files, and creates the portable ZIP.
 - Added `VersionSourceTests`, bringing the suite to 95 tests and enforcing that installer/scripts/workflows do not hardcode the canonical version or define another MSBuild `<Version>` element.
@@ -125,4 +125,4 @@ Status: Complete locally (2026-09-09)
 
 Measured locally: Release x64 build completed with 0 warnings and 0 errors; all 95 tests passed. The self-contained publish is 210,589,835 bytes (200.83 MiB), the portable ZIP is 85,003,380 bytes (81.07 MiB), and the unsigned Setup executable is 58,677,976 bytes (55.96 MiB). The published executable opened a live `WhisperDesk` window and closed cleanly, and the current log contained no Error/Fatal entries. Native computer-use support was unavailable, so the Settings-pane click was not repeated against this published layout; its behavior remains covered by tests and the checkpoint-3 smoke run.
 
-The installer was compiled and inspected but WhisperDesk was not installed. Installer lifecycle/user-data survival and portable launch on a clean machine without the .NET Desktop Runtime remain not performed. CI workflow committed but the run was not observed; status unverified.
+The installer was compiled and inspected but WhisperDesk was not installed. Installer lifecycle/user-data survival and portable launch on a clean machine without the .NET Desktop Runtime remain not performed. GitHub Actions run [34428923467](https://github.com/Jeffgarrett37/WhisperDesk/actions/runs/34428923467) was observed through completion: `build-test` and `package` both succeeded and uploaded their seven-day artifacts.
