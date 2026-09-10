@@ -10,7 +10,7 @@ WhisperDesk is a native x64 Windows recorder with optional local, post-recording
 - Do not add cloud transcription, accounts, telemetry, analytics, a local web server, Electron, or a WebView-based primary UI.
 - Do not replace the working WASAPI recording pipeline merely for style or architectural preference.
 - Preserve microphone and computer source separation and their shared real-world timeline.
-- The current release target is `0.1.0-beta.1` until real hardware/manual acceptance testing succeeds.
+- The current release target is `0.2.0-beta.1` until the consolidated real-hardware/manual acceptance gate succeeds.
 - Do not add an open-source license without explicit owner authorization.
 
 ## Architecture
@@ -81,6 +81,6 @@ Before a checkpoint commit, also run `git diff --check`, inspect the full diff/s
 
 ## Current continuation point
 
-Checkpoints 0–6 are complete. Checkpoint 6 added the objective recording verifier, privacy-limited evidence collector, and unfilled acceptance record. The next milestone is the human gate in `docs/manual-test-plan.md`: run it on real hardware/clean machines, complete `docs/acceptance/0.1.0-beta.1.md`, and only if every blocking row passes create the `v0.1.0-beta.1` tag. Do not create or push the tag before the gate succeeds, and do not begin v0.2 work.
+Checkpoints 0–6 are complete. The owner explicitly authorized checkpoint 7 and the `0.2.0-beta.1` work ahead of the unrun `0.1.0-beta.1` gate. Checkpoint 7 is limited to bundled Vulkan and optional CUDA 13 local transcription acceleration, an authenticated private-repository in-app updater, and an expanded in-app model manager. The consolidated gate in `docs/manual-test-plan.md` must cover all previously unrun rows plus checkpoint 7; complete `docs/acceptance/0.2.0-beta.1.md` and create no release tag until every blocking row passes.
 
 The application icon at `src/WhisperDesk.App/Assets/whisperdesk.ico` is the one deliberately committed binary; regenerate it only with `tools/WhisperDesk.IconGenerator` (kept out of `WhisperDesk.sln` on purpose).

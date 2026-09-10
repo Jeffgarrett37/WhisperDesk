@@ -2,7 +2,7 @@
 
 Status date: 2026-09-10
 
-Checkpoint 6 beta acceptance-gate readiness is implemented. The gate itself has not been run and no release tag exists. Use `git rev-parse HEAD` for the exact checked-out HEAD.
+Checkpoint 7 is in progress for `0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager. The owner explicitly authorized this work ahead of the unrun `0.1.0-beta.1` gate. The consolidated gate has not been run and no release tag exists. Use `git rev-parse HEAD` for the exact checked-out HEAD.
 
 Branch: `main`
 
@@ -159,7 +159,7 @@ Not tested: the real tag-triggered publishing path, installer lifecycle or user-
 
 ## Exact next milestone
 
-Checkpoint 6 is complete. Next, run the human gate in `docs/manual-test-plan.md`, copy its measured results into `docs/acceptance/0.1.0-beta.1.md`, and commit that record. Only if every blocking row passes should the `v0.1.0-beta.1` tag be created and the auto-published prerelease verified. Do not begin v0.2 work before this gate.
+Checkpoint 6 is complete and checkpoint 7 is authorized and in progress for `0.2.0-beta.1`. Implement bundled Vulkan and optional CUDA 13 acceleration, the authenticated private-repository updater, and the expanded model manager; then run the consolidated human gate in `docs/manual-test-plan.md` and record it in `docs/acceptance/0.2.0-beta.1.md`. Do not create or push any tag until every blocking row passes.
 
 ## Build, run, and test commands
 

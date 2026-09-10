@@ -4,6 +4,8 @@ All notable user-visible changes to WhisperDesk are documented here.
 
 ## [Unreleased]
 
+## [0.2.0-beta.1] - 2026-09-10
+
 ### Added
 
 - Native x64 WPF recording interface for Windows 10 build 19041 and later.

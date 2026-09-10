@@ -12,4 +12,4 @@ Key rules:
 - Never commit models, recordings, logs, generated binaries, secrets, certificates, or user data.
 - Do not change `/models/` in `.gitignore` to `models/`; that would hide legitimate C# `Models` directories on Windows.
 - Run the full Release x64 build and all tests with zero warnings before committing. Hardware/model tests must be reported truthfully.
-- Checkpoints 0–6 are complete. Next run the human beta gate in `docs/manual-test-plan.md`, complete its record under `docs/acceptance/`, and tag only if every blocking row passes; do not begin v0.2 work.
+- Checkpoints 0–6 are complete. The owner explicitly authorized checkpoint 7 (`0.2.0-beta.1`) ahead of the unrun `0.1.0-beta.1` gate, limited to local GPU acceleration, authenticated in-app updates, and the expanded model manager. Use the consolidated gate and do not create a tag until every blocking row passes.
