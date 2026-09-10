@@ -39,3 +39,10 @@ All notable user-visible changes to WhisperDesk are documented here.
 - A malformed `transcript.json` (e.g. hand-edited) could previously throw an uncaught exception during startup and permanently disable live level-meter/playback polling for the session; such files are now tolerated the same way a missing or corrupt transcript already was.
 - Editing a transcript segment with only a trailing space or newline is now correctly flagged as an edit instead of being silently discarded from the "edited" indicator.
 - If saving a renamed recording's metadata failed, the in-memory name is no longer left desynchronized from disk in a way that blocked retrying the rename.
+
+### Known limitations of this beta
+
+- Binaries and installers are unsigned, so Windows SmartScreen may warn.
+- MP3 import is implemented but remains untested against a real MP3.
+- Real hardware capture and long-duration synchronization remain unvalidated in the build environment.
+- Model-download progress may remain indeterminate when the server response exposes no total length.

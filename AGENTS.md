@@ -81,6 +81,6 @@ Before a checkpoint commit, also run `git diff --check`, inspect the full diff/s
 
 ## Current continuation point
 
-Checkpoints 0–5 are complete. Read `PROJECT_STATUS.md` and `docs/CODEX_PROGRESS.md` for what checkpoint 5 delivered (tag-triggered release automation with a verified manual dry run) and what remains untested (the real publishing path, installer lifecycle, portable launch on a clean machine without .NET, MP3 import, hardware capture, long synchronization, model download, real inference, and a real kill-mid-recording recovery run). The next milestone is the manual hardware/full beta acceptance gate followed, only if it passes, by the `v0.1.0-beta.1` tag. Do not create or push the tag before the gate succeeds.
+Checkpoints 0–6 are complete. Checkpoint 6 added the objective recording verifier, privacy-limited evidence collector, and unfilled acceptance record. The next milestone is the human gate in `docs/manual-test-plan.md`: run it on real hardware/clean machines, complete `docs/acceptance/0.1.0-beta.1.md`, and only if every blocking row passes create the `v0.1.0-beta.1` tag. Do not create or push the tag before the gate succeeds, and do not begin v0.2 work.
 
 The application icon at `src/WhisperDesk.App/Assets/whisperdesk.ico` is the one deliberately committed binary; regenerate it only with `tools/WhisperDesk.IconGenerator` (kept out of `WhisperDesk.sln` on purpose).

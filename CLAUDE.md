@@ -12,4 +12,4 @@ Key rules:
 - Never commit models, recordings, logs, generated binaries, secrets, certificates, or user data.
 - Do not change `/models/` in `.gitignore` to `models/`; that would hide legitimate C# `Models` directories on Windows.
 - Run the full Release x64 build and all tests with zero warnings before committing. Hardware/model tests must be reported truthfully.
-- Finish the incomplete checkpoint 2 described in `PROJECT_STATUS.md`; do not skip ahead or begin v0.2 work.
+- Checkpoints 0–6 are complete. Next run the human beta gate in `docs/manual-test-plan.md`, complete its record under `docs/acceptance/`, and tag only if every blocking row passes; do not begin v0.2 work.

@@ -77,6 +77,7 @@ jobs:
             'This is an unsigned Windows build, so Microsoft Defender SmartScreen may display a warning. The installer is per-user and requires no elevation. Uninstalling preserves recordings, transcripts, downloaded models, settings, and logs under `%LOCALAPPDATA%\WhisperDesk`.'
             ''
             "See [CHANGELOG.md](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/CHANGELOG.md) for the project changelog."
+            "See the [acceptance record](https://github.com/$env:GITHUB_REPOSITORY/tree/$env:GITHUB_REF_NAME/docs/acceptance) for the release gate."
           ) -join [Environment]::NewLine
           $releaseArguments += @('--notes', $releaseNotes)
           $releaseArguments += (Get-ChildItem -LiteralPath artifacts/dist -File).FullName

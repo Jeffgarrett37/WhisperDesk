@@ -151,3 +151,18 @@ A review of the complete `17422e2..4c6fa6f` release-automation diff found and fi
 - **Case-sensitive checksum self-exclusion:** the checksum writer now excludes `SHA256SUMS.txt` with ordinal case-insensitive comparison, matching Windows filesystem semantics.
 
 Post-review validation: the five focused release-workflow tests passed; the checksum writer produced the same two-entry manifest on consecutive runs; Release x64 build completed with 0 warnings and 0 errors; all 102 tests passed.
+
+## Checkpoint 6 — Beta acceptance-gate readiness
+
+Status: Complete (2026-09-10)
+
+- Added `scripts/verify-recording.ps1`, a Windows PowerShell 5.1-compatible verifier for Completed metadata, referenced-file presence, 48 kHz stereo 32-bit IEEE-float format, RIFF/data-header integrity, source/mix/metadata durations, and peak/RMS levels. A compiled in-box C# analyzer streams large WAVs; if compilation fails, deterministic decimation scans at most about two million frames including both two-second edges and labels every measurement as estimated.
+- Added `scripts/collect-acceptance-evidence.ps1`, which writes environment details, copied `recording.json`, verifier JSON, filtered Error/Fatal timestamps/messages/exceptions, and model filenames/sizes to the gitignored `artifacts/acceptance/` tree. It never copies WAVs, transcript text, model bytes, or full logs, and refuses an output path under `docs/`.
+- Added seven normal-suite integration tests that invoke Windows PowerShell 5.1: healthy microphone+computer, excessive duration spread, silent enabled source, missing referenced file, stale WAV data size, wrong format, and evidence-collection privacy/summary coverage. Extracted the duplicate repository-root resolver used by version and release-workflow tests.
+- Replaced `docs/manual-test-plan.md` with a 23-row blocking gate that preserves recording tests A–H and all five safety checks while adding model download/cancellation, real native inference, inference cancellation, transcript round-trip and all exports, auto-transcription ordering, real MP3 import, reboot/single-instance, disconnected-monitor placement, installer lifecycle, and portable launch with verified Desktop Runtime absence.
+- Added `docs/acceptance/{README.md,TEMPLATE.md,0.1.0-beta.1.md}`. The beta record remains entirely `NOT RUN`; no acceptance result or release authorization was invented.
+- Updated release documentation, limitations, workflow release notes, and continuation guidance so the next action is to run and record the human gate before any tag.
+
+Validation before each of the three commits: restore succeeded; Release x64 build completed with 0 warnings and 0 errors; all 109 tests passed. Direct script exercise under ignored synthetic artifacts produced verifier exit 0 for a healthy two-source fixture, exit 1 for a deliberately silent enabled source, and evidence-collector exit 0.
+
+Not tested in this checkpoint: any real recording or model (both local stores were empty), actual recording packets, microphone/system/process capture, speaker playback, 30-minute synchronization, a real process-kill recovery run, real MP3 import, model download, native Whisper inference, real-inference cancellation, installer lifecycle/user-data survival, portable launch on a clean machine without the Desktop Runtime, the real tag-triggered publishing path, or the manual acceptance gate itself. The verifier was validated against synthetic fixtures only. No WPF smoke test was run because this checkpoint changed no application, DI, or XAML code.

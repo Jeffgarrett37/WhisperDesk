@@ -2,7 +2,7 @@
 
 Status date: 2026-09-10
 
-Checkpoint 5 release automation is implemented and its manual GitHub Actions dry run has been verified. No release tag exists yet. Use `git rev-parse HEAD` for the exact checked-out HEAD.
+Checkpoint 6 beta acceptance-gate readiness is implemented. The gate itself has not been run and no release tag exists. Use `git rev-parse HEAD` for the exact checked-out HEAD.
 
 Branch: `main`
 
@@ -89,6 +89,15 @@ Status: Complete (2026-09-10)
 - Authorized dry run [34472993494](https://github.com/Jeffgarrett37/WhisperDesk/actions/runs/34472993494) completed successfully with 0 warnings, 0 errors, and all 100 tests passing. Its downloaded ZIP and installer matched the uploaded checksum manifest. No GitHub release or local/remote tag was created.
 - Post-checkpoint review hardened the publishing guard to require both a tag-push event and a `refs/tags/v` ref, added regression coverage for that conjunction and for the mandatory pre-package test step, and made checksum-manifest self-exclusion explicitly case-insensitive for Windows.
 
+### Checkpoint 6 — beta acceptance-gate readiness
+
+Status: Complete (2026-09-10)
+
+- Added a Windows PowerShell 5.1 recording verifier that checks metadata, referenced files, canonical WAV format, header integrity, synchronized durations, metadata duration, and peak/RMS levels. Its C# fast path streams large WAVs; its deterministic fallback labels measurements as estimates.
+- Added a privacy-limited evidence collector for environment details, per-recording metadata/verifier output, Error/Fatal log fields, and model filenames/sizes. Evidence defaults to the ignored `artifacts/acceptance/` tree and never copies audio or transcript text.
+- Replaced the old Phase 1A checklist with an objective, blocking beta gate covering recording modes, disruption/recovery, model lifecycle, native inference/cancellation, transcript round-trip/exports, auto-transcription, real MP3 import, desktop behavior, installer lifecycle, and clean-machine portable launch.
+- Added the unfilled `docs/acceptance/0.1.0-beta.1.md` record and release instructions that prohibit tagging while a blocking row is `FAIL` or `NOT RUN`.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -103,13 +112,15 @@ Status: Complete (2026-09-10)
 - Settings screen: default model/language/sort/export-format, optional auto-transcription, storage-folder shortcuts, copy-diagnostics, and About.
 - Shell: application icon, PerMonitorV2 DPI, single-instance guard, keyboard shortcuts, remembered window placement.
 - Release automation: a `v*` tag builds and tests its exact commit, packages checksummed installer/portable assets, and auto-publishes through GitHub Releases; manual dispatch exercises the same path without publishing.
+- Acceptance-gate tooling: objective recording verification, privacy-limited evidence collection, and a commit-tied markdown record are ready for a human operator.
 
 ## What has actually been tested
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
 - Latest Release x64 solution build: 0 warnings, 0 errors.
-- Latest test run: 102 passed, 0 failed, 0 skipped (release-workflow safety coverage hardened after checkpoint 5 review).
-- Tests cover state transitions; storage/settings (including the new checkpoint-3 fields); format conversion; a deterministic 60-second separated timeline; conservative mixing; transcript schema/serialization/corruption/status-probe; merge ordering/overlap/missing sources; model state; preprocessing/source preservation/cancellation; all transcript export formats; managed WAV import (including resampling, downmixing, unsupported/missing input, corrupt-file error handling, and byte-identical original preservation); recording rename/delete (including the root-boundary safety check); `GetInterruptedAsync` filtering; byte-level `WavHeaderRepair` (stale/truncated/already-valid/no-data-chunk); `RecordingRecoveryService` (mic-only, unequal mic+computer lengths, Completed/Error left untouched, no-usable-audio → Error); library search/sort; and `TranscriptionViewModel`/`MainWindowViewModel` behavior (search, edit/save, copy, export, seek, rename, delete, import, transcript-status propagation, settings-pane visibility, auto-transcribe fires/skips, diagnostics folder commands, copy-diagnostics, recovery notice, recovery-failure-still-initializes) against in-memory fakes.
+- Latest test run: 109 passed, 0 failed, 0 skipped.
+- Tests cover state transitions; storage/settings (including the new checkpoint-3 fields); format conversion; a deterministic 60-second separated timeline; conservative mixing; transcript schema/serialization/corruption/status-probe; merge ordering/overlap/missing sources; model state; preprocessing/source preservation/cancellation; all transcript export formats; managed WAV import (including resampling, downmixing, unsupported/missing input, corrupt-file error handling, and byte-identical original preservation); recording rename/delete (including the root-boundary safety check); `GetInterruptedAsync` filtering; byte-level `WavHeaderRepair` (stale/truncated/already-valid/no-data-chunk); `RecordingRecoveryService` (mic-only, unequal mic+computer lengths, Completed/Error left untouched, no-usable-audio → Error); library search/sort; `TranscriptionViewModel`/`MainWindowViewModel` behavior; and the acceptance scripts against synthetic fixtures (healthy two-source, duration mismatch, silence, missing file, stale header, wrong format, and privacy-limited collection).
+- Checkpoint-6 script exercise against ignored synthetic recordings: healthy verifier exit 0, deliberately silent enabled-source verifier exit 1, evidence collector exit 0. These were synthetic fixtures only; no real recording or model was available.
 - Controlled WPF smoke test (checkpoint 3, Release exe): a live `WhisperDesk` main window, the settings pane opened and closed via UI Automation, a second launch exited immediately while the first stayed alive (single-instance guard), the first closed cleanly via `CloseMainWindow()` (exit code 0), and today's `whisperdesk-*.jsonl` had no `Error`/`Fatal` entries.
 - Checkpoint-4 packaging: self-contained publish 210,589,835 bytes (200.83 MiB), portable ZIP 85,003,706 bytes (81.07 MiB), and unsigned Setup executable 58,661,099 bytes (55.94 MiB). The publish-time native Whisper loader probe succeeded, and the published executable opened a live `WhisperDesk` window and closed cleanly with no current Error/Fatal log entries. Native computer-use support was unavailable, so the Settings-pane click was not repeated against the published layout.
 
@@ -148,7 +159,7 @@ Not tested: the real tag-triggered publishing path, installer lifecycle or user-
 
 ## Exact next milestone
 
-Checkpoint 5 is complete. The next milestone is the manual hardware and full beta acceptance gate in `docs/manual-test-plan.md`, followed—only if it passes—by the `v0.1.0-beta.1` tag and verification of the auto-published prerelease. Installer lifecycle, portable clean-machine launch, recording hardware, model download, and native inference remain unvalidated and must never be reported as passing without a real run.
+Checkpoint 6 is complete. Next, run the human gate in `docs/manual-test-plan.md`, copy its measured results into `docs/acceptance/0.1.0-beta.1.md`, and commit that record. Only if every blocking row passes should the `v0.1.0-beta.1` tag be created and the auto-published prerelease verified. Do not begin v0.2 work before this gate.
 
 ## Build, run, and test commands
 
