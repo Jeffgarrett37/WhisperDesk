@@ -214,6 +214,32 @@ public sealed class MainWindowViewModelTests
         Assert.Equal(recording.Metadata.Id, fixture.ViewModel.CurrentRecording!.Metadata.Id);
     }
 
+    [Fact]
+    public async Task Initialize_PopulatesRecoveryNotice_WhenRecordingsWereRecovered()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        fixture.RecoveryService.Outcome = new WhisperDesk.Audio.Recovery.RecordingRecoveryOutcome(2, 0);
+
+        await fixture.ViewModel.InitializeAsync();
+
+        Assert.Equal(1, fixture.RecoveryService.CallCount);
+        Assert.Equal("Recovered 2 interrupted recordings.", fixture.ViewModel.RecoveryNotice);
+    }
+
+    [Fact]
+    public async Task Initialize_RecoveryFailure_StillInitializesTheApp()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.CreateCompletedRecordingAsync("Survivor");
+        fixture.RecoveryService.ThrowOnRecover = new InvalidOperationException("recovery blew up");
+
+        await fixture.ViewModel.InitializeAsync();
+
+        Assert.Null(fixture.ViewModel.RecoveryNotice);
+        Assert.Null(fixture.ViewModel.ErrorMessage);
+        Assert.Single(fixture.ViewModel.Recordings);
+    }
+
     private static void WriteMonoPcmWave(string path)
     {
         using var writer = new NAudio.Wave.WaveFileWriter(path, new NAudio.Wave.WaveFormat(16_000, 16, 1));
@@ -228,6 +254,7 @@ public sealed class MainWindowViewModelTests
             IRecordingImportService importService,
             FakeDesktopDialogService dialogService,
             FakePlaybackService playback,
+            FakeRecordingRecoveryService recoveryService,
             MainWindowViewModel viewModel)
         {
             Temporary = temporary;
@@ -235,6 +262,7 @@ public sealed class MainWindowViewModelTests
             ImportService = importService;
             DialogService = dialogService;
             Playback = playback;
+            RecoveryService = recoveryService;
             ViewModel = viewModel;
         }
 
@@ -248,6 +276,8 @@ public sealed class MainWindowViewModelTests
 
         public FakePlaybackService Playback { get; }
 
+        public FakeRecordingRecoveryService RecoveryService { get; }
+
         public MainWindowViewModel ViewModel { get; }
 
         public static Task<Fixture> CreateAsync()
@@ -259,6 +289,7 @@ public sealed class MainWindowViewModelTests
             var importService = new RecordingImportService(storage, NullLogger<RecordingImportService>.Instance);
             var dialogService = new FakeDesktopDialogService();
             var playback = new FakePlaybackService();
+            var recoveryService = new FakeRecordingRecoveryService();
             var transcription = new TranscriptionViewModel(
                 new StubModelManager(),
                 new StubTranscriptionEngine(),
@@ -273,6 +304,7 @@ public sealed class MainWindowViewModelTests
                 new NoOpAudioDeviceService(),
                 new NoOpProcessApplicationService(),
                 new NoOpRecordingService(),
+                recoveryService,
                 playback,
                 new InMemorySettingsStore(),
                 storage,
@@ -282,7 +314,7 @@ public sealed class MainWindowViewModelTests
                 transcription,
                 NullLogger<MainWindowViewModel>.Instance);
 
-            return Task.FromResult(new Fixture(temporary, storage, importService, dialogService, playback, viewModel));
+            return Task.FromResult(new Fixture(temporary, storage, importService, dialogService, playback, recoveryService, viewModel));
         }
 
         public async Task<RecordingCatalogItem> CreateCompletedRecordingAsync(string name, DateTimeOffset? createdAt = null)

@@ -3,6 +3,7 @@ using WhisperDesk.Audio.Capture;
 using WhisperDesk.Audio.Devices;
 using WhisperDesk.Audio.Models;
 using WhisperDesk.Audio.Playback;
+using WhisperDesk.Audio.Recovery;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Core.Settings;
 using WhisperDesk.Transcription;
@@ -82,6 +83,26 @@ internal sealed class NoOpRecordingService : IRecordingService
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
+internal sealed class FakeRecordingRecoveryService : IRecordingRecoveryService
+{
+    public RecordingRecoveryOutcome Outcome { get; set; }
+
+    public Exception? ThrowOnRecover { get; set; }
+
+    public int CallCount { get; private set; }
+
+    public Task<RecordingRecoveryOutcome> RecoverInterruptedRecordingsAsync(CancellationToken cancellationToken = default)
+    {
+        CallCount++;
+        if (ThrowOnRecover is not null)
+        {
+            return Task.FromException<RecordingRecoveryOutcome>(ThrowOnRecover);
+        }
+
+        return Task.FromResult(Outcome);
+    }
 }
 
 internal sealed class FakePlaybackService : IPlaybackService

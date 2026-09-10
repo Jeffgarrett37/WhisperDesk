@@ -51,7 +51,18 @@ This deliberately does not use WASAPI packet QPC positions to correct alignment:
 
 ## Files and recovery
 
-Each recording folder contains `mic.wav` when a microphone was enabled, `computer.wav` when computer audio was enabled, `mix.wav`, and `recording.json`. Source samples are written every 20 ms, buffers are bounded, and file streams are flushed every five seconds. Normal stop finalizes WAV headers. After an abnormal process crash the already-written data remains on disk, although a WAV repair tool may be needed because a final RIFF header update cannot run after a hard crash.
+Each recording folder contains `mic.wav` when a microphone was enabled, `computer.wav` when computer audio was enabled, `mix.wav`, and `recording.json`. Source samples are written every 20 ms, buffers are bounded, and file streams are flushed every five seconds. Normal stop finalizes WAV headers. After an abnormal process crash the already-written data remains on disk, but the final RIFF header update cannot run, so `mic.wav`/`computer.wav` are left stale (usually only by the last unflushed window) and no `mix.wav` exists.
+
+### Crash recovery (checkpoint 3)
+
+On startup, before the library loads, `RecordingRecoveryService` scans for interrupted recordings — `IRecordingStorage.GetInterruptedAsync` returns every folder whose metadata `State` is `Preparing`, `Recording`, or `Stopping`. `Error` recordings are deliberately excluded so a handled failure's diagnostic evidence is never rewritten. For each interrupted folder:
+
+1. `WavHeaderRepair` walks the RIFF chunk list byte-by-byte (not at a fixed offset — the IEEE-float `fmt `/`fact` chunks push `data` past byte 44), recomputes `dataSize` as `fileLength − dataPayloadOffset` rounded down to a whole 8-byte frame, and rewrites the `data` and RIFF size fields. It reports `Repaired`, `AlreadyValid` (no write), or `Unrecoverable`, and never throws for a malformed file.
+2. `targetFrames = max(micFrames, computerFrames)` — the longer track is preserved in full and the shorter is silence-padded, matching the capture pipeline's existing philosophy.
+3. `SynchronizedMixWriter.CreateAsync` (the exact same mixer the normal stop path uses) regenerates `mix.wav`.
+4. Metadata is finalized: `DurationMs`, `MixFile`, `State = Completed`, `Recovered = true`, and a human-readable note appended to `Errors`. A folder with no usable source audio becomes `State = Error` instead of staying stuck in `Recording`.
+
+The scan is guarded per-recording (one bad folder cannot abort the others) and as a whole in `MainWindowViewModel.InitializeAsync` (a recovery failure cannot abort startup or skip `uiTimer.Start()`). Recovered recordings surface automatically in the library with a **Recovered** chip, plus a header notice summarising the outcome. `recording.json` has no schema version and `System.Text.Json` defaults the missing `recovered` property, so older metadata stays readable.
 
 `mix.wav` is created without loading an entire recording into RAM. With two sources, each is multiplied by 0.5 before summation and the result is clamped to `[-1, 1]`. With one source it remains at unity gain. Source files are never removed.
 

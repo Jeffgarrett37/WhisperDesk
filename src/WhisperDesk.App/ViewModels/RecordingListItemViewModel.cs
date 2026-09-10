@@ -24,6 +24,10 @@ public sealed partial class RecordingListItemViewModel : ObservableObject
 
     public string NameLabel => Item.DisplayName;
 
+    public bool IsRecovered => Item.Metadata.Recovered;
+
+    public string RecoveredLabel => "Recovered";
+
     [ObservableProperty]
     private TranscriptStatus? transcriptStatus;
 

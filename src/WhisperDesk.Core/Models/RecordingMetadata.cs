@@ -18,6 +18,8 @@ public sealed class RecordingMetadata
 
     public string? MixFile { get; set; }
 
+    public bool Recovered { get; set; }
+
     public ImportedAudioMetadata? ImportedAudio { get; set; }
 
     public List<string> Errors { get; init; } = [];

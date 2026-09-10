@@ -101,6 +101,31 @@ public sealed class RecordingStorage(AppDataPaths appDataPaths) : IRecordingStor
         return results.OrderByDescending(item => item.Metadata.CreatedAt).ToArray();
     }
 
+    public async Task<IReadOnlyList<RecordingCatalogItem>> GetInterruptedAsync(CancellationToken cancellationToken = default)
+    {
+        appDataPaths.EnsureCreated();
+        var results = new List<RecordingCatalogItem>();
+
+        foreach (var directory in Directory.EnumerateDirectories(appDataPaths.RecordingsDirectory))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var metadataFile = Path.Combine(directory, "recording.json");
+            if (!File.Exists(metadataFile))
+            {
+                continue;
+            }
+
+            var metadata = await TryLoadMetadataAsync(metadataFile, cancellationToken);
+            if (metadata is not null &&
+                metadata.State is RecordingState.Preparing or RecordingState.Recording or RecordingState.Stopping)
+            {
+                results.Add(new RecordingCatalogItem(directory, metadata));
+            }
+        }
+
+        return results.OrderBy(item => item.Metadata.CreatedAt).ToArray();
+    }
+
     public async Task RenameAsync(
         RecordingCatalogItem recording,
         string name,

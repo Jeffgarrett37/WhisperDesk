@@ -148,6 +148,33 @@ public sealed class RecordingStorageTests
         Assert.True(Directory.Exists(outsideDirectory));
     }
 
+    [Fact]
+    public async Task GetInterruptedAsync_ReturnsOnlyUnfinalizedStates()
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+
+        async Task<string> SeedAsync(RecordingState state)
+        {
+            var paths = await storage.CreateSessionAsync(DateTimeOffset.Now);
+            await storage.SaveMetadataAsync(paths, CreateMetadata(paths.Id, state));
+            return paths.Id;
+        }
+
+        var preparingId = await SeedAsync(RecordingState.Preparing);
+        var recordingId = await SeedAsync(RecordingState.Recording);
+        var stoppingId = await SeedAsync(RecordingState.Stopping);
+        await SeedAsync(RecordingState.Completed);
+        await SeedAsync(RecordingState.Error);
+        await SeedAsync(RecordingState.Idle);
+
+        var interrupted = await storage.GetInterruptedAsync();
+
+        Assert.Equal(
+            new[] { preparingId, recordingId, stoppingId }.OrderBy(id => id),
+            interrupted.Select(item => item.Metadata.Id).OrderBy(id => id));
+    }
+
     private static RecordingMetadata CreateMetadata(string id, RecordingState state) => new()
     {
         Id = id,

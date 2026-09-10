@@ -12,6 +12,7 @@ using WhisperDesk.Audio.Capture;
 using WhisperDesk.Audio.Devices;
 using WhisperDesk.Audio.Import;
 using WhisperDesk.Audio.Playback;
+using WhisperDesk.Audio.Recovery;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Core.Settings;
 using WhisperDesk.Core.Storage;
@@ -25,6 +26,7 @@ public partial class MainWindowViewModel : ObservableObject
     private readonly IAudioDeviceService deviceService;
     private readonly IProcessApplicationService processService;
     private readonly IRecordingService recordingService;
+    private readonly IRecordingRecoveryService recoveryService;
     private readonly IPlaybackService playbackService;
     private readonly ISettingsStore settingsStore;
     private readonly IRecordingStorage recordingStorage;
@@ -75,6 +77,9 @@ public partial class MainWindowViewModel : ObservableObject
     private string? selectionNotice;
 
     [ObservableProperty]
+    private string? recoveryNotice;
+
+    [ObservableProperty]
     private string? errorMessage;
 
     [ObservableProperty]
@@ -111,6 +116,7 @@ public partial class MainWindowViewModel : ObservableObject
         IAudioDeviceService deviceService,
         IProcessApplicationService processService,
         IRecordingService recordingService,
+        IRecordingRecoveryService recoveryService,
         IPlaybackService playbackService,
         ISettingsStore settingsStore,
         IRecordingStorage recordingStorage,
@@ -123,6 +129,7 @@ public partial class MainWindowViewModel : ObservableObject
         this.deviceService = deviceService;
         this.processService = processService;
         this.recordingService = recordingService;
+        this.recoveryService = recoveryService;
         this.playbackService = playbackService;
         this.settingsStore = settingsStore;
         this.recordingStorage = recordingStorage;
@@ -213,6 +220,7 @@ public partial class MainWindowViewModel : ObservableObject
             LibrarySortOrder = settings.LibrarySortOrder;
             await RefreshDevicesCoreAsync(usePersistedSelection: true);
             await RefreshApplicationsCoreAsync();
+            await RecoverInterruptedRecordingsAsync();
             await RefreshHistoryAsync();
             if (!IsSupportedOperatingSystem)
             {
@@ -230,6 +238,39 @@ public partial class MainWindowViewModel : ObservableObject
         {
             IsBusy = false;
             NotifyDerivedProperties();
+        }
+    }
+
+    private async Task RecoverInterruptedRecordingsAsync()
+    {
+        if (!settings.RecoverInterruptedRecordingsOnStartup)
+        {
+            return;
+        }
+
+        try
+        {
+            // Guarded independently of the rest of InitializeAsync: a recovery failure must never prevent
+            // uiTimer.Start() from running (the exact regression shape the checkpoint-2 review caught).
+            var outcome = await recoveryService.RecoverInterruptedRecordingsAsync();
+            if (outcome.RecoveredCount > 0)
+            {
+                RecoveryNotice = outcome.RecoveredCount == 1
+                    ? "Recovered 1 interrupted recording."
+                    : $"Recovered {outcome.RecoveredCount} interrupted recordings.";
+            }
+
+            if (outcome.FailedCount > 0)
+            {
+                var failedNotice = outcome.FailedCount == 1
+                    ? "1 interrupted recording had no usable audio and was marked as an error."
+                    : $"{outcome.FailedCount} interrupted recordings had no usable audio and were marked as errors.";
+                RecoveryNotice = RecoveryNotice is null ? failedNotice : $"{RecoveryNotice} {failedNotice}";
+            }
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Startup recovery of interrupted recordings failed");
         }
     }
 

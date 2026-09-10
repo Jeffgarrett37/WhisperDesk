@@ -12,6 +12,7 @@ using WhisperDesk.Audio.Capture;
 using WhisperDesk.Audio.Devices;
 using WhisperDesk.Audio.Import;
 using WhisperDesk.Audio.Playback;
+using WhisperDesk.Audio.Recovery;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Core.Settings;
 using WhisperDesk.Core.Storage;
@@ -52,6 +53,7 @@ public partial class App : Application
                 services.AddSingleton<IAudioDeviceService, WindowsAudioDeviceService>();
                 services.AddSingleton<IProcessApplicationService, ProcessApplicationService>();
                 services.AddSingleton<IRecordingService, RecordingService>();
+                services.AddSingleton<IRecordingRecoveryService, RecordingRecoveryService>();
                 services.AddSingleton<IPlaybackService, PlaybackService>();
                 services.AddSingleton<IModelManager, WhisperModelManager>();
                 services.AddSingleton<ITranscriptRepository, TranscriptRepository>();

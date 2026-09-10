@@ -90,6 +90,9 @@
                                     <TextBlock Text="{Binding TranscriptStatusLabel}" FontSize="10" FontWeight="SemiBold"
                                                Foreground="{StaticResource AccentBrush}" Margin="0,4,0,0"
                                                Visibility="{Binding HasTranscriptStatus, Converter={StaticResource BooleanToVisibility}}" />
+                                    <TextBlock Text="{Binding RecoveredLabel}" FontSize="10" FontWeight="SemiBold"
+                                               Foreground="#F2C879" Margin="0,4,0,0"
+                                               Visibility="{Binding IsRecovered, Converter={StaticResource BooleanToVisibility}}" />
                                 </StackPanel>
                             </Button>
                         </DataTemplate>
@@ -117,6 +120,8 @@
                         <TextBlock Text="{Binding ErrorMessage}" Foreground="#FFB3BC" TextWrapping="Wrap" />
                     </Border>
                     <TextBlock Text="{Binding SelectionNotice}" Foreground="#F2C879" Margin="0,12,0,0" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding RecoveryNotice}" Foreground="#F2C879" Margin="0,8,0,0" TextWrapping="Wrap"
+                               Visibility="{Binding RecoveryNotice, Converter={StaticResource StringToVisibility}}" />
                 </StackPanel>
 
                 <StackPanel Grid.Row="1" Margin="0,26,0,0"

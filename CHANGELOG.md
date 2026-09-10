@@ -16,6 +16,7 @@ All notable user-visible changes to WhisperDesk are documented here.
 - Recording rename and confirmed delete, wired into the completed-recording view.
 - Managed WAV/MP3 import (**Import audio…**) that copies the source file and builds a 48 kHz stereo float playback recording.
 - Recording-library search by name, newest/oldest sorting, and a per-recording transcription-status label in the sidebar.
+- Automatic crash recovery: a recording interrupted by a hard termination is repaired on the next launch (stale WAV headers fixed, `mix.wav` regenerated from the existing synchronized mixer), marked **Recovered** in the library, and reported with a one-line notice. Can be disabled in settings.
 - Production packaging and release automation are planned for the first beta.
 
 ### Fixed
