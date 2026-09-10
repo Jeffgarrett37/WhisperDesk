@@ -10,6 +10,8 @@ public sealed class AppDataPaths
         RecordingsDirectory = Path.Combine(RootDirectory, "Recordings");
         ModelsDirectory = Path.Combine(RootDirectory, "Models");
         LogsDirectory = Path.Combine(RootDirectory, "Logs");
+        RuntimesDirectory = Path.Combine(RootDirectory, "Runtimes");
+        UpdatesDirectory = Path.Combine(RootDirectory, "Updates");
         SettingsFile = Path.Combine(RootDirectory, "settings.json");
     }
 
@@ -20,6 +22,12 @@ public sealed class AppDataPaths
     public string ModelsDirectory { get; }
 
     public string LogsDirectory { get; }
+
+    /// <summary>Optional in-app acceleration packs (e.g. the CUDA 13 native runtime).</summary>
+    public string RuntimesDirectory { get; }
+
+    /// <summary>Downloaded installer payloads staged by the in-app updater.</summary>
+    public string UpdatesDirectory { get; }
 
     public string SettingsFile { get; }
 

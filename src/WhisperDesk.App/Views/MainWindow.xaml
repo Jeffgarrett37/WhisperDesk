@@ -494,6 +494,35 @@
                                        Margin="0,12,0,0" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding AccelerationStatusText}" Foreground="{StaticResource SecondaryTextBrush}"
                                        Margin="0,4,0,0" TextWrapping="Wrap" />
+
+                            <Border Background="{StaticResource BorderBrush}" Height="1" Margin="0,16,0,0" />
+                            <Grid Margin="0,14,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="CUDA 13 runtime pack (NVIDIA)" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding CudaPackStatusText}" Foreground="{StaticResource SecondaryTextBrush}"
+                                               TextWrapping="Wrap" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="Download pack" Margin="12,0,0,0"
+                                        IsEnabled="{Binding CanDownloadCudaPack}"
+                                        Command="{Binding DownloadCudaPackCommand}"
+                                        AutomationProperties.Name="Download CUDA runtime pack" />
+                                <Button Grid.Column="2" Content="Remove" Margin="8,0,0,0"
+                                        IsEnabled="{Binding CanRemoveCudaPack}"
+                                        Command="{Binding RemoveCudaPackCommand}"
+                                        AutomationProperties.Name="Remove CUDA runtime pack" />
+                            </Grid>
+                            <StackPanel Margin="0,10,0,0" Visibility="{Binding IsCudaPackBusy, Converter={StaticResource BooleanToVisibility}}">
+                                <ProgressBar Value="{Binding CudaPackProgress}" Minimum="0" Maximum="1"
+                                             IsIndeterminate="{Binding IsCudaPackProgressIndeterminate}" />
+                                <Button Content="Cancel" HorizontalAlignment="Right" Margin="0,10,0,0"
+                                        Command="{Binding CancelCudaPackDownloadCommand}"
+                                        AutomationProperties.Name="Cancel CUDA runtime pack download" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 

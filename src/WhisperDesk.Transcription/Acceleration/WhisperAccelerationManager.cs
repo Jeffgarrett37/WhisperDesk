@@ -66,7 +66,8 @@ public sealed class WhisperAccelerationManager(AppDataPaths paths) : IAccelerati
         var cudaDirectory = GetCudaRuntimeDirectory(paths);
         if (RequiredCudaFiles.All(file => File.Exists(Path.Combine(cudaDirectory, file))))
         {
-            RuntimeOptions.LibraryPath = Path.Combine(paths.RootDirectory, "Runtimes", "whisper.dll");
+            // The loader only reads the directory name of LibraryPath; the file itself need not exist.
+            RuntimeOptions.LibraryPath = Path.Combine(paths.RuntimesDirectory, "whisper.dll");
         }
 
         RuntimeOptions.RuntimeLibraryOrder = [.. ResolveLibraryOrder(preference)];
@@ -91,14 +92,7 @@ public sealed class WhisperAccelerationManager(AppDataPaths paths) : IAccelerati
             : Math.Clamp(processorCount / 3, 4, 8);
 
     private static string GetCudaRuntimeDirectory(AppDataPaths paths) =>
-        Path.Combine(paths.RootDirectory, "Runtimes", "runtimes", "cuda", "win-x64");
+        CudaAccelerationPackManager.GetInstallDirectory(paths);
 
-    private static readonly string[] RequiredCudaFiles =
-    [
-        "whisper.dll",
-        "ggml-whisper.dll",
-        "ggml-base-whisper.dll",
-        "ggml-cpu-whisper.dll",
-        "ggml-cuda-whisper.dll",
-    ];
+    private static IReadOnlyList<string> RequiredCudaFiles => CudaAccelerationPackManager.NativeFileNames;
 }

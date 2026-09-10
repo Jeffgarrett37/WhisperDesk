@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.IO;
+using System.Net.Http;
 using System.Threading;
 using System.Windows;
 using Microsoft.Extensions.DependencyInjection;
@@ -86,8 +87,14 @@ public partial class App : Application, IDisposable
                 services.AddSingleton<IRecordingService, RecordingService>();
                 services.AddSingleton<IRecordingRecoveryService, RecordingRecoveryService>();
                 services.AddSingleton<IPlaybackService, PlaybackService>();
+                services.AddSingleton(_ => new HttpClient
+                {
+                    Timeout = Timeout.InfiniteTimeSpan,
+                    DefaultRequestHeaders = { { "User-Agent", "WhisperDesk" } },
+                });
                 services.AddSingleton<IModelManager, WhisperModelManager>();
                 services.AddSingleton<IAccelerationManager, WhisperAccelerationManager>();
+                services.AddSingleton<IAccelerationPackManager, CudaAccelerationPackManager>();
                 services.AddSingleton<INativeLogBridge, WhisperNativeLogBridge>();
                 services.AddSingleton<ITranscriptRepository, TranscriptRepository>();
                 services.AddSingleton<ITranscriptExporter, TranscriptExporter>();

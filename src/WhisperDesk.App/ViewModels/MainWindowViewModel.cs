@@ -23,7 +23,7 @@ using WhisperDesk.Transcription.Models;
 
 namespace WhisperDesk.App.ViewModels;
 
-public partial class MainWindowViewModel : ObservableObject
+public partial class MainWindowViewModel : ObservableObject, IDisposable
 {
     private readonly IAudioDeviceService deviceService;
     private readonly IProcessApplicationService processService;
@@ -37,7 +37,9 @@ public partial class MainWindowViewModel : ObservableObject
     private readonly IClipboardService clipboardService;
     private readonly ITranscriptRepository transcriptRepository;
     private readonly IAccelerationManager accelerationManager;
+    private readonly IAccelerationPackManager accelerationPackManager;
     private readonly ILogger<MainWindowViewModel> logger;
+    private CancellationTokenSource? cudaPackOperation;
     private readonly DispatcherTimer uiTimer;
     private readonly List<RecordingCatalogItem> allRecordings = [];
     private readonly Dictionary<string, RecordingListItemViewModel> recordingItemsById = new(StringComparer.Ordinal);
@@ -140,9 +142,28 @@ public partial class MainWindowViewModel : ObservableObject
     [ObservableProperty]
     private string accelerationStatusText = "Acceleration has not been checked yet.";
 
+    [ObservableProperty]
+    private bool isCudaPackInstalled;
+
+    [ObservableProperty]
+    private bool isCudaPackBusy;
+
+    [ObservableProperty]
+    private string cudaPackStatusText = string.Empty;
+
+    [ObservableProperty]
+    private double cudaPackProgress;
+
+    [ObservableProperty]
+    private bool isCudaPackProgressIndeterminate;
+
     public IReadOnlyList<ComputeBackend> ComputeBackends { get; } = Enum.GetValues<ComputeBackend>();
 
     public string BackendRestartNotice => "Backend changes take effect after restarting WhisperDesk.";
+
+    public bool CanDownloadCudaPack => !IsCudaPackInstalled && !IsCudaPackBusy;
+
+    public bool CanRemoveCudaPack => IsCudaPackInstalled && !IsCudaPackBusy;
 
     public MainWindowViewModel(
         IAudioDeviceService deviceService,
@@ -157,6 +178,7 @@ public partial class MainWindowViewModel : ObservableObject
         IClipboardService clipboardService,
         ITranscriptRepository transcriptRepository,
         IAccelerationManager accelerationManager,
+        IAccelerationPackManager accelerationPackManager,
         TranscriptionViewModel transcription,
         ILogger<MainWindowViewModel> logger)
     {
@@ -172,6 +194,7 @@ public partial class MainWindowViewModel : ObservableObject
         this.clipboardService = clipboardService;
         this.transcriptRepository = transcriptRepository;
         this.accelerationManager = accelerationManager;
+        this.accelerationPackManager = accelerationPackManager;
         Transcription = transcription;
         Transcription.PropertyChanged += OnTranscriptionPropertyChanged;
         this.logger = logger;
@@ -406,6 +429,20 @@ public partial class MainWindowViewModel : ObservableObject
     private void RefreshAccelerationStatus()
     {
         var capabilities = accelerationManager.Probe();
+
+        IsCudaPackInstalled = accelerationPackManager.IsInstalled;
+        if (!IsCudaPackBusy)
+        {
+            CudaPackStatusText = IsCudaPackInstalled
+                ? capabilities.CudaToolkitAvailable
+                    ? $"CUDA {accelerationPackManager.PackVersion} pack installed."
+                    : $"CUDA {accelerationPackManager.PackVersion} pack installed, but CUDA Toolkit 13.0.1+ is not detected — using Vulkan."
+                : "Optional. Adds an NVIDIA CUDA 13 backend; needs the CUDA Toolkit 13.0.1+ installed to take effect.";
+        }
+
+        OnPropertyChanged(nameof(CanDownloadCudaPack));
+        OnPropertyChanged(nameof(CanRemoveCudaPack));
+
         if (!capabilities.CudaToolkitAvailable && SelectedComputeBackend == ComputeBackend.Auto)
         {
             AccelerationStatusText = "CUDA Toolkit 13.0.1+ not detected — using Vulkan when available.";
@@ -638,6 +675,85 @@ public partial class MainWindowViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private async Task DownloadCudaPackAsync()
+    {
+        if (!CanDownloadCudaPack)
+        {
+            return;
+        }
+
+        cudaPackOperation = new CancellationTokenSource();
+        IsCudaPackBusy = true;
+        IsCudaPackProgressIndeterminate = true;
+        CudaPackProgress = 0;
+        CudaPackStatusText = "Downloading the CUDA runtime pack…";
+        OnPropertyChanged(nameof(CanDownloadCudaPack));
+        OnPropertyChanged(nameof(CanRemoveCudaPack));
+
+        try
+        {
+            var progress = new Progress<ModelDownloadProgress>(value =>
+            {
+                IsCudaPackProgressIndeterminate = value.Fraction is null;
+                CudaPackProgress = value.Fraction ?? 0;
+                CudaPackStatusText = value.TotalBytes is > 0
+                    ? $"Downloading the CUDA runtime pack · {value.Fraction:P0}"
+                    : $"Downloading the CUDA runtime pack · {value.BytesReceived / (1024d * 1024):0.0} MB";
+            });
+            await accelerationPackManager.DownloadAsync(progress, cudaPackOperation.Token);
+            CudaPackStatusText = "CUDA runtime pack installed. Restart WhisperDesk and select the CUDA backend to use it.";
+        }
+        catch (OperationCanceledException)
+        {
+            CudaPackStatusText = "CUDA runtime pack download canceled.";
+        }
+        catch (Exception exception)
+        {
+            CudaPackStatusText = $"CUDA runtime pack download failed: {exception.Message}";
+            logger.LogError(exception, "CUDA acceleration pack download failed");
+        }
+        finally
+        {
+            cudaPackOperation.Dispose();
+            cudaPackOperation = null;
+            IsCudaPackBusy = false;
+            IsCudaPackProgressIndeterminate = false;
+            RefreshAccelerationStatus();
+        }
+    }
+
+    [RelayCommand]
+    private async Task RemoveCudaPackAsync()
+    {
+        if (!CanRemoveCudaPack)
+        {
+            return;
+        }
+
+        IsCudaPackBusy = true;
+        OnPropertyChanged(nameof(CanDownloadCudaPack));
+        OnPropertyChanged(nameof(CanRemoveCudaPack));
+        try
+        {
+            await accelerationPackManager.DeleteAsync();
+            CudaPackStatusText = "CUDA runtime pack removed. Restart WhisperDesk to fall back to Vulkan or CPU.";
+        }
+        catch (Exception exception)
+        {
+            CudaPackStatusText = $"Could not remove the CUDA runtime pack: {exception.Message}";
+            logger.LogError(exception, "CUDA acceleration pack removal failed");
+        }
+        finally
+        {
+            IsCudaPackBusy = false;
+            RefreshAccelerationStatus();
+        }
+    }
+
+    [RelayCommand]
+    private void CancelCudaPackDownload() => cudaPackOperation?.Cancel();
+
+    [RelayCommand]
     private void OpenRecordingsFolder() => dialogService.OpenFolder(RecordingsPath);
 
     [RelayCommand]
@@ -834,6 +950,20 @@ public partial class MainWindowViewModel : ObservableObject
     {
         _ = value;
         RefreshAccelerationStatus();
+    }
+
+    partial void OnIsCudaPackInstalledChanged(bool value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(CanDownloadCudaPack));
+        OnPropertyChanged(nameof(CanRemoveCudaPack));
+    }
+
+    partial void OnIsCudaPackBusyChanged(bool value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(CanDownloadCudaPack));
+        OnPropertyChanged(nameof(CanRemoveCudaPack));
     }
 
     partial void OnCurrentRecordingChanged(RecordingCatalogItem? value)
@@ -1082,6 +1212,16 @@ public partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(CanDeleteRecording));
         OnPropertyChanged(nameof(CanImportRecording));
         OnPropertyChanged(nameof(IsLibraryActionEnabled));
+    }
+
+    public void Dispose()
+    {
+        cudaPackOperation?.Cancel();
+        cudaPackOperation?.Dispose();
+        cudaPackOperation = null;
+        Transcription.PropertyChanged -= OnTranscriptionPropertyChanged;
+        uiTimer.Stop();
+        GC.SuppressFinalize(this);
     }
 }
 

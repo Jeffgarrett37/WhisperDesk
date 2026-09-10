@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http;
 using WhisperDesk.App.Services;
 using WhisperDesk.Audio.Capture;
 using WhisperDesk.Audio.Devices;
@@ -255,6 +257,71 @@ internal sealed class StubModelManager : IModelManager
     public Task DeleteAsync(TranscriptionModel model, CancellationToken cancellationToken = default)
     {
         installed.Remove(model);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>
+/// A test <see cref="HttpMessageHandler"/> that answers each request from a queued list of
+/// factory functions, so a test can script an exact sequence of responses (and inspect the
+/// requests that were made).
+/// </summary>
+internal sealed class StubHttpMessageHandler : HttpMessageHandler
+{
+    private readonly Queue<Func<HttpRequestMessage, HttpResponseMessage>> responders = new();
+
+    public List<HttpRequestMessage> Requests { get; } = [];
+
+    public void Enqueue(Func<HttpRequestMessage, HttpResponseMessage> responder) => responders.Enqueue(responder);
+
+    public void Enqueue(HttpStatusCode status, string body, string? mediaType = "application/json") =>
+        Enqueue(_ => new HttpResponseMessage(status)
+        {
+            Content = new StringContent(body, System.Text.Encoding.UTF8, mediaType ?? "application/json"),
+        });
+
+    public void EnqueueBytes(byte[] payload) =>
+        Enqueue(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(payload),
+        });
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Requests.Add(request);
+        if (responders.Count == 0)
+        {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+
+        return Task.FromResult(responders.Dequeue()(request));
+    }
+}
+
+internal sealed class StubAccelerationPackManager : IAccelerationPackManager
+{
+    public string PackVersion => "1.9.1";
+
+    public bool IsInstalled { get; set; }
+
+    public int DownloadCalls { get; private set; }
+
+    public int DeleteCalls { get; private set; }
+
+    public Task DownloadAsync(
+        IProgress<ModelDownloadProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        DownloadCalls++;
+        progress?.Report(new ModelDownloadProgress(1, 1));
+        IsInstalled = true;
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteAsync(CancellationToken cancellationToken = default)
+    {
+        DeleteCalls++;
+        IsInstalled = false;
         return Task.CompletedTask;
     }
 }

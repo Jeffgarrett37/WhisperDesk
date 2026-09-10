@@ -432,6 +432,7 @@ public sealed class MainWindowViewModelTests
                 clipboard,
                 transcriptRepository,
                 new WhisperAccelerationManager(appDataPaths),
+                new StubAccelerationPackManager(),
                 transcription,
                 NullLogger<MainWindowViewModel>.Instance);
 
