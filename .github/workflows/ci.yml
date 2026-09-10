@@ -40,7 +40,6 @@ jobs:
 
   package:
     needs: build-test
-    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -48,10 +47,6 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-
-      - name: Publish portable build
-        shell: pwsh
-        run: ./scripts/publish.ps1
 
       - name: Install Inno Setup when needed
         shell: pwsh
@@ -67,11 +62,12 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Chocolatey failed with exit code $LASTEXITCODE." }
           }
 
-      - name: Build installer
+      - name: Build distribution artifacts
         shell: pwsh
         run: ./scripts/build-installer.ps1
 
       - name: Upload distribution artifacts
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: WhisperDesk-win-x64

@@ -15,7 +15,8 @@ public sealed partial class VersionSourceTests
 
         var versionConsumers = EnumerateFiles(repositoryRoot, "installer", "*.iss")
             .Concat(EnumerateFiles(repositoryRoot, "scripts", "*.ps1"))
-            .Concat(EnumerateFiles(repositoryRoot, Path.Combine(".github", "workflows"), "*.yml"));
+            .Concat(EnumerateFiles(repositoryRoot, Path.Combine(".github", "workflows"), "*.yml"))
+            .Concat(EnumerateFiles(repositoryRoot, Path.Combine(".github", "workflows"), "*.yaml"));
 
         foreach (var file in versionConsumers)
         {

@@ -46,9 +46,22 @@ if ([string]::IsNullOrWhiteSpace($iscc)) {
     throw "Inno Setup 6 was not found. Install it with: winget install --id JRSoftware.InnoSetup --accept-source-agreements --accept-package-agreements"
 }
 
+$publishScript = Join-Path $repoRoot 'scripts\publish.ps1'
+& $publishScript
+
 $publishDir = Join-Path $repoRoot 'artifacts\publish\win-x64'
 if (-not (Test-Path -LiteralPath $publishDir -PathType Container)) {
-    throw "Publish output was not found at '$publishDir'. Run scripts\publish.ps1 first."
+    throw "Publish output was not found at '$publishDir' after running scripts\publish.ps1."
+}
+
+$appExecutable = Join-Path $publishDir 'WhisperDesk.App.exe'
+if (-not (Test-Path -LiteralPath $appExecutable -PathType Leaf)) {
+    throw "The refreshed publish is missing '$appExecutable'."
+}
+
+$productVersion = (Get-Item -LiteralPath $appExecutable).VersionInfo.ProductVersion
+if ($productVersion -ne $version -and $productVersion -notlike "$version+*") {
+    throw "Published application version '$productVersion' does not match '$version'."
 }
 
 $distDir = Join-Path $repoRoot 'artifacts\dist'

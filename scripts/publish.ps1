@@ -54,24 +54,9 @@ $whisperNativeFiles = @(
     'ggml-cpu-whisper.dll'
 )
 foreach ($nativeFile in $whisperNativeFiles) {
-    $nativeSource = Join-Path $whisperRuntimeDir $nativeFile
-    if (-not (Test-Path -LiteralPath $nativeSource -PathType Leaf)) {
-        throw "The win-x64 Whisper native dependency is missing: '$nativeSource'."
-    }
-
-    Copy-Item -LiteralPath $nativeSource -Destination (Join-Path $publishDir $nativeFile) -Force
-}
-
-$runtimeDir = Join-Path $publishDir 'runtimes'
-if (Test-Path -LiteralPath $runtimeDir) {
-    Remove-Item -LiteralPath $runtimeDir -Recurse -Force
-}
-
-$requiredFiles = @('WhisperDesk.App.exe') + $whisperNativeFiles
-foreach ($requiredFile in $requiredFiles) {
-    $requiredPath = Join-Path $publishDir $requiredFile
-    if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
-        throw "Required publish output is missing: '$requiredPath'."
+    $nativePath = Join-Path $whisperRuntimeDir $nativeFile
+    if (-not (Test-Path -LiteralPath $nativePath -PathType Leaf)) {
+        throw "The win-x64 Whisper native dependency is missing: '$nativePath'."
     }
 }
 
@@ -79,6 +64,17 @@ $forbiddenRuntimeDirectories = @(
     (Join-Path $publishDir 'runtimes\win-arm64'),
     (Join-Path $publishDir 'runtimes\win-x86')
 )
+foreach ($forbiddenDirectory in $forbiddenRuntimeDirectories) {
+    if (Test-Path -LiteralPath $forbiddenDirectory) {
+        Remove-Item -LiteralPath $forbiddenDirectory -Recurse -Force
+    }
+}
+
+$appExecutable = Join-Path $publishDir 'WhisperDesk.App.exe'
+if (-not (Test-Path -LiteralPath $appExecutable -PathType Leaf)) {
+    throw "Required publish output is missing: '$appExecutable'."
+}
+
 foreach ($forbiddenDirectory in $forbiddenRuntimeDirectories) {
     if (Test-Path -LiteralPath $forbiddenDirectory) {
         throw "Unexpected non-x64 runtime directory found: '$forbiddenDirectory'."
@@ -95,6 +91,23 @@ if ($forbiddenFiles.Count -gt 0) {
     $forbiddenList = ($forbiddenFiles.FullName | Sort-Object) -join [Environment]::NewLine
     throw "Forbidden files were found in the publish output:$([Environment]::NewLine)$forbiddenList"
 }
+
+Push-Location $publishDir
+try {
+    Add-Type -Path (Join-Path $publishDir 'Whisper.net.dll')
+    $runtimeInfo = [Whisper.net.WhisperFactory]::GetRuntimeInfo()
+    if ([string]::IsNullOrWhiteSpace($runtimeInfo)) {
+        throw "Whisper.net loaded without returning native runtime information."
+    }
+}
+catch {
+    throw "The published Whisper native runtime could not be loaded: $($_.Exception.Message)"
+}
+finally {
+    Pop-Location
+}
+
+Write-Host "Whisper runtime: $runtimeInfo"
 
 if (Test-Path -LiteralPath $portableZip) {
     Remove-Item -LiteralPath $portableZip -Force
