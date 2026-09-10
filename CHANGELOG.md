@@ -24,7 +24,9 @@ All notable user-visible changes to WhisperDesk are documented here.
 - Keyboard shortcuts: `Ctrl+R` record, `Ctrl+S` stop, `Ctrl+P` play/pause, `Ctrl+N` new recording, `Ctrl+I` import, `F1` settings.
 - Window position and maximized state are remembered between runs, clamped so a disconnected monitor cannot strand the window offscreen.
 - Accessibility names and tooltips on the primary controls.
-- Production packaging and release automation are planned for the first beta.
+- Self-contained x64 publish automation and a portable ZIP that does not require a separately installed .NET runtime.
+- A per-user, no-elevation Inno Setup installer with Start Menu and optional desktop shortcuts; uninstall preserves all user data.
+- GitHub Actions CI that enforces a warning-free Release x64 build, runs the test suite, and packages short-lived workflow artifacts for non-PR runs.
 
 ### Fixed
 

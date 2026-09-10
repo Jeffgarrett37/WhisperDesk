@@ -71,6 +71,15 @@ Status: Complete (2026-09-09)
 - **Polish**: generated application icon (reproducible `tools/WhisperDesk.IconGenerator`), PerMonitorV2 DPI manifest, single-instance guard, keyboard shortcuts (`Ctrl+R/S/P/N/I`, `F1`), remembered window position/maximized state clamped to the visible virtual screen, `CheckBox`/`ToolTip`/`ScrollBar` styles, and `AutomationProperties.Name`/tooltips on the primary controls.
 - Full details and the fix-by-fix mapping are in `docs/CODEX_PROGRESS.md`.
 
+### Checkpoint 4 — packaging, installer, and CI
+
+Status: Complete locally (2026-09-09)
+
+- Added a self-contained `win-x64` publish script with payload assertions and a portable ZIP.
+- Added a fixed-identity, per-user/no-elevation Inno Setup installer that never removes `%LOCALAPPDATA%\WhisperDesk` user data.
+- Added a version-source enforcement test and GitHub Actions CI for warning-as-error Release x64 build, tests, and non-PR packaging artifacts.
+- CI workflow committed but the run was not observed; status unverified.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -89,11 +98,12 @@ Status: Complete (2026-09-09)
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
 - Latest Release x64 solution build: 0 warnings, 0 errors.
-- Latest test run: 94 passed, 0 failed, 0 skipped (up from 71 after the checkpoint-2 review; 23 new in checkpoint 3).
+- Latest test run: 95 passed, 0 failed, 0 skipped (one version-source enforcement test added in checkpoint 4).
 - Tests cover state transitions; storage/settings (including the new checkpoint-3 fields); format conversion; a deterministic 60-second separated timeline; conservative mixing; transcript schema/serialization/corruption/status-probe; merge ordering/overlap/missing sources; model state; preprocessing/source preservation/cancellation; all transcript export formats; managed WAV import (including resampling, downmixing, unsupported/missing input, corrupt-file error handling, and byte-identical original preservation); recording rename/delete (including the root-boundary safety check); `GetInterruptedAsync` filtering; byte-level `WavHeaderRepair` (stale/truncated/already-valid/no-data-chunk); `RecordingRecoveryService` (mic-only, unequal mic+computer lengths, Completed/Error left untouched, no-usable-audio → Error); library search/sort; and `TranscriptionViewModel`/`MainWindowViewModel` behavior (search, edit/save, copy, export, seek, rename, delete, import, transcript-status propagation, settings-pane visibility, auto-transcribe fires/skips, diagnostics folder commands, copy-diagnostics, recovery notice, recovery-failure-still-initializes) against in-memory fakes.
 - Controlled WPF smoke test (checkpoint 3, Release exe): a live `WhisperDesk` main window, the settings pane opened and closed via UI Automation, a second launch exited immediately while the first stayed alive (single-instance guard), the first closed cleanly via `CloseMainWindow()` (exit code 0), and today's `whisperdesk-*.jsonl` had no `Error`/`Fatal` entries.
+- Checkpoint-4 packaging: self-contained publish 210,589,835 bytes (200.83 MiB), portable ZIP 85,003,380 bytes (81.07 MiB), and unsigned Setup executable 58,677,976 bytes (55.96 MiB). The published executable opened a live `WhisperDesk` window and closed cleanly with no current Error/Fatal log entries. Native computer-use support was unavailable, so the Settings-pane click was not repeated against the published layout.
 
-Not tested: actual recording packets, microphone capture, system/process audio capture, long synchronization, playback through speakers, a real kill-mid-recording recovery run (captures live audio — the automated recovery tests are the mandatory coverage), MP3 import (see Known bugs — no encoder is available in the pinned NAudio 3.1.0 build to generate a test fixture), model download, native Whisper inference, transcription cancellation during real inference, or any installer/release behavior.
+Not tested: installer lifecycle or user-data survival, portable launch on a clean machine without the .NET Desktop Runtime, actual recording packets, microphone capture, system/process audio capture, long synchronization, playback through speakers, a real kill-mid-recording recovery run (captures live audio — the automated recovery tests are the mandatory coverage), MP3 import (see Known bugs — no encoder is available in the pinned NAudio 3.1.0 build to generate a test fixture), model download, native Whisper inference, transcription cancellation during real inference, or release behavior.
 
 ## Known bugs and limitations
 
@@ -102,10 +112,10 @@ Not tested: actual recording packets, microphone capture, system/process audio c
 - Real hardware capture and long-duration synchronization are not tested in this environment. Do not claim they pass.
 - Crash recovery (`WavHeaderRepair` + `RecordingRecoveryService`) is covered by automated tests but has not been exercised against a real process kill mid-capture in this environment.
 - The single-instance guard and window-placement restore are exercised only by the automated smoke test, not across a reboot or a physically disconnected monitor.
-- The installer, packaging scripts, GitHub workflows, and release tag/assets do not exist yet (checkpoint 4+).
+- Packaging scripts, the installer definition, and CI workflow now exist. CI workflow committed but the run was not observed; status unverified. Release automation, the release tag, and permanent release assets do not exist yet.
 - Startup logging uses `AssemblyInformationalVersion`, so prerelease text and source revision are retained.
 - Current Whisper.net documentation should be rechecked for Windows 10 CPU-runtime support during release validation; recording itself targets Windows 10 build 19041+.
-- Running the built app requires the .NET 10 Desktop Runtime to be installed on the machine (the build is framework-dependent, not self-contained); this was needed once in this environment before the WPF smoke test would launch.
+- Source builds remain framework-dependent, while checkpoint-4 release artifacts are self-contained. A clean-machine launch without an installed .NET Desktop Runtime is still a required manual test.
 
 ## Important technical decisions and rationale
 
@@ -128,7 +138,7 @@ Not tested: actual recording packets, microphone capture, system/process audio c
 
 ## Exact next milestone
 
-Checkpoint 3 is complete. Continue with checkpoints 4–7 from the original continuation brief: self-contained publish + Inno Setup installer; CI workflows; release workflow; final beta validation and the `v0.1.0-beta.1` tag. Do not start packaging work before this file and `docs/CODEX_PROGRESS.md` are read in full. Recording hardware, model download, and native inference remain unvalidated and must never be reported as passing without a real run.
+Checkpoint 4 is complete locally and absorbs the original CI checkpoint. Continue with release automation, then final beta validation and the `v0.1.0-beta.1` tag. Installer lifecycle, portable clean-machine launch, recording hardware, model download, and native inference remain unvalidated and must never be reported as passing without a real run.
 
 ## Build, run, and test commands
 

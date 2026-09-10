@@ -1,5 +1,9 @@
 # Troubleshooting
 
+## Windows SmartScreen warns about the installer
+
+The beta installer is not Authenticode-signed, so Windows SmartScreen may show an unrecognized-app warning. After confirming the file came from the official WhisperDesk release, select **More info**, verify the displayed application name, and select **Run anyway**. Signing is planned only after a legitimate certificate is available.
+
 ## A selected device is unavailable
 
 Select **Refresh** after reconnecting the device. WhisperDesk does not silently replace a specifically remembered microphone; choose an available endpoint explicitly.

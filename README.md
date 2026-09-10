@@ -35,7 +35,12 @@ It follows a record-first workflow: capture reliable, source-separated audio fir
 
 ## Installation
 
-The first installable build is being prepared as `0.1.0-beta.1` because physical audio and transcription acceptance testing is not available in this environment. Once release assets exist, download `WhisperDesk-Setup-0.1.0-beta.1.exe` from the repository's Releases page and run it. An unsigned beta may show a Windows SmartScreen warning.
+The first installable build is `0.1.0-beta.1` because physical audio and transcription acceptance testing is not available in this environment. When the release is published, choose one of these self-contained x64 assets:
+
+- `WhisperDesk-Setup-0.1.0-beta.1.exe` — per-user installer with a Start Menu shortcut and optional desktop shortcut. It requires no administrator elevation.
+- `WhisperDesk-0.1.0-beta.1-win-x64-portable.zip` — extract the entire folder and run `WhisperDesk.App.exe`; no separate .NET runtime is required.
+
+The beta is unsigned and may show a Windows SmartScreen warning. Uninstalling the application deliberately preserves recordings, transcripts, downloaded models, settings, and logs under `%LOCALAPPDATA%\WhisperDesk`.
 
 ## Quick Start
 
@@ -111,7 +116,7 @@ Visual Studio with the .NET 10 desktop workload can also open `WhisperDesk.sln`;
 
 ## Releases
 
-Release assets will include a per-user Windows installer and a self-contained portable ZIP. Release preparation and tag rules are documented in [releasing.md](docs/releasing.md).
+Release assets include a per-user Windows installer and a self-contained portable ZIP. Release preparation and tag rules are documented in [releasing.md](docs/releasing.md).
 
 ## Versioning
 

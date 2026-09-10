@@ -113,3 +113,16 @@ Note on the plan's slice boundaries: `RecoverInterruptedRecordingsOnStartup` (a 
 Validation: `restore`/`build`/`test` all clean — Release x64 build 0 warnings, 0 errors; **94 tests pass**, up from 71 (23 new: 6 `WavHeaderRepairTests`, 5 `RecordingRecoveryTests`, 1 `RecordingStorage.GetInterruptedAsync`, 2 `SettingsTests`, 9 `MainWindowViewModelTests`). WPF smoke test on the Release exe: a live window titled "WhisperDesk", the settings pane opened and closed via UI Automation, a second launch exited immediately (single-instance guard) while the first stayed alive, the first closed cleanly via `CloseMainWindow()` (exit code 0), and today's `whisperdesk-*.jsonl` contained no `Error`/`Fatal` entries.
 
 Not tested in this session (unchanged from prior checkpoints): actual recording/playback through hardware, long-duration synchronization, MP3 import, model download, native Whisper inference, and a real kill-mid-recording recovery run (it captures live audio; the automated `RecordingRecoveryTests` are the mandatory coverage).
+
+## Checkpoint 4 — packaging, installer, and CI
+
+Status: Complete locally (2026-09-09)
+
+- Added `scripts/publish.ps1`, which reads `Directory.Build.props`, publishes a self-contained `win-x64` WPF application, flattens only the x64 Whisper native DLLs, rejects non-x64 runtimes/debug docs/config leftovers/model files, and creates the portable ZIP.
+- Added `VersionSourceTests`, bringing the suite to 95 tests and enforcing that installer/scripts/workflows do not hardcode the canonical version or define another MSBuild `<Version>` element.
+- Installed Inno Setup 6.7.3 with winget and added a fixed-AppId, x64-only, per-user/no-elevation installer. The installer creates a Start Menu shortcut plus an unchecked optional desktop shortcut. Its uninstall section is deliberately empty so `%LOCALAPPDATA%\WhisperDesk` survives.
+- Added GitHub Actions CI for push/PR/manual runs: warning-as-error Release x64 build, tests and seven-day test-result artifacts; non-PR runs also build seven-day portable/installer artifacts.
+
+Measured locally: Release x64 build completed with 0 warnings and 0 errors; all 95 tests passed. The self-contained publish is 210,589,835 bytes (200.83 MiB), the portable ZIP is 85,003,380 bytes (81.07 MiB), and the unsigned Setup executable is 58,677,976 bytes (55.96 MiB). The published executable opened a live `WhisperDesk` window and closed cleanly, and the current log contained no Error/Fatal entries. Native computer-use support was unavailable, so the Settings-pane click was not repeated against this published layout; its behavior remains covered by tests and the checkpoint-3 smoke run.
+
+The installer was compiled and inspected but WhisperDesk was not installed. Installer lifecycle/user-data survival and portable launch on a clean machine without the .NET Desktop Runtime remain not performed. CI workflow committed but the run was not observed; status unverified.

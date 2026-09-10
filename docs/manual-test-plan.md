@@ -114,3 +114,21 @@ Expected:
 3. Unplug the selected render endpoint during all-system capture; verify the same preservation and reporting behavior as Test H.
 4. Terminate WhisperDesk after 30 seconds without pressing Stop (kill the process; do not press Stop). Confirm source file data grew incrementally on disk. Relaunch WhisperDesk. Expected: a startup notice reports "Recovered 1 interrupted recording"; the recording appears in the library with a **Recovered** chip; its `recording.json` shows `state: Completed`, `recovered: true`, and a recovery note in `errors`; `mix.wav` now exists; and the recording plays back for approximately the pre-kill duration. Toggling off **Recover interrupted recordings on startup** in settings and relaunching leaves the folder untouched.
 5. Restart after removing a remembered microphone. Confirm it is displayed as unavailable and no different microphone is silently selected.
+
+## Packaging checks — not yet performed
+
+These checks require clean-machine/manual acceptance and have not been performed for the beta artifacts yet.
+
+### Installer lifecycle
+
+1. On a supported x64 Windows test machine, run `WhisperDesk-Setup-<version>.exe` and confirm no elevation prompt appears.
+2. Launch WhisperDesk from the Start Menu shortcut.
+3. Make one hardware recording, download a model, and transcribe the recording.
+4. Uninstall WhisperDesk through Windows Settings.
+5. Confirm `%LOCALAPPDATA%\WhisperDesk\Recordings`, `%LOCALAPPDATA%\WhisperDesk\Models`, and `%LOCALAPPDATA%\WhisperDesk\Logs` all remain intact.
+
+### Portable build
+
+1. On a supported x64 Windows machine without the .NET Desktop Runtime installed, extract `WhisperDesk-<version>-win-x64-portable.zip` completely.
+2. Run `WhisperDesk.App.exe` from the extracted folder.
+3. Confirm the main window opens and the Settings pane is usable.
