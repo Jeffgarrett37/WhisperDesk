@@ -21,6 +21,19 @@ The installer is per-user, x64-only, and requests no elevation. Its uninstall re
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` restores, builds the Release x64 solution with warnings treated as errors, runs the hardware-independent tests, and uploads test results. Every run validates the portable ZIP and installer; pushes to `main` and manually dispatched runs upload them as seven-day workflow artifacts, while pull requests skip only the large upload. CI does not create releases, tags, or permanent release assets.
+`.github/workflows/ci.yml` restores, builds the Release x64 solution with warnings treated as errors, runs the hardware-independent tests, and uploads test results. Every run validates the portable ZIP and installer; pushes to `main` and manually dispatched runs upload them as seven-day workflow artifacts, while pull requests skip only the large upload.
+
+`.github/workflows/release.yml` runs the same quality gate and builds the distribution from the exact tagged commit. A pushed `v*` tag that exactly matches the canonical version automatically publishes a GitHub Release with the portable ZIP, `Setup.exe`, and `SHA256SUMS.txt`. Versions containing a prerelease suffix are published as prereleases. A manual workflow dispatch is a dry run: it uploads short-lived workflow artifacts but cannot create a release.
+
+## Cutting a release
+
+1. Confirm `Directory.Build.props` contains the intended application version.
+2. Perform and record the applicable acceptance gate in [manual-test-plan.md](manual-test-plan.md). Do not tag an unaccepted build.
+3. Verify the tag locally with `./scripts/verify-release-tag.ps1 v<version>`. The tag must be exactly `v` followed by the canonical version.
+4. Create and push only that tag: `git tag v<version>` followed by `git push origin v<version>`.
+5. Watch the **Release** workflow through completion.
+6. Open the private, auto-published GitHub Release and verify that the portable ZIP, installer, and `SHA256SUMS.txt` are attached. Recompute the downloaded asset hashes and compare them with the manifest.
+
+When cut, the current beta release will be private and auto-published as a prerelease. Do not use a test `v*` tag: every matching tag push invokes the publishing path. See [CHANGELOG.md](../CHANGELOG.md) for release contents.
 
 Initial binaries and installers are unsigned. Windows SmartScreen warnings may occur until a legitimate Authenticode certificate is configured. Certificates and private keys must never be committed.

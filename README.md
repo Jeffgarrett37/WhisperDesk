@@ -116,7 +116,7 @@ Visual Studio with the .NET 10 desktop workload can also open `WhisperDesk.sln`;
 
 ## Releases
 
-Release assets include a per-user Windows installer and a self-contained portable ZIP. Release preparation and tag rules are documented in [releasing.md](docs/releasing.md).
+Published releases appear on this private repository's GitHub **Releases** page with a per-user Windows installer, a self-contained portable ZIP, and SHA256 checksums. Releases remain prereleases until the hardware and manual acceptance gate passes. Release preparation and tag rules are documented in [releasing.md](docs/releasing.md).
 
 ## Versioning
 

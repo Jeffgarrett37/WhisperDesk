@@ -27,6 +27,7 @@ All notable user-visible changes to WhisperDesk are documented here.
 - Self-contained x64 publish automation and a portable ZIP that does not require a separately installed .NET runtime.
 - A per-user, no-elevation Inno Setup installer with Start Menu and optional desktop shortcuts; uninstall preserves all user data.
 - GitHub Actions CI that enforces a warning-free Release x64 build, runs the test suite, and packages short-lived workflow artifacts for non-PR runs.
+- Tag-triggered GitHub release automation that rebuilds and tests the tagged commit, then publishes checksummed portable and installer assets.
 
 ### Fixed
 

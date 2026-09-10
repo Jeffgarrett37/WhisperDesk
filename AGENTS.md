@@ -81,6 +81,6 @@ Before a checkpoint commit, also run `git diff --check`, inspect the full diff/s
 
 ## Current continuation point
 
-Checkpoints 0–4 are complete. Read `PROJECT_STATUS.md` and `docs/CODEX_PROGRESS.md` for what checkpoint 4 delivered (self-contained x64 publish, portable ZIP, per-user Inno Setup installer, and GitHub Actions CI) and what remains untested (installer lifecycle, portable launch on a clean machine without .NET, MP3 import, hardware capture, long synchronization, model download, real inference, and a real kill-mid-recording recovery run). The next milestone is release automation followed by final beta validation and the `v0.1.0-beta.1` tag. Do not start release work by skipping the status docs.
+Checkpoints 0–5 are complete. Read `PROJECT_STATUS.md` and `docs/CODEX_PROGRESS.md` for what checkpoint 5 delivered (tag-triggered release automation with a verified manual dry run) and what remains untested (the real publishing path, installer lifecycle, portable launch on a clean machine without .NET, MP3 import, hardware capture, long synchronization, model download, real inference, and a real kill-mid-recording recovery run). The next milestone is the manual hardware/full beta acceptance gate followed, only if it passes, by the `v0.1.0-beta.1` tag. Do not create or push the tag before the gate succeeds.
 
 The application icon at `src/WhisperDesk.App/Assets/whisperdesk.ico` is the one deliberately committed binary; regenerate it only with `tools/WhisperDesk.IconGenerator` (kept out of `WhisperDesk.sln` on purpose).

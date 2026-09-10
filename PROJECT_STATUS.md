@@ -1,8 +1,8 @@
 # WhisperDesk Project Status
 
-Status date: 2026-09-09
+Status date: 2026-09-10
 
-Checkpoint 3 was delivered in three commits on top of the checkpoint-2 review commit `7cd39d5`: `feat: recover interrupted recordings on startup`, `feat: add settings, diagnostics, and about screen`, and `feat: add application icon, shortcuts, and shell polish` (this file is updated in the third). Use `git rev-parse HEAD` for the exact checked-out HEAD.
+Checkpoint 5 release automation is implemented and its manual GitHub Actions dry run has been verified. No release tag exists yet. Use `git rev-parse HEAD` for the exact checked-out HEAD.
 
 Branch: `main`
 
@@ -80,6 +80,14 @@ Status: Complete (2026-09-09)
 - Added version-source and installer-safety tests plus GitHub Actions CI for warning-as-error Release x64 build, tests, and packaging validation on every run; non-PR runs upload the distribution artifacts.
 - GitHub Actions run [34431492668](https://github.com/Jeffgarrett37/WhisperDesk/actions/runs/34431492668) completed successfully after the packaging hardening: both `build-test` and `package` were green and uploaded their artifacts.
 
+### Checkpoint 5 — release automation
+
+Status: Complete (2026-09-10)
+
+- Added a `v*` tag-triggered GitHub Actions workflow that validates the tag against `Directory.Build.props`, performs its own warning-as-error Release x64 build and full test run, builds the portable ZIP and installer, generates `SHA256SUMS.txt`, and auto-publishes a GitHub Release. Versions with a prerelease suffix publish as prereleases.
+- Manual workflow dispatch uses the same build/test/package path but is structurally prevented from creating a release.
+- Authorized dry run [34472993494](https://github.com/Jeffgarrett37/WhisperDesk/actions/runs/34472993494) completed successfully with 0 warnings, 0 errors, and all 100 tests passing. Its downloaded ZIP and installer matched the uploaded checksum manifest. No GitHub release or local/remote tag was created.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -93,17 +101,18 @@ Status: Complete (2026-09-09)
 - Startup crash recovery: interrupted recordings are header-repaired, re-mixed, finalized, and shown with a **Recovered** chip.
 - Settings screen: default model/language/sort/export-format, optional auto-transcription, storage-folder shortcuts, copy-diagnostics, and About.
 - Shell: application icon, PerMonitorV2 DPI, single-instance guard, keyboard shortcuts, remembered window placement.
+- Release automation: a `v*` tag builds and tests its exact commit, packages checksummed installer/portable assets, and auto-publishes through GitHub Releases; manual dispatch exercises the same path without publishing.
 
 ## What has actually been tested
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
 - Latest Release x64 solution build: 0 warnings, 0 errors.
-- Latest test run: 97 passed, 0 failed, 0 skipped (version-source enforcement and installer-safety coverage added in checkpoint 4).
+- Latest test run: 100 passed, 0 failed, 0 skipped (release-workflow invariants added in checkpoint 5).
 - Tests cover state transitions; storage/settings (including the new checkpoint-3 fields); format conversion; a deterministic 60-second separated timeline; conservative mixing; transcript schema/serialization/corruption/status-probe; merge ordering/overlap/missing sources; model state; preprocessing/source preservation/cancellation; all transcript export formats; managed WAV import (including resampling, downmixing, unsupported/missing input, corrupt-file error handling, and byte-identical original preservation); recording rename/delete (including the root-boundary safety check); `GetInterruptedAsync` filtering; byte-level `WavHeaderRepair` (stale/truncated/already-valid/no-data-chunk); `RecordingRecoveryService` (mic-only, unequal mic+computer lengths, Completed/Error left untouched, no-usable-audio → Error); library search/sort; and `TranscriptionViewModel`/`MainWindowViewModel` behavior (search, edit/save, copy, export, seek, rename, delete, import, transcript-status propagation, settings-pane visibility, auto-transcribe fires/skips, diagnostics folder commands, copy-diagnostics, recovery notice, recovery-failure-still-initializes) against in-memory fakes.
 - Controlled WPF smoke test (checkpoint 3, Release exe): a live `WhisperDesk` main window, the settings pane opened and closed via UI Automation, a second launch exited immediately while the first stayed alive (single-instance guard), the first closed cleanly via `CloseMainWindow()` (exit code 0), and today's `whisperdesk-*.jsonl` had no `Error`/`Fatal` entries.
 - Checkpoint-4 packaging: self-contained publish 210,589,835 bytes (200.83 MiB), portable ZIP 85,003,706 bytes (81.07 MiB), and unsigned Setup executable 58,661,099 bytes (55.94 MiB). The publish-time native Whisper loader probe succeeded, and the published executable opened a live `WhisperDesk` window and closed cleanly with no current Error/Fatal log entries. Native computer-use support was unavailable, so the Settings-pane click was not repeated against the published layout.
 
-Not tested: installer lifecycle or user-data survival, portable launch on a clean machine without the .NET Desktop Runtime, actual recording packets, microphone capture, system/process audio capture, long synchronization, playback through speakers, a real kill-mid-recording recovery run (captures live audio — the automated recovery tests are the mandatory coverage), MP3 import (see Known bugs — no encoder is available in the pinned NAudio 3.1.0 build to generate a test fixture), model download, native Whisper inference, transcription cancellation during real inference, or release behavior.
+Not tested: the real tag-triggered publishing path, installer lifecycle or user-data survival, portable launch on a clean machine without the .NET Desktop Runtime, actual recording packets, microphone capture, system/process audio capture, long synchronization, playback through speakers, a real kill-mid-recording recovery run (captures live audio — the automated recovery tests are the mandatory coverage), MP3 import (see Known bugs — no encoder is available in the pinned NAudio 3.1.0 build to generate a test fixture), model download, native Whisper inference, or transcription cancellation during real inference.
 
 ## Known bugs and limitations
 
@@ -112,7 +121,7 @@ Not tested: installer lifecycle or user-data survival, portable launch on a clea
 - Real hardware capture and long-duration synchronization are not tested in this environment. Do not claim they pass.
 - Crash recovery (`WavHeaderRepair` + `RecordingRecoveryService`) is covered by automated tests but has not been exercised against a real process kill mid-capture in this environment.
 - The single-instance guard and window-placement restore are exercised only by the automated smoke test, not across a reboot or a physically disconnected monitor.
-- Packaging scripts, the installer definition, and CI workflow now exist; the post-review CI build/test/package run completed successfully. Release automation, the release tag, and permanent release assets do not exist yet.
+- Release automation exists and its manual dry-run path completed successfully. The real release tag and permanent release assets do not exist yet; the tag-triggered publishing path remains unexercised until acceptance testing passes.
 - Startup logging uses `AssemblyInformationalVersion`, so prerelease text and source revision are retained.
 - Current Whisper.net documentation should be rechecked for Windows 10 CPU-runtime support during release validation; recording itself targets Windows 10 build 19041+.
 - Source builds remain framework-dependent, while checkpoint-4 release artifacts are self-contained. A clean-machine launch without an installed .NET Desktop Runtime is still a required manual test.
@@ -138,7 +147,7 @@ Not tested: installer lifecycle or user-data survival, portable launch on a clea
 
 ## Exact next milestone
 
-Checkpoint 4 is complete and absorbs the original CI checkpoint. Continue with release automation, then final beta validation and the `v0.1.0-beta.1` tag. Installer lifecycle, portable clean-machine launch, recording hardware, model download, and native inference remain unvalidated and must never be reported as passing without a real run.
+Checkpoint 5 is complete. The next milestone is the manual hardware and full beta acceptance gate in `docs/manual-test-plan.md`, followed—only if it passes—by the `v0.1.0-beta.1` tag and verification of the auto-published prerelease. Installer lifecycle, portable clean-machine launch, recording hardware, model download, and native inference remain unvalidated and must never be reported as passing without a real run.
 
 ## Build, run, and test commands
 

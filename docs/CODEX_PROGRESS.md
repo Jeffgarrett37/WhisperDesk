@@ -126,3 +126,18 @@ Status: Complete (2026-09-09)
 Measured locally: Release x64 build completed with 0 warnings and 0 errors; all 97 tests passed. The self-contained publish is 210,589,835 bytes (200.83 MiB), the portable ZIP is 85,003,706 bytes (81.07 MiB), and the unsigned Setup executable is 58,661,099 bytes (55.94 MiB). The publish-time native Whisper loader probe succeeded. The published executable opened a live `WhisperDesk` window and closed cleanly, and the current log contained no Error/Fatal entries. Native computer-use support was unavailable, so the Settings-pane click was not repeated against this published layout; its behavior remains covered by tests and the checkpoint-3 smoke run.
 
 The installer was compiled and inspected but WhisperDesk was not installed. Installer lifecycle/user-data survival and portable launch on a clean machine without the .NET Desktop Runtime remain not performed. Post-review GitHub Actions run [34431492668](https://github.com/Jeffgarrett37/WhisperDesk/actions/runs/34431492668) was observed through completion: `build-test` and the hardened `package` job both succeeded and uploaded their seven-day artifacts.
+
+## Checkpoint 5 — release automation
+
+Status: Complete (2026-09-10)
+
+- Added `.github/workflows/release.yml`: a linear `windows-latest` workflow triggered by `v*` tag pushes or manual dry runs. It restores, performs a warning-as-error Release x64 build, runs the hardware-independent tests itself, builds the portable ZIP and installer from the same commit, writes SHA256 checksums, and uploads the distribution bundle.
+- Tag pushes are checked against the canonical version by `scripts/verify-release-tag.ps1`. Release creation is guarded by a `refs/tags/v` condition and uses the GitHub CLI with the repository token. Versions with a prerelease suffix are auto-published as prereleases; a manual dispatch cannot publish.
+- Added `scripts/write-checksums.ps1` and extracted shared Inno Setup discovery/installation into `scripts/ensure-inno-setup.ps1`, which is now used by both CI and release workflows.
+- Added three focused `ReleaseWorkflowTests` for the write permission, `v*` trigger, and tag-only publishing guard.
+
+Local validation: restore succeeded; Release x64 build completed with 0 warnings and 0 errors; all 100 tests passed. The tag verifier accepted the version derived from `Directory.Build.props` and rejected a deliberately wrong tag. The checksum writer listed the existing portable ZIP and installer and excluded its own manifest.
+
+Authorized GitHub Actions dry run [34472993494](https://github.com/Jeffgarrett37/WhisperDesk/actions/runs/34472993494) was observed through completion. It completed with 0 warnings, 0 errors, and all 100 tests passing, then uploaded `WhisperDesk-0.1.0-beta.1-win-x64-portable.zip` (85,003,682 bytes), `WhisperDesk-Setup-0.1.0-beta.1.exe` (58,660,036 bytes), and `SHA256SUMS.txt` (215 bytes). Both downloaded asset hashes matched the manifest. The tag verification and release-creation steps were skipped as designed; GitHub's release list, the local tag list, and the remote tag list remained empty afterward.
+
+Not tested in this checkpoint: the real tag-triggered publishing path, installer lifecycle/user-data survival, clean-machine portable launch, MP3 import, actual recording/playback through hardware, long-duration synchronization, model download, native Whisper inference, transcription cancellation during real inference, or a real kill-mid-recording recovery run.
