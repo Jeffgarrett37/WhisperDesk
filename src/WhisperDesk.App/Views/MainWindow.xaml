@@ -576,6 +576,54 @@
 
                     <Border Style="{StaticResource Card}" Margin="0,16,0,0">
                         <StackPanel>
+                            <TextBlock Text="UPDATES" Style="{StaticResource SectionLabel}" />
+                            <TextBlock Text="{Binding AppVersion, StringFormat=Current version: {0}}" FontWeight="SemiBold" />
+                            <TextBlock Text="Updates come from the private WhisperDesk GitHub repository. The token needs read access only to this repository."
+                                       Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            <TextBlock Text="GitHub token" Style="{StaticResource SectionLabel}" Margin="0,14,0,0" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <PasswordBox x:Name="UpdateTokenPasswordBox"
+                                             AutomationProperties.Name="GitHub update token" />
+                                <Button Grid.Column="1" Content="Save" Margin="8,0,0,0"
+                                        Click="OnSaveUpdateTokenClick"
+                                        AutomationProperties.Name="Save GitHub update token" />
+                                <Button Grid.Column="2" Content="Clear" Margin="8,0,0,0"
+                                        Click="OnClearUpdateTokenClick"
+                                        AutomationProperties.Name="Clear GitHub update token" />
+                            </Grid>
+                            <TextBlock Text="{Binding HasSavedUpdateToken, StringFormat=Token saved: {0}}" FontSize="11"
+                                       Foreground="{StaticResource SecondaryTextBrush}" Margin="0,4,0,0" />
+                            <CheckBox Content="Include prerelease updates" IsChecked="{Binding IncludePrereleaseUpdates}"
+                                      Margin="0,14,0,0" />
+                            <CheckBox Content="Check for updates on startup" IsChecked="{Binding CheckForUpdatesOnStartup}"
+                                      Margin="0,8,0,0" ToolTip="Off by default; enabling it allows a GitHub request when WhisperDesk starts." />
+                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                <Button Content="Check for updates" Command="{Binding CheckForUpdatesCommand}"
+                                        IsEnabled="{Binding CanCheckForUpdates}"
+                                        AutomationProperties.Name="Check for WhisperDesk updates" />
+                                <Button Content="Download and install" Command="{Binding DownloadAndInstallUpdateCommand}"
+                                        IsEnabled="{Binding CanDownloadAndInstallUpdate}" Margin="8,0,0,0"
+                                        AutomationProperties.Name="Download and install WhisperDesk update" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding UpdateStatusText}" Foreground="{StaticResource SecondaryTextBrush}"
+                                       TextWrapping="Wrap" Margin="0,10,0,0" />
+                            <StackPanel Margin="0,10,0,0" Visibility="{Binding IsUpdateBusy, Converter={StaticResource BooleanToVisibility}}">
+                                <ProgressBar Value="{Binding UpdateProgress}" Minimum="0" Maximum="1"
+                                             IsIndeterminate="{Binding IsUpdateProgressIndeterminate}" />
+                                <Button Content="Cancel" HorizontalAlignment="Right" Margin="0,10,0,0"
+                                        Command="{Binding CancelUpdateDownloadCommand}"
+                                        AutomationProperties.Name="Cancel update download" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                        <StackPanel>
                             <TextBlock Text="LIBRARY" Style="{StaticResource SectionLabel}" />
                             <TextBlock Text="Default sort order" Style="{StaticResource SectionLabel}" />
                             <ComboBox ItemsSource="{Binding SortOrders}" DisplayMemberPath="DisplayName" MinWidth="200"

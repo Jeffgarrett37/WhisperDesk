@@ -20,6 +20,7 @@ using WhisperDesk.Core.Settings;
 using WhisperDesk.Core.Storage;
 using WhisperDesk.Transcription;
 using WhisperDesk.Transcription.Acceleration;
+using WhisperDesk.Update;
 
 namespace WhisperDesk.App;
 
@@ -95,6 +96,9 @@ public partial class App : Application, IDisposable
                 services.AddSingleton<IModelManager, WhisperModelManager>();
                 services.AddSingleton<IAccelerationManager, WhisperAccelerationManager>();
                 services.AddSingleton<IAccelerationPackManager, CudaAccelerationPackManager>();
+                services.AddSingleton(AppVersionInfo.Current);
+                services.AddSingleton<IUpdateCredentialStore, DpapiUpdateCredentialStore>();
+                services.AddSingleton<IUpdateService, GitHubUpdateService>();
                 services.AddSingleton<INativeLogBridge, WhisperNativeLogBridge>();
                 services.AddSingleton<ITranscriptRepository, TranscriptRepository>();
                 services.AddSingleton<ITranscriptExporter, TranscriptExporter>();

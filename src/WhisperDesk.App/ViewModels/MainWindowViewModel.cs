@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.IO;
-using System.Reflection;
 using System.Windows;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -20,6 +19,7 @@ using WhisperDesk.Core.Storage;
 using WhisperDesk.Transcription;
 using WhisperDesk.Transcription.Acceleration;
 using WhisperDesk.Transcription.Models;
+using WhisperDesk.Update;
 
 namespace WhisperDesk.App.ViewModels;
 
@@ -38,8 +38,14 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly ITranscriptRepository transcriptRepository;
     private readonly IAccelerationManager accelerationManager;
     private readonly IAccelerationPackManager accelerationPackManager;
+    private readonly IUpdateCredentialStore updateCredentialStore;
+    private readonly IUpdateService updateService;
+    private readonly AppVersionInfo appVersionInfo;
     private readonly ILogger<MainWindowViewModel> logger;
     private CancellationTokenSource? cudaPackOperation;
+    private CancellationTokenSource? updateOperation;
+    private string? pendingUpdateToken;
+    private UpdateRelease? availableUpdate;
     private readonly DispatcherTimer uiTimer;
     private readonly List<RecordingCatalogItem> allRecordings = [];
     private readonly Dictionary<string, RecordingListItemViewModel> recordingItemsById = new(StringComparer.Ordinal);
@@ -157,6 +163,27 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool isCudaPackProgressIndeterminate;
 
+    [ObservableProperty]
+    private bool includePrereleaseUpdates;
+
+    [ObservableProperty]
+    private bool checkForUpdatesOnStartup;
+
+    [ObservableProperty]
+    private bool hasSavedUpdateToken;
+
+    [ObservableProperty]
+    private bool isUpdateBusy;
+
+    [ObservableProperty]
+    private string updateStatusText = "Save a GitHub token to check this private repository for updates.";
+
+    [ObservableProperty]
+    private double updateProgress;
+
+    [ObservableProperty]
+    private bool isUpdateProgressIndeterminate;
+
     public IReadOnlyList<ComputeBackend> ComputeBackends { get; } = Enum.GetValues<ComputeBackend>();
 
     public string BackendRestartNotice => "Backend changes take effect after restarting WhisperDesk.";
@@ -164,6 +191,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool CanDownloadCudaPack => !IsCudaPackInstalled && !IsCudaPackBusy;
 
     public bool CanRemoveCudaPack => IsCudaPackInstalled && !IsCudaPackBusy;
+
+    public bool CanCheckForUpdates => !IsUpdateBusy;
+
+    public bool CanDownloadAndInstallUpdate => availableUpdate is not null && !IsUpdateBusy;
 
     public MainWindowViewModel(
         IAudioDeviceService deviceService,
@@ -179,6 +210,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         ITranscriptRepository transcriptRepository,
         IAccelerationManager accelerationManager,
         IAccelerationPackManager accelerationPackManager,
+        IUpdateCredentialStore updateCredentialStore,
+        IUpdateService updateService,
+        AppVersionInfo appVersionInfo,
         TranscriptionViewModel transcription,
         ILogger<MainWindowViewModel> logger)
     {
@@ -195,6 +229,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         this.transcriptRepository = transcriptRepository;
         this.accelerationManager = accelerationManager;
         this.accelerationPackManager = accelerationPackManager;
+        this.updateCredentialStore = updateCredentialStore;
+        this.updateService = updateService;
+        this.appVersionInfo = appVersionInfo;
         Transcription = transcription;
         Transcription.PropertyChanged += OnTranscriptionPropertyChanged;
         this.logger = logger;
@@ -279,8 +316,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public string LogRetentionText => "Diagnostic logs are kept for 14 days and then deleted automatically.";
 
-    public string AppVersion => Assembly.GetExecutingAssembly()
-        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+    public string AppVersion => appVersionInfo.DisplayVersion;
 
     public string OperatingSystemText => System.Runtime.InteropServices.RuntimeInformation.OSDescription;
 
@@ -314,11 +350,23 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             Transcription.GpuDeviceIndex = Math.Max(0, settings.GpuDeviceIndex);
             Transcription.ThreadCount = Math.Max(0, settings.TranscriptionThreadCount);
             Transcription.UseFlashAttention = settings.UseFlashAttention;
+            IncludePrereleaseUpdates = settings.IncludePrereleaseUpdates;
+            CheckForUpdatesOnStartup = settings.CheckForUpdatesOnStartup;
             RefreshAccelerationStatus();
             await RefreshDevicesCoreAsync(usePersistedSelection: true);
             await RefreshApplicationsCoreAsync();
             await RecoverInterruptedRecordingsAsync();
             await RefreshHistoryAsync();
+            var savedToken = await updateCredentialStore.LoadAsync();
+            HasSavedUpdateToken = savedToken is not null;
+            if (CheckForUpdatesOnStartup && savedToken is not null)
+            {
+                await CheckForUpdatesCoreAsync(savedToken);
+            }
+            else if (HasSavedUpdateToken)
+            {
+                UpdateStatusText = "GitHub token saved. Update checks are manual unless startup checks are enabled.";
+            }
             if (!IsSupportedOperatingSystem)
             {
                 ErrorMessage = PlatformMessage;
@@ -479,6 +527,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         settings.GpuDeviceIndex = Math.Max(0, Transcription.GpuDeviceIndex);
         settings.TranscriptionThreadCount = Math.Max(0, Transcription.ThreadCount);
         settings.UseFlashAttention = Transcription.UseFlashAttention;
+        settings.IncludePrereleaseUpdates = IncludePrereleaseUpdates;
+        settings.CheckForUpdatesOnStartup = CheckForUpdatesOnStartup;
     }
 
     [RelayCommand]
@@ -673,6 +723,152 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         PopulateSettingsFromState();
         await settingsStore.SaveAsync(settings);
     }
+
+    public void SetUpdateToken(string token) => pendingUpdateToken = token;
+
+    public async Task SaveUpdateTokenAsync()
+    {
+        if (string.IsNullOrWhiteSpace(pendingUpdateToken))
+        {
+            UpdateStatusText = "Enter a GitHub token before saving.";
+            return;
+        }
+
+        try
+        {
+            await updateCredentialStore.SaveAsync(pendingUpdateToken);
+            pendingUpdateToken = null;
+            HasSavedUpdateToken = true;
+            UpdateStatusText = "GitHub update token saved securely for this Windows user.";
+        }
+        catch (Exception exception)
+        {
+            UpdateStatusText = $"Could not save the GitHub update token: {exception.Message}";
+            logger.LogError(exception, "Could not save the DPAPI-protected update credential");
+        }
+    }
+
+    public async Task ClearUpdateTokenAsync()
+    {
+        try
+        {
+            await updateCredentialStore.ClearAsync();
+            pendingUpdateToken = null;
+            availableUpdate = null;
+            HasSavedUpdateToken = false;
+            UpdateStatusText = "GitHub update token cleared.";
+            OnPropertyChanged(nameof(CanDownloadAndInstallUpdate));
+        }
+        catch (Exception exception)
+        {
+            UpdateStatusText = $"Could not clear the GitHub update token: {exception.Message}";
+            logger.LogError(exception, "Could not clear the DPAPI-protected update credential");
+        }
+    }
+
+    [RelayCommand]
+    private async Task CheckForUpdatesAsync()
+    {
+        var token = await updateCredentialStore.LoadAsync();
+        HasSavedUpdateToken = token is not null;
+        if (token is null)
+        {
+            UpdateStatusText = "Save a GitHub token before checking for updates.";
+            return;
+        }
+
+        await CheckForUpdatesCoreAsync(token);
+    }
+
+    private async Task CheckForUpdatesCoreAsync(string token)
+    {
+        if (IsUpdateBusy)
+        {
+            return;
+        }
+
+        IsUpdateBusy = true;
+        IsUpdateProgressIndeterminate = true;
+        UpdateStatusText = "Checking GitHub Releases…";
+        availableUpdate = null;
+        OnPropertyChanged(nameof(CanDownloadAndInstallUpdate));
+        try
+        {
+            var result = await updateService.CheckAsync(token, IncludePrereleaseUpdates);
+            availableUpdate = result.Release;
+            UpdateStatusText = result.Message;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            UpdateStatusText = $"Update check failed: {exception.Message}";
+            logger.LogError(exception, "Authenticated GitHub update check failed");
+        }
+        finally
+        {
+            IsUpdateBusy = false;
+            IsUpdateProgressIndeterminate = false;
+            OnPropertyChanged(nameof(CanDownloadAndInstallUpdate));
+        }
+    }
+
+    [RelayCommand]
+    private async Task DownloadAndInstallUpdateAsync()
+    {
+        if (!CanDownloadAndInstallUpdate || availableUpdate is null)
+        {
+            return;
+        }
+
+        var token = await updateCredentialStore.LoadAsync();
+        HasSavedUpdateToken = token is not null;
+        if (token is null)
+        {
+            UpdateStatusText = "The saved GitHub token is missing. Save it again before downloading.";
+            return;
+        }
+
+        var release = availableUpdate;
+        updateOperation = new CancellationTokenSource();
+        IsUpdateBusy = true;
+        IsUpdateProgressIndeterminate = true;
+        UpdateProgress = 0;
+        UpdateStatusText = $"Downloading WhisperDesk {release.DisplayVersion}…";
+        try
+        {
+            var progress = new Progress<ModelDownloadProgress>(value =>
+            {
+                IsUpdateProgressIndeterminate = value.Fraction is null;
+                UpdateProgress = value.Fraction ?? 0;
+                UpdateStatusText = value.TotalBytes is > 0
+                    ? $"Downloading WhisperDesk {release.DisplayVersion} · {value.Fraction:P0}"
+                    : $"Downloading WhisperDesk {release.DisplayVersion} · {value.BytesReceived / (1024d * 1024):0.0} MB";
+            });
+            var installer = await updateService.DownloadAsync(release, token, progress, updateOperation.Token);
+            UpdateStatusText = "Installer verified. Closing WhisperDesk to install the update…";
+            updateService.LaunchInstaller(installer);
+            Application.Current?.Shutdown();
+        }
+        catch (OperationCanceledException)
+        {
+            UpdateStatusText = "Update download canceled.";
+        }
+        catch (Exception exception)
+        {
+            UpdateStatusText = $"Update installation failed: {exception.Message}";
+            logger.LogError(exception, "WhisperDesk update download or installer handoff failed");
+        }
+        finally
+        {
+            updateOperation.Dispose();
+            updateOperation = null;
+            IsUpdateBusy = false;
+            IsUpdateProgressIndeterminate = false;
+            OnPropertyChanged(nameof(CanDownloadAndInstallUpdate));
+        }
+    }
+
+    [RelayCommand]
+    private void CancelUpdateDownload() => updateOperation?.Cancel();
 
     [RelayCommand]
     private async Task DownloadCudaPackAsync()
@@ -966,6 +1162,13 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanRemoveCudaPack));
     }
 
+    partial void OnIsUpdateBusyChanged(bool value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(CanCheckForUpdates));
+        OnPropertyChanged(nameof(CanDownloadAndInstallUpdate));
+    }
+
     partial void OnCurrentRecordingChanged(RecordingCatalogItem? value)
     {
         _ = value;
@@ -1219,6 +1422,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         cudaPackOperation?.Cancel();
         cudaPackOperation?.Dispose();
         cudaPackOperation = null;
+        updateOperation?.Cancel();
+        updateOperation?.Dispose();
+        updateOperation = null;
         Transcription.PropertyChanged -= OnTranscriptionPropertyChanged;
         uiTimer.Stop();
         GC.SuppressFinalize(this);

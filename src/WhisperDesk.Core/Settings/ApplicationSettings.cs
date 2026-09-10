@@ -36,6 +36,10 @@ public sealed class ApplicationSettings
 
     public bool UseFlashAttention { get; set; }
 
+    public bool IncludePrereleaseUpdates { get; set; }
+
+    public bool CheckForUpdatesOnStartup { get; set; }
+
     public double? WindowWidth { get; set; }
 
     public double? WindowHeight { get; set; }

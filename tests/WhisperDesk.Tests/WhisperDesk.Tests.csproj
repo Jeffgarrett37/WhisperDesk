@@ -12,6 +12,7 @@
     <ProjectReference Include="..\..\src\WhisperDesk.Audio\WhisperDesk.Audio.csproj" />
     <ProjectReference Include="..\..\src\WhisperDesk.Core\WhisperDesk.Core.csproj" />
     <ProjectReference Include="..\..\src\WhisperDesk.Transcription\WhisperDesk.Transcription.csproj" />
+    <ProjectReference Include="..\..\src\WhisperDesk.Update\WhisperDesk.Update.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio">

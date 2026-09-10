@@ -28,6 +28,14 @@ public sealed class InstallerDefinitionTests
             line.Contains(@"%LOCALAPPDATA%\WhisperDesk", StringComparison.OrdinalIgnoreCase));
     }
 
+    [Fact]
+    public void Installer_UsesTheApplicationSingleInstanceMutexForUpgrades()
+    {
+        var content = File.ReadAllText(GetInstallerPath());
+
+        Assert.Contains("AppMutex=WhisperDesk.SingleInstance.v1", content, StringComparison.Ordinal);
+    }
+
     private static string GetInstallerPath() =>
         Path.Combine(FindRepositoryRoot(), "installer", "WhisperDesk.iss");
 

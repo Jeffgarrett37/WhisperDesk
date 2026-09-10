@@ -15,6 +15,7 @@ AppId={{E67E694A-20F1-4870-9F20-529EE6904C04}
 AppName=WhisperDesk
 AppVersion={#AppVersion}
 AppPublisher=WhisperDesk
+AppMutex=WhisperDesk.SingleInstance.v1
 VersionInfoVersion={#AppVersionNumeric}
 DefaultDirName={autopf}\WhisperDesk
 DefaultGroupName=WhisperDesk

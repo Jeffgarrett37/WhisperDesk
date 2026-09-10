@@ -11,6 +11,7 @@ using WhisperDesk.Core.Settings;
 using WhisperDesk.Transcription;
 using WhisperDesk.Transcription.Acceleration;
 using WhisperDesk.Transcription.Models;
+using WhisperDesk.Update;
 
 namespace WhisperDesk.Tests;
 
@@ -224,6 +225,54 @@ internal sealed class InMemorySettingsStore : ISettingsStore
         settings = value;
         return Task.CompletedTask;
     }
+}
+
+internal sealed class InMemoryUpdateCredentialStore : IUpdateCredentialStore
+{
+    public string? Token { get; private set; }
+
+    public Task<string?> LoadAsync(CancellationToken cancellationToken = default) => Task.FromResult(Token);
+
+    public Task SaveAsync(string token, CancellationToken cancellationToken = default)
+    {
+        Token = token;
+        return Task.CompletedTask;
+    }
+
+    public Task ClearAsync(CancellationToken cancellationToken = default)
+    {
+        Token = null;
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class StubUpdateService : IUpdateService
+{
+    public UpdateCheckResult CheckResult { get; set; } = new(null, "Up to date.");
+
+    public int CheckCalls { get; private set; }
+
+    public string? LastToken { get; private set; }
+
+    public bool? LastIncludePrereleases { get; private set; }
+
+    public Task<UpdateCheckResult> CheckAsync(string token, bool includePrereleases, CancellationToken cancellationToken = default)
+    {
+        CheckCalls++;
+        LastToken = token;
+        LastIncludePrereleases = includePrereleases;
+        return Task.FromResult(CheckResult);
+    }
+
+    public Task<UpdateInstaller> DownloadAsync(
+        UpdateRelease release,
+        string token,
+        IProgress<ModelDownloadProgress>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        throw new InvalidOperationException("Update download is not available in this test double.");
+
+    public void LaunchInstaller(UpdateInstaller installer) =>
+        throw new InvalidOperationException("Installer launch is not available in this test double.");
 }
 
 internal sealed class StubModelManager : IModelManager

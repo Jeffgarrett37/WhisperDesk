@@ -1,6 +1,7 @@
 using WhisperDesk.Core.Models;
 using WhisperDesk.Core.Settings;
 using WhisperDesk.Core.Storage;
+using WhisperDesk.Update;
 
 namespace WhisperDesk.Tests;
 
@@ -42,11 +43,15 @@ public sealed class SettingsTests
         {
             DefaultExportFormat = "Markdown",
             RecoverInterruptedRecordingsOnStartup = false,
+            IncludePrereleaseUpdates = true,
+            CheckForUpdatesOnStartup = true,
         });
         var actual = await store.LoadAsync();
 
         Assert.Equal("Markdown", actual.DefaultExportFormat);
         Assert.False(actual.RecoverInterruptedRecordingsOnStartup);
+        Assert.True(actual.IncludePrereleaseUpdates);
+        Assert.True(actual.CheckForUpdatesOnStartup);
     }
 
     [Fact]
@@ -65,6 +70,22 @@ public sealed class SettingsTests
         Assert.Equal(0, actual.GpuDeviceIndex);
         Assert.Equal(0, actual.TranscriptionThreadCount);
         Assert.False(actual.UseFlashAttention);
+        Assert.False(actual.IncludePrereleaseUpdates);
+        Assert.False(actual.CheckForUpdatesOnStartup);
+    }
+
+    [Fact]
+    public async Task SettingsFile_NeverContainsUpdateCredential()
+    {
+        using var temporary = new TemporaryDirectory();
+        var paths = new AppDataPaths(temporary.Path);
+        await new DpapiUpdateCredentialStore(paths).SaveAsync("settings-must-not-leak-this-token");
+        await new JsonSettingsStore(paths).SaveAsync(new ApplicationSettings { IncludePrereleaseUpdates = true });
+
+        var json = await File.ReadAllTextAsync(paths.SettingsFile);
+
+        Assert.DoesNotContain("settings-must-not-leak-this-token", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("token", json, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

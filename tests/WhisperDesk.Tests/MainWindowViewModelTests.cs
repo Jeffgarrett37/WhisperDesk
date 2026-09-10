@@ -6,6 +6,7 @@ using WhisperDesk.Core.Storage;
 using WhisperDesk.Transcription;
 using WhisperDesk.Transcription.Acceleration;
 using WhisperDesk.Transcription.Models;
+using WhisperDesk.Update;
 
 namespace WhisperDesk.Tests;
 
@@ -303,6 +304,41 @@ public sealed class MainWindowViewModelTests
     }
 
     [Fact]
+    public async Task CopyDiagnostics_NeverContainsSavedUpdateToken()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ViewModel.InitializeAsync();
+        fixture.ViewModel.SetUpdateToken("diagnostics-must-not-leak-this-token");
+        await fixture.ViewModel.SaveUpdateTokenAsync();
+
+        fixture.ViewModel.CopyDiagnosticsCommand.Execute(null);
+
+        Assert.DoesNotContain("diagnostics-must-not-leak-this-token", fixture.Clipboard.LastText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UpdateToken_SaveCheckAndClear_UsesCredentialStoreWithoutExposingToken()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ViewModel.InitializeAsync();
+        fixture.ViewModel.IncludePrereleaseUpdates = true;
+        fixture.ViewModel.SetUpdateToken("private-repo-token");
+
+        await fixture.ViewModel.SaveUpdateTokenAsync();
+        await fixture.ViewModel.CheckForUpdatesCommand.ExecuteAsync(null);
+
+        Assert.True(fixture.ViewModel.HasSavedUpdateToken);
+        Assert.Equal("private-repo-token", fixture.CredentialStore.Token);
+        Assert.Equal("private-repo-token", fixture.UpdateService.LastToken);
+        Assert.True(fixture.UpdateService.LastIncludePrereleases);
+
+        await fixture.ViewModel.ClearUpdateTokenAsync();
+
+        Assert.False(fixture.ViewModel.HasSavedUpdateToken);
+        Assert.Null(fixture.CredentialStore.Token);
+    }
+
+    [Fact]
     public async Task StopRecording_AutoTranscribe_FiresWhenEnabledAndModelInstalled()
     {
         await using var fixture = await Fixture.CreateAsync();
@@ -365,6 +401,8 @@ public sealed class MainWindowViewModelTests
             FakeRecordingRecoveryService recoveryService,
             FakeClipboardService clipboard,
             StubRecordingService recordingService,
+            InMemoryUpdateCredentialStore credentialStore,
+            StubUpdateService updateService,
             MainWindowViewModel viewModel)
         {
             Temporary = temporary;
@@ -375,6 +413,8 @@ public sealed class MainWindowViewModelTests
             RecoveryService = recoveryService;
             Clipboard = clipboard;
             RecordingService = recordingService;
+            CredentialStore = credentialStore;
+            UpdateService = updateService;
             ViewModel = viewModel;
         }
 
@@ -393,6 +433,10 @@ public sealed class MainWindowViewModelTests
         public FakeClipboardService Clipboard { get; }
 
         public StubRecordingService RecordingService { get; }
+
+        public InMemoryUpdateCredentialStore CredentialStore { get; }
+
+        public StubUpdateService UpdateService { get; }
 
         public MainWindowViewModel ViewModel { get; }
 
@@ -419,6 +463,8 @@ public sealed class MainWindowViewModelTests
                 NullLogger<TranscriptionViewModel>.Instance);
 
             var recordingService = new StubRecordingService();
+            var credentialStore = new InMemoryUpdateCredentialStore();
+            var updateService = new StubUpdateService();
             var viewModel = new MainWindowViewModel(
                 new NoOpAudioDeviceService(),
                 new NoOpProcessApplicationService(),
@@ -433,10 +479,13 @@ public sealed class MainWindowViewModelTests
                 transcriptRepository,
                 new WhisperAccelerationManager(appDataPaths),
                 new StubAccelerationPackManager(),
+                credentialStore,
+                updateService,
+                AppVersionInfo.FromString("0.2.0-beta.1+test"),
                 transcription,
                 NullLogger<MainWindowViewModel>.Instance);
 
-            return Task.FromResult(new Fixture(temporary, storage, importService, dialogService, playback, recoveryService, clipboard, recordingService, viewModel));
+            return Task.FromResult(new Fixture(temporary, storage, importService, dialogService, playback, recoveryService, clipboard, recordingService, credentialStore, updateService, viewModel));
         }
 
         public async Task<RecordingCatalogItem> CreateCompletedRecordingAsync(string name, DateTimeOffset? createdAt = null)

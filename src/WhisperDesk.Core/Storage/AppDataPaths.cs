@@ -12,6 +12,7 @@ public sealed class AppDataPaths
         LogsDirectory = Path.Combine(RootDirectory, "Logs");
         RuntimesDirectory = Path.Combine(RootDirectory, "Runtimes");
         UpdatesDirectory = Path.Combine(RootDirectory, "Updates");
+        UpdateTokenFile = Path.Combine(RootDirectory, "update-token.bin");
         SettingsFile = Path.Combine(RootDirectory, "settings.json");
     }
 
@@ -28,6 +29,9 @@ public sealed class AppDataPaths
 
     /// <summary>Downloaded installer payloads staged by the in-app updater.</summary>
     public string UpdatesDirectory { get; }
+
+    /// <summary>DPAPI-protected credential used only for authenticated update requests.</summary>
+    public string UpdateTokenFile { get; }
 
     public string SettingsFile { get; }
 

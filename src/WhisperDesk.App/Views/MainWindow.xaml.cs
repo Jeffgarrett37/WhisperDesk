@@ -16,6 +16,21 @@ public partial class MainWindow : Window
         InitializeComponent();
     }
 
+    private async void OnSaveUpdateTokenClick(object sender, RoutedEventArgs e)
+    {
+        _ = sender;
+        viewModel.SetUpdateToken(UpdateTokenPasswordBox.Password);
+        await viewModel.SaveUpdateTokenAsync();
+        UpdateTokenPasswordBox.Clear();
+    }
+
+    private async void OnClearUpdateTokenClick(object sender, RoutedEventArgs e)
+    {
+        _ = sender;
+        UpdateTokenPasswordBox.Clear();
+        await viewModel.ClearUpdateTokenAsync();
+    }
+
     private async void OnClosing(object? sender, CancelEventArgs e)
     {
         if (closeApproved)
