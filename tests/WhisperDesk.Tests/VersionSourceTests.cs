@@ -8,7 +8,7 @@ public sealed partial class VersionSourceTests
     [Fact]
     public void DirectoryBuildProps_IsTheOnlyApplicationVersionSource()
     {
-        var repositoryRoot = FindRepositoryRoot();
+        var repositoryRoot = RepositoryPaths.Root;
         var propsPath = Path.Combine(repositoryRoot, "Directory.Build.props");
         var document = XDocument.Load(propsPath);
         var version = document.Descendants("Version").Single().Value;
@@ -31,20 +31,6 @@ public sealed partial class VersionSourceTests
             .ToArray();
 
         Assert.Equal([Path.GetFullPath(propsPath)], versionDefinitions);
-    }
-
-    private static string FindRepositoryRoot()
-    {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "Directory.Build.props")))
-            {
-                return directory.FullName;
-            }
-        }
-
-        throw new DirectoryNotFoundException(
-            $"Could not find the repository root above '{AppContext.BaseDirectory}'.");
     }
 
     private static IEnumerable<string> EnumerateBuildDefinitionFiles(string repositoryRoot)

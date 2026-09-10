@@ -55,7 +55,7 @@ public sealed class ReleaseWorkflowTests
     }
 
     private static string GetReleaseWorkflowPath() =>
-        Path.Combine(FindRepositoryRoot(), ".github", "workflows", "release.yml");
+        Path.Combine(RepositoryPaths.Root, ".github", "workflows", "release.yml");
 
     private static string GetSection(string content, string startMarker, string? endMarker)
     {
@@ -72,17 +72,4 @@ public sealed class ReleaseWorkflowTests
         return content[start..end];
     }
 
-    private static string FindRepositoryRoot()
-    {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "Directory.Build.props")))
-            {
-                return directory.FullName;
-            }
-        }
-
-        throw new DirectoryNotFoundException(
-            $"Could not find the repository root above '{AppContext.BaseDirectory}'.");
-    }
 }
