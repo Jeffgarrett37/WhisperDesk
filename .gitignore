@@ -1,5 +1,10 @@
 .vs/
 .idea/
+# Per-developer Claude Code settings. Never committed; each developer owns their own.
+# This is also covered by the developer's global gitignore, but it is stated here so the
+# rule is discoverable from inside the repository. Do not broaden this to `.claude/` —
+# shared config such as .claude/settings.json may be committed deliberately later.
+.claude/settings.local.json
 .dotnet/
 **/bin/
 **/obj/

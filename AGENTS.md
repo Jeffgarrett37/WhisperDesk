@@ -53,6 +53,7 @@ Dependency injection uses `Microsoft.Extensions.Hosting`. Local structured logs 
 - `Directory.Build.props` is the only canonical application-version source. Do not duplicate a version string in UI, scripts, installer, or workflows.
 - Package versions belong in `Directory.Packages.props`; use stable releases and verify APIs before coding.
 - Do not commit `bin`, `obj`, `.dotnet`, `artifacts`, `dist`, models, recordings, logs, secrets, certificates, or `.part` files. The only permitted committed binary is `src/WhisperDesk.App/Assets/whisperdesk.ico`, reproducible from `tools/WhisperDesk.IconGenerator`.
+- `.claude/` is user-owned: never commit or delete anything beneath it, and never run `git clean -fdx` or `git clean -fX` in this repository.
 - The root ignores `/models/` and `/recordings/` only. Never broaden those patterns to `models/` or `recordings/`; Windows Git would hide legitimate `src/**/Models` source directories.
 - Remote: `origin` is the private repository `https://github.com/Jeffgarrett37/WhisperDesk` on branch `main`.
 - The user authorized normal pushes of WhisperDesk commits and the eventual beta tag. Never force-push or rewrite published history.
