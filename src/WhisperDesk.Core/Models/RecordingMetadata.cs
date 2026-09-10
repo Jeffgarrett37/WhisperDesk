@@ -29,7 +29,7 @@ public sealed class ImportedAudioMetadata
 {
     public required string OriginalFileName { get; init; }
 
-    public required string ManagedFile { get; init; }
+    public string? ManagedFile { get; init; }
 
     public required string Extension { get; init; }
 }

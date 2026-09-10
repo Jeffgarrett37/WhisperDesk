@@ -151,6 +151,54 @@ public sealed class TranscriptionViewModelTests
     }
 
     [Fact]
+    public async Task TranscribeAsync_ImportedVideoUsesNormalizedMixPath()
+    {
+        using var temporary = new TemporaryDirectory();
+        var paths = new AppDataPaths(temporary.Path);
+        var storage = new RecordingStorage(paths);
+        var session = await storage.CreateSessionAsync(DateTimeOffset.Now);
+        var metadata = new RecordingMetadata
+        {
+            Id = session.Id,
+            CreatedAt = DateTimeOffset.Now,
+            State = RecordingState.Completed,
+            DurationMs = 1_000,
+            MixFile = "mix.wav",
+            Microphone = new MicrophoneMetadata(),
+            ComputerAudio = new ComputerAudioMetadata { Mode = ComputerAudioMode.None },
+            ImportedAudio = new ImportedAudioMetadata
+            {
+                OriginalFileName = "video.mp4",
+                ManagedFile = null,
+                Extension = ".mp4",
+            },
+        };
+        await File.WriteAllBytesAsync(session.MixFile, [0]);
+        await storage.SaveMetadataAsync(session, metadata);
+        var recording = new RecordingCatalogItem(session.DirectoryPath, metadata);
+        var engine = new CapturingTranscriptionEngine();
+        var viewModel = new TranscriptionViewModel(
+            new StubModelManager(),
+            engine,
+            new TranscriptRepository(),
+            new TranscriptExporter(),
+            new FakePlaybackService(),
+            new FakeDesktopDialogService(),
+            new FakeClipboardService(),
+            new WhisperAccelerationManager(paths),
+            NullLogger<TranscriptionViewModel>.Instance);
+
+        await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
+        await viewModel.TranscribeCommand.ExecuteAsync(null);
+
+        Assert.NotNull(engine.Request);
+        Assert.Equal(recording.MixPath, engine.Request.MicrophonePath);
+        Assert.Null(engine.Request.ComputerPath);
+        Assert.Equal(TranscriptSource.Imported, engine.Request.SingleTrackSource);
+        viewModel.Dispose();
+    }
+
+    [Fact]
     public async Task DownloadAsync_RecordingSwitchedMidDownload_PreservesNewSelectionAndStatus()
     {
         using var temporary = new TemporaryDirectory();
@@ -269,6 +317,28 @@ public sealed class TranscriptionViewModelTests
             ViewModel.Dispose();
             Temporary.Dispose();
             return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class CapturingTranscriptionEngine : ITranscriptionEngine
+    {
+        public TranscriptionRequest? Request { get; private set; }
+
+        public Task<Transcript> TranscribeAsync(
+            TranscriptionRequest request,
+            IProgress<TranscriptionProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            Request = request;
+            return Task.FromResult(new Transcript
+            {
+                RecordingId = request.RecordingId,
+                GeneratedAt = DateTimeOffset.Now,
+                Model = request.Model,
+                Language = request.Language,
+                DurationMs = (long)request.Duration.TotalMilliseconds,
+                Status = TranscriptStatus.Complete,
+            });
         }
     }
 }

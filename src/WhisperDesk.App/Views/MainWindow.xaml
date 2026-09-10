@@ -63,9 +63,9 @@
                     <ComboBox Margin="0,8,0,0" ItemsSource="{Binding SortOrders}" DisplayMemberPath="DisplayName"
                               SelectedValuePath="Order" SelectedValue="{Binding LibrarySortOrder}"
                               AutomationProperties.Name="Sort recordings" ToolTip="Sort the recording library" />
-                    <Button Content="Import audio…" Command="{Binding ImportRecordingCommand}" IsEnabled="{Binding CanImportRecording}"
+                    <Button Content="Import audio or video…" Command="{Binding ImportRecordingCommand}" IsEnabled="{Binding CanImportRecording}"
                             Margin="0,8,0,0" HorizontalContentAlignment="Center"
-                            AutomationProperties.Name="Import audio file" ToolTip="Import a WAV or MP3 file (Ctrl+I)" />
+                            AutomationProperties.Name="Import audio or video file" ToolTip="Import a WAV, MP3, MP4, M4A, MOV, AAC, WMA, or FLAC file (Ctrl+I)" />
                 </StackPanel>
 
                 <ListBox Grid.Row="3" ItemsSource="{Binding Recordings}" Background="Transparent" BorderThickness="0"

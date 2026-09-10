@@ -12,7 +12,11 @@ public sealed class RecordingImportService(
 {
     private const int SampleRate = 48_000;
     private const int Channels = 2;
-    private static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase) { ".wav", ".mp3" };
+    private static readonly HashSet<string> AudioExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".wav", ".mp3", ".m4a", ".aac", ".wma", ".flac",
+    };
+    private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase) { ".mp4", ".mov" };
 
     public async Task<RecordingCatalogItem> ImportAsync(
         string sourcePath,
@@ -22,19 +26,21 @@ public sealed class RecordingImportService(
         var source = Path.GetFullPath(sourcePath);
         if (!File.Exists(source))
         {
-            throw new FileNotFoundException("The selected audio file does not exist.", source);
+            throw new FileNotFoundException("The selected audio or video file does not exist.", source);
         }
 
         var extension = Path.GetExtension(source);
-        if (!SupportedExtensions.Contains(extension))
+        if (!AudioExtensions.Contains(extension) && !VideoExtensions.Contains(extension))
         {
-            throw new NotSupportedException("WhisperDesk imports WAV and MP3 audio in this release.");
+            throw new NotSupportedException("WhisperDesk imports WAV, MP3, MP4, M4A, MOV, AAC, WMA, and FLAC files.");
         }
 
         var createdAt = DateTimeOffset.Now;
         var paths = await storage.CreateSessionAsync(createdAt, cancellationToken).ConfigureAwait(false);
-        var managedFileName = "import" + extension.ToLowerInvariant();
-        var managedPath = Path.Combine(paths.DirectoryPath, managedFileName);
+        var isVideo = VideoExtensions.Contains(extension);
+        var managedFileName = isVideo ? null : "import" + extension.ToLowerInvariant();
+        var managedPath = managedFileName is null ? null : Path.Combine(paths.DirectoryPath, managedFileName);
+        var temporaryMixPath = paths.MixFile + ".part";
         var metadata = new RecordingMetadata
         {
             Id = paths.Id,
@@ -54,20 +60,24 @@ public sealed class RecordingImportService(
 
         try
         {
-            await using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
-            await using (var output = new FileStream(managedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, FileOptions.Asynchronous))
+            var mixSource = source;
+            if (managedPath is not null)
             {
+                await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                await using var output = new FileStream(managedPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, FileOptions.Asynchronous);
                 await input.CopyToAsync(output, 128 * 1024, cancellationToken).ConfigureAwait(false);
                 await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+                mixSource = managedPath;
             }
 
-            var duration = await CreateMixAsync(managedPath, paths.MixFile, cancellationToken).ConfigureAwait(false);
+            var duration = await CreateMixAsync(mixSource, temporaryMixPath, cancellationToken).ConfigureAwait(false);
+            File.Move(temporaryMixPath, paths.MixFile);
             metadata.DurationMs = (long)Math.Round(duration.TotalMilliseconds);
             metadata.MixFile = Path.GetFileName(paths.MixFile);
             metadata.State = RecordingState.Completed;
             await storage.SaveMetadataAsync(paths, metadata, cancellationToken).ConfigureAwait(false);
             logger.LogInformation(
-                "Imported audio {OriginalFileName} into recording {RecordingId}; duration {DurationMs} ms",
+                "Imported media {OriginalFileName} into recording {RecordingId}; duration {DurationMs} ms",
                 metadata.ImportedAudio.OriginalFileName,
                 metadata.Id,
                 metadata.DurationMs);
@@ -75,10 +85,16 @@ public sealed class RecordingImportService(
         }
         catch (Exception exception)
         {
+            File.Delete(temporaryMixPath);
+            if (managedPath is not null)
+            {
+                File.Delete(managedPath);
+            }
+
             metadata.State = RecordingState.Error;
             metadata.Errors.Add($"Import failed: {exception.Message}");
             await storage.SaveMetadataAsync(paths, metadata, CancellationToken.None).ConfigureAwait(false);
-            logger.LogError(exception, "Audio import failed for {SourcePath}", source);
+            logger.LogError(exception, "Media import failed for {SourcePath}", source);
             throw;
         }
     }
@@ -94,8 +110,42 @@ public sealed class RecordingImportService(
         string destinationPath,
         CancellationToken cancellationToken)
     {
-        using var reader = new AudioFileReader(sourcePath);
-        ISampleProvider provider = reader;
+        var extension = Path.GetExtension(sourcePath);
+        try
+        {
+            return CreateMixCore(sourcePath, extension, destinationPath, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (NotSupportedException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (!extension.Equals(".wav", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new NotSupportedException(
+                $"WhisperDesk could not decode an audio track from this {extension} file. " +
+                "The file may not contain audio or a required Windows media codec may be unavailable. " +
+                "On Windows N editions, install the Media Feature Pack and try again.",
+                exception);
+        }
+    }
+
+    private static TimeSpan CreateMixCore(
+        string sourcePath,
+        string extension,
+        string destinationPath,
+        CancellationToken cancellationToken)
+    {
+        using WaveStream reader = extension.Equals(".wav", StringComparison.OrdinalIgnoreCase) ||
+                                  extension.Equals(".mp3", StringComparison.OrdinalIgnoreCase)
+            ? new AudioFileReader(sourcePath)
+            : new MediaFoundationReader(sourcePath);
+        ISampleProvider provider = reader is AudioFileReader audioFileReader
+            ? audioFileReader
+            : reader.ToSampleProvider();
         if (provider.WaveFormat.Channels > 2)
         {
             provider = new AveragingMonoSampleProvider(provider);
@@ -125,6 +175,13 @@ public sealed class RecordingImportService(
             cancellationToken.ThrowIfCancellationRequested();
             writer.WriteSamples(buffer, 0, read);
             samplesWritten += read;
+        }
+
+        if (samplesWritten == 0)
+        {
+            throw new NotSupportedException(
+                $"The selected {extension} file does not contain a decodable audio track. " +
+                "On Windows N editions, install the Media Feature Pack if media codecs are unavailable.");
         }
 
         return TimeSpan.FromSeconds(samplesWritten / (double)(SampleRate * Channels));

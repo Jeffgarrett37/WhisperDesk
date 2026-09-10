@@ -16,7 +16,7 @@ WhisperDesk is a native x64 Windows recorder with optional local, post-recording
 ## Architecture
 
 - `WhisperDesk.Core` (`net10.0`) owns domain models, the recording state machine, settings, recording metadata, and storage paths/persistence. It has no WPF or NAudio dependency.
-- `WhisperDesk.Audio` (`net10.0-windows10.0.19041.0`, x64) owns endpoint/process discovery, WASAPI capture, synchronization, incremental WAV writing, final mixing, playback, and managed WAV/MP3 import.
+- `WhisperDesk.Audio` (`net10.0-windows10.0.19041.0`, x64) owns endpoint/process discovery, WASAPI capture, synchronization, incremental WAV writing, final mixing, playback, and managed audio/video import.
 - `WhisperDesk.Transcription` (`net10.0-windows10.0.19041.0`, x64) owns model management, preprocessing, Whisper.net inference, transcript merge/persistence, and export formatting.
 - `WhisperDesk.App` is the WPF/MVVM shell. ViewModels may coordinate services but capture, persistence, and inference implementation must stay out of code-behind.
 - `WhisperDesk.Tests` contains audio-independent xUnit tests. Normal tests must not require audio hardware or download a Whisper model.

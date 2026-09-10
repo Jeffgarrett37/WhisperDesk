@@ -10,7 +10,7 @@ public sealed record RecordingCatalogItem(string DirectoryPath, RecordingMetadat
         ? Metadata.ImportedAudio?.OriginalFileName ?? $"Recording {Metadata.CreatedAt.LocalDateTime:g}"
         : Metadata.Name;
 
-    public string? ImportedAudioPath => Metadata.ImportedAudio is null
+    public string? ImportedAudioPath => string.IsNullOrWhiteSpace(Metadata.ImportedAudio?.ManagedFile)
         ? null
         : Path.Combine(DirectoryPath, Metadata.ImportedAudio.ManagedFile);
 }

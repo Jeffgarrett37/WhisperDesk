@@ -12,8 +12,8 @@ public sealed class DesktopDialogService : IDesktopDialogService
     {
         var dialog = new OpenFileDialog
         {
-            Title = "Import audio",
-            Filter = "Supported audio (*.wav;*.mp3)|*.wav;*.mp3|Wave audio (*.wav)|*.wav|MP3 audio (*.mp3)|*.mp3",
+            Title = "Import audio or video",
+            Filter = "Supported media (*.wav;*.mp3;*.mp4;*.m4a;*.mov;*.aac;*.wma;*.flac)|*.wav;*.mp3;*.mp4;*.m4a;*.mov;*.aac;*.wma;*.flac|Audio files (*.wav;*.mp3;*.m4a;*.aac;*.wma;*.flac)|*.wav;*.mp3;*.m4a;*.aac;*.wma;*.flac|Video files (*.mp4;*.mov)|*.mp4;*.mov",
             Multiselect = false,
             CheckFileExists = true,
         };

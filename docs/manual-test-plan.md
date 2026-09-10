@@ -304,17 +304,17 @@ Subjective check: UI clearly transitions from finalization to transcription.
 
 Record: stop/finalization/inference timestamps, no-model behavior, PASS/FAIL.
 
-### I1 — Real MP3 import [BLOCKING]
+### I1 — Real MP3 and MP4 import [BLOCKING]
 
-Preconditions: Obtain a real known-good MP3 with audible content; record original size and duration.
+Preconditions: Obtain a real known-good MP3 and an MP4 with audible speech; record original sizes and durations.
 
-Steps: Import, play the managed recording, and transcribe if a model is installed.
+Steps: Import and play both recordings, then transcribe both if a model is installed. Inspect each recording directory after the imports.
 
-Objective check: metadata references a byte-identical managed `import.mp3`; `mix.wav` is 48 kHz stereo float; the verifier exits 0; mix duration is within 0.5 s of source and peak exceeds -60 dBFS.
+Objective check: MP3 metadata references a byte-identical managed `import.mp3`; MP4 metadata has no managed-file reference and no video copy exists in the recording directory; each `mix.wav` is 48 kHz stereo float; the verifier exits 0; mix duration is within 0.5 s of its source and peak exceeds -60 dBFS.
 
-Subjective check: Playback is intelligible without obvious decode artifacts.
+Subjective check: Playback and any transcripts are intelligible without obvious decode artifacts.
 
-Record: source/managed SHA and sizes, durations/level, verifier exit, PASS/FAIL.
+Record: source/managed SHA and sizes, absence of an MP4 copy, durations/levels, verifier exits, PASS/FAIL.
 
 ## Desktop behavior and packaging
 

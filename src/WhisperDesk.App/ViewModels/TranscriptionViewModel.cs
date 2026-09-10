@@ -259,9 +259,9 @@ public partial class TranscriptionViewModel(
         try
         {
             var metadata = recording.Metadata;
-            var importedPath = recording.ImportedAudioPath;
-            var microphonePath = importedPath ?? ResolveSourcePath(recording.DirectoryPath, metadata.Microphone.File);
-            var computerPath = importedPath is null
+            var isImported = metadata.ImportedAudio is not null;
+            var microphonePath = isImported ? recording.MixPath : ResolveSourcePath(recording.DirectoryPath, metadata.Microphone.File);
+            var computerPath = !isImported
                 ? ResolveSourcePath(recording.DirectoryPath, metadata.ComputerAudio.File)
                 : null;
             var request = new TranscriptionRequest(
@@ -272,7 +272,7 @@ public partial class TranscriptionViewModel(
                 recording.Duration,
                 SelectedModel.Model,
                 SelectedLanguage,
-                importedPath is null ? TranscriptSource.You : TranscriptSource.Imported,
+                isImported ? TranscriptSource.Imported : TranscriptSource.You,
                 GpuDeviceIndex,
                 ThreadCount,
                 UseFlashAttention);

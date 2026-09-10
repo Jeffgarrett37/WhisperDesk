@@ -16,7 +16,7 @@ All notable user-visible changes to WhisperDesk are documented here.
 - Local post-recording transcription with non-destructive preprocessing, source labels, timestamp merging, partial-result handling, and persisted transcript data.
 - A transcript viewer wired into the completed-recording view: click-to-seek timestamps, in-place segment editing with save, search with next/previous navigation, copy (with or without timestamps), and export to Text, Markdown, SRT, VTT, or JSON.
 - Recording rename and confirmed delete, wired into the completed-recording view.
-- Managed WAV/MP3 import (**Import audio…**) that copies the source file and builds a 48 kHz stereo float playback recording.
+- WAV, MP3, MP4, M4A, MOV, AAC, WMA, and FLAC import (**Import audio or video…**) that builds a 48 kHz stereo float playback recording; audio sources receive byte-identical managed copies while video containers are decoded in place without copying the video.
 - Recording-library search by name, newest/oldest sorting, and a per-recording transcription-status label in the sidebar.
 - Automatic crash recovery: a recording interrupted by a hard termination is repaired on the next launch (stale WAV headers fixed, `mix.wav` regenerated from the existing synchronized mixer), marked **Recovered** in the library, and reported with a one-line notice. Can be disabled in settings.
 - A **Settings** screen (sidebar footer): default transcription model/language, automatic transcription after a recording finishes, default library sort order, default transcript export format, crash-recovery toggle, storage-folder shortcuts with **Open folder** buttons, a **Copy diagnostics** button, and an About section (version, OS, architecture, license status).
@@ -36,6 +36,7 @@ All notable user-visible changes to WhisperDesk are documented here.
 
 ### Fixed
 
+- Dropdown menus now use dark popup chrome and readable item foreground, selection, hover, and disabled states instead of the white-on-white WPF defaults.
 - Manual release dry runs cannot publish even when dispatched against a tag reference; release creation now requires both a tag ref and a tag-push event.
 - `AutomaticallyTranscribeAfterRecording` is now actually honored — it was previously a persisted setting that nothing read. It only runs after a recording finishes and only when a model is already installed.
 - Deleting a recording no longer races an in-flight transcription of it; delete now waits for the transcription to actually stop, and the Delete button disables while a transcription is running.
@@ -48,6 +49,6 @@ All notable user-visible changes to WhisperDesk are documented here.
 ### Known limitations of this beta
 
 - Binaries and installers are unsigned, so Windows SmartScreen may warn.
-- MP3 import is implemented but remains untested against a real MP3.
+- Real-world media import remains subject to the manual acceptance gate, including MP3 copy integrity and MP4 audio extraction on the target Windows codecs.
 - Real hardware capture and long-duration synchronization remain unvalidated in the build environment.
 - Model-download progress may remain indeterminate when the server response exposes no total length.

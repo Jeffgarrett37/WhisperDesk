@@ -11,7 +11,7 @@ It follows a record-first workflow: capture reliable, source-separated audio fir
 - Preserve `mic.wav`, `computer.wav`, and a conservative `mix.wav` playback file.
 - Browse, search, and sort (newest/oldest) completed recordings in the library sidebar, with a per-recording transcription-status label.
 - Rename a recording, or delete it after a confirmation prompt.
-- Import an existing WAV or MP3 file into the managed recording library.
+- Import WAV, MP3, MP4, M4A, MOV, AAC, WMA, or FLAC media into the managed recording library; video imports extract audio only.
 - Play completed recordings, click a transcript timestamp to seek playback.
 - Run local post-recording transcription with separately labeled `You` and `Computer` segments.
 - Use bundled Vulkan acceleration (with CPU fallback), or optionally install the local CUDA 13 runtime pack.
@@ -29,7 +29,7 @@ It follows a record-first workflow: capture reliable, source-separated audio fir
 | `Ctrl+S` | Stop recording |
 | `Ctrl+P` | Play / pause playback |
 | `Ctrl+N` | New recording |
-| `Ctrl+I` | Import audio |
+| `Ctrl+I` | Import audio or video |
 | `F1` | Open settings |
 
 ## Screenshots
@@ -52,7 +52,7 @@ The beta is unsigned and may show a Windows SmartScreen warning. Uninstalling th
 3. Choose **None**, **All system audio**, or **Specific application** for computer audio.
 4. Select **Record**, then **Stop** when finished.
 5. Play the mixed recording from the completed-recording view, or select an earlier one from the searchable, sortable recording library in the sidebar.
-6. Rename or delete a recording from the completed-recording view, or import an existing WAV/MP3 file with **Import audio…**.
+6. Rename or delete a recording from the completed-recording view, or import a supported audio/video file with **Import audio or video…**.
 7. Download/select a local model and select **Transcribe**.
 8. Search the transcript, click a timestamp to seek playback, edit segment text and **Save edits**, or **Copy**/**Export** the transcript.
 9. Open **Settings** (sidebar footer or `F1`) to set defaults, choose acceleration, manage models, configure authenticated updates, reach storage folders, or copy diagnostics.
