@@ -6,7 +6,11 @@
     <PlatformTarget>x64</PlatformTarget>
     <Platforms>x64</Platforms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\whisperdesk.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\whisperdesk.ico" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\WhisperDesk.Audio\WhisperDesk.Audio.csproj" />
     <ProjectReference Include="..\WhisperDesk.Core\WhisperDesk.Core.csproj" />

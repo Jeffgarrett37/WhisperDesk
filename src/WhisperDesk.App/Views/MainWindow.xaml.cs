@@ -27,7 +27,10 @@ public partial class MainWindow : Window
         IsEnabled = false;
         try
         {
-            await viewModel.ShutdownAsync(ActualWidth, ActualHeight);
+            var restoreBounds = WindowState == WindowState.Normal
+                ? new Rect(Left, Top, ActualWidth, ActualHeight)
+                : RestoreBounds;
+            await viewModel.ShutdownAsync(restoreBounds, WindowState == WindowState.Maximized);
         }
         finally
         {

@@ -98,6 +98,14 @@ Settings are a fourth pane in the existing single-window, boolean-visibility she
 
 Folder opening moved out of `MainWindowViewModel` into `IDesktopDialogService.OpenFolder`/`RevealFile` (with the existing `explorer.exe /select` logic), so the recording **Open folder** command and the three diagnostics folder buttons are all testable through `FakeDesktopDialogService`.
 
+## Shell polish (checkpoint 3)
+
+- **Icon**: `tools/WhisperDesk.IconGenerator` (a standalone console app, deliberately outside `WhisperDesk.sln`) renders `src/WhisperDesk.App/Assets/whisperdesk.ico` with in-box WPF imaging plus a small ICO writer — no NuGet dependency. The committed `.ico` is the single permitted binary asset; the generator is why it stays auditable and reproducible. `WhisperDesk.App.csproj` wires `<ApplicationIcon>` and the window `Icon`.
+- **DPI**: `app.manifest` declares `dpiAwareness = PerMonitorV2` (`dpiAware = true/PM` for downlevel).
+- **Single instance**: a named `Mutex` in `OnStartup`; a second launch sets a named `EventWaitHandle` that a background listener thread in the first instance uses to restore and foreground the window, then exits. This also closes the race where two startups would recover the same interrupted folder.
+- **Shortcuts**: `Window.InputBindings` — `Ctrl+R/S/P/N/I` and `F1`. Bare `Space`/`Delete` are avoided so transcript editing is unaffected.
+- **Window placement**: `WindowLeft`/`WindowTop`/`WindowMaximized` persist alongside width/height. On restore, `MainWindowViewModel` intersects the saved rectangle with `SystemParameters.VirtualScreen*` and only applies it when a usable portion remains visible. `MainWindow` passes `RestoreBounds` (not the maximized bounds) on close.
+
 ## Still out of scope for v0.1
 
 Live transcription, cloud inference, AI summaries, translation workflows, diarization within the computer track, video, accounts, telemetry, and hardware acceleration are not implemented.

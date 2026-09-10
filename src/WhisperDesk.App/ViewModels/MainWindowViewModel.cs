@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
+using System.Windows;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -94,6 +95,15 @@ public partial class MainWindowViewModel : ObservableObject
 
     [ObservableProperty]
     private double windowHeight = 760;
+
+    [ObservableProperty]
+    private double windowLeft = double.NaN;
+
+    [ObservableProperty]
+    private double windowTop = double.NaN;
+
+    [ObservableProperty]
+    private WindowState windowState = WindowState.Normal;
 
     [ObservableProperty]
     private RecordingCatalogItem? currentRecording;
@@ -256,6 +266,7 @@ public partial class MainWindowViewModel : ObservableObject
 
             WindowWidth = settings.WindowWidth is >= 840 ? settings.WindowWidth.Value : 1120;
             WindowHeight = settings.WindowHeight is >= 620 ? settings.WindowHeight.Value : 760;
+            RestoreWindowPlacement();
             ComputerAudioMode = settings.ComputerAudioMode;
             LibrarySortOrder = settings.LibrarySortOrder;
             AutoTranscribeAfterRecording = settings.AutomaticallyTranscribeAfterRecording;
@@ -316,7 +327,7 @@ public partial class MainWindowViewModel : ObservableObject
         }
     }
 
-    public async Task ShutdownAsync(double width, double height)
+    public async Task ShutdownAsync(Rect restoreBounds, bool maximized)
     {
         uiTimer.Stop();
         if (CurrentState is RecordingState.Preparing or RecordingState.Recording or RecordingState.Stopping)
@@ -331,10 +342,44 @@ public partial class MainWindowViewModel : ObservableObject
             }
         }
 
-        settings.WindowWidth = width;
-        settings.WindowHeight = height;
+        if (restoreBounds.Width >= 1 && restoreBounds.Height >= 1 &&
+            !double.IsNaN(restoreBounds.Left) && !double.IsNaN(restoreBounds.Top))
+        {
+            settings.WindowWidth = restoreBounds.Width;
+            settings.WindowHeight = restoreBounds.Height;
+            settings.WindowLeft = restoreBounds.Left;
+            settings.WindowTop = restoreBounds.Top;
+        }
+
+        settings.WindowMaximized = maximized;
         PopulateSettingsFromState();
         await settingsStore.SaveAsync(settings);
+    }
+
+    private void RestoreWindowPlacement()
+    {
+        if (settings.WindowLeft is not { } left || settings.WindowTop is not { } top)
+        {
+            return;
+        }
+
+        var virtualScreen = new Rect(
+            SystemParameters.VirtualScreenLeft,
+            SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth,
+            SystemParameters.VirtualScreenHeight);
+        var candidate = new Rect(left, top, WindowWidth, WindowHeight);
+        candidate.Intersect(virtualScreen);
+
+        // Only restore a saved position that still leaves a usable chunk of the window on a connected
+        // monitor, so a since-disconnected display can never strand the window offscreen.
+        if (candidate.Width >= 200 && candidate.Height >= 150)
+        {
+            WindowLeft = left;
+            WindowTop = top;
+        }
+
+        WindowState = settings.WindowMaximized ? WindowState.Maximized : WindowState.Normal;
     }
 
     private void PopulateSettingsFromState()

@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.IO;
+using System.Threading;
 using System.Windows;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -20,13 +21,34 @@ using WhisperDesk.Transcription;
 
 namespace WhisperDesk.App;
 
-public partial class App : Application
+public partial class App : Application, IDisposable
 {
+    private const string SingleInstanceMutexName = "WhisperDesk.SingleInstance.v1";
+    private const string ActivateEventName = "WhisperDesk.Activate.v1";
+
     private IHost? host;
+    private Mutex? singleInstanceMutex;
+    private EventWaitHandle? activateEvent;
+    private volatile bool shuttingDown;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // Single-instance guard: a second launch signals the first to surface and exits. This also closes
+        // the race where two startups would recover the same interrupted folder simultaneously.
+        singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var isFirstInstance);
+        activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateEventName);
+        if (!isFirstInstance)
+        {
+            activateEvent.Set();
+            singleInstanceMutex.Dispose();
+            singleInstanceMutex = null;
+            Shutdown();
+            return;
+        }
+
+        StartActivationListener();
 
         var paths = new AppDataPaths();
         paths.EnsureCreated();
@@ -89,6 +111,53 @@ public partial class App : Application
         window.Show();
     }
 
+    private void StartActivationListener()
+    {
+        var listener = new Thread(() =>
+        {
+            try
+            {
+                while (!shuttingDown && activateEvent is not null && activateEvent.WaitOne())
+                {
+                    if (shuttingDown)
+                    {
+                        break;
+                    }
+
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (MainWindow is not { } window)
+                        {
+                            return;
+                        }
+
+                        if (window.WindowState == WindowState.Minimized)
+                        {
+                            window.WindowState = WindowState.Normal;
+                        }
+
+                        window.Activate();
+                        window.Topmost = true;
+                        window.Topmost = false;
+                    });
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+                // The activation handle was disposed during shutdown; nothing more to do.
+            }
+            catch (AbandonedMutexException)
+            {
+                // A prior instance exited without releasing; safe to ignore here.
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "WhisperDesk single-instance listener",
+        };
+        listener.Start();
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         if (host is not null)
@@ -104,7 +173,27 @@ public partial class App : Application
             }
         }
 
+        Dispose();
+
         Log.CloseAndFlush();
         base.OnExit(e);
+    }
+
+    public void Dispose()
+    {
+        shuttingDown = true;
+        try
+        {
+            activateEvent?.Set();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        activateEvent?.Dispose();
+        activateEvent = null;
+        singleInstanceMutex?.Dispose();
+        singleInstanceMutex = null;
+        GC.SuppressFinalize(this);
     }
 }

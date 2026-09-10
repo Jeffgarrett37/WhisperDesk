@@ -2,7 +2,7 @@
 
 Status date: 2026-09-09
 
-Current implementation commit at checkpoint-2 completion: this file is committed together with the checkpoint 2 code in the same commit (`feat: complete transcript and recording library experience`); use `git rev-parse HEAD` for the exact checked-out HEAD. The prior checkpoint's commit was `9a0fb73` (`docs: prepare coding agent handoff`).
+Checkpoint 3 was delivered in three commits on top of the checkpoint-2 review commit `7cd39d5`: `feat: recover interrupted recordings on startup`, `feat: add settings, diagnostics, and about screen`, and `feat: add application icon, shortcuts, and shell polish` (this file is updated in the third). Use `git rev-parse HEAD` for the exact checked-out HEAD.
 
 Branch: `main`
 
@@ -62,6 +62,15 @@ Status: Complete (2026-09-09)
 
 A high-effort multi-agent code review of the checkpoint 2 commit found and (after independent verification) fixed 10 issues the same day: a cross-recording transcript-save race, a delete-while-transcribing race, selection/new-recording races during in-progress commands, an uncaught-exception path in the transcript-status probe that could disable live UI polling, a trim mismatch that hid whitespace-only edits from the "edited" indicator, a rename that could desync on a failed save, sequential (now concurrent) status probing, a full-collection-rebuild-per-keystroke UI cost, and dead code around the library-refresh pattern. 11 new regression tests were added. Details and the fix-by-fix mapping are in `docs/CODEX_PROGRESS.md`.
 
+### Checkpoint 3 — settings, reliability, and polish
+
+Status: Complete (2026-09-09)
+
+- **Reliability**: automatic crash recovery. `IRecordingStorage.GetInterruptedAsync` finds recordings left in `Preparing`/`Recording`/`Stopping`; `WavHeaderRepair` does a pure byte-level RIFF fixup; `RecordingRecoveryService` repairs the source WAVs, regenerates `mix.wav` by reusing `SynchronizedMixWriter`, and finalizes metadata with `Recovered = true` (or `State = Error` when no usable audio exists). Runs at startup before the library loads, gated on a setting, guarded so it can never abort startup. Recovered rows show a **Recovered** chip plus a header notice.
+- **Settings**: a fourth pane in the single-window shell (no new `Window`) — default model/language, auto-transcribe-after-recording (the previously dead setting, now wired), default sort, default export format, crash-recovery toggle, storage-folder shortcuts, **Copy diagnostics**, and About. Folder opening moved into `IDesktopDialogService`.
+- **Polish**: generated application icon (reproducible `tools/WhisperDesk.IconGenerator`), PerMonitorV2 DPI manifest, single-instance guard, keyboard shortcuts (`Ctrl+R/S/P/N/I`, `F1`), remembered window position/maximized state clamped to the visible virtual screen, `CheckBox`/`ToolTip`/`ScrollBar` styles, and `AutomationProperties.Name`/tooltips on the primary controls.
+- Full details and the fix-by-fix mapping are in `docs/CODEX_PROGRESS.md`.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -72,24 +81,28 @@ A high-effort multi-agent code review of the checkpoint 2 commit found and (afte
 - Post-stop model selection, user-triggered download/removal, language selection, transcription, cancellation, persisted transcript status.
 - Transcript viewer: click-to-seek, in-place editing with save, search/navigate, copy (timestamped/plain), and export to Text/Markdown/SRT/VTT/JSON — all wired into the WPF UI.
 - Recording library: name search, newest/oldest sort, per-recording transcription-status label, rename, confirmed delete, and WAV/MP3 import — all wired into the WPF UI.
+- Startup crash recovery: interrupted recordings are header-repaired, re-mixed, finalized, and shown with a **Recovered** chip.
+- Settings screen: default model/language/sort/export-format, optional auto-transcription, storage-folder shortcuts, copy-diagnostics, and About.
+- Shell: application icon, PerMonitorV2 DPI, single-instance guard, keyboard shortcuts, remembered window placement.
 
 ## What has actually been tested
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
 - Latest Release x64 solution build: 0 warnings, 0 errors.
-- Latest test run: 60 passed, 0 failed, 0 skipped (up from 26 at the start of this checkpoint).
-- Tests cover state transitions; storage/settings; format conversion; a deterministic 60-second separated timeline; conservative mixing; transcript schema/serialization/corruption/status-probe; merge ordering/overlap/missing sources; model state; preprocessing/source preservation/cancellation; all transcript export formats; managed WAV import (including resampling, downmixing, unsupported/missing input, corrupt-file error handling, and byte-identical original preservation); recording rename/delete (including the root-boundary safety check); library search/sort; and `TranscriptionViewModel`/`MainWindowViewModel` behavior (search, edit/save, copy, export, seek, rename, delete, import, transcript-status propagation) against in-memory fakes.
-- Controlled WPF smoke test (this checkpoint, after the .NET runtime was installed on this machine): the process stayed alive, created a live `WhisperDesk` main window, enumerated one real capture endpoint, one render endpoint, and eight visible applications, logged no error/exception/fatal entries, and closed cleanly via `CloseMainWindow()` within the timeout.
+- Latest test run: 94 passed, 0 failed, 0 skipped (up from 71 after the checkpoint-2 review; 23 new in checkpoint 3).
+- Tests cover state transitions; storage/settings (including the new checkpoint-3 fields); format conversion; a deterministic 60-second separated timeline; conservative mixing; transcript schema/serialization/corruption/status-probe; merge ordering/overlap/missing sources; model state; preprocessing/source preservation/cancellation; all transcript export formats; managed WAV import (including resampling, downmixing, unsupported/missing input, corrupt-file error handling, and byte-identical original preservation); recording rename/delete (including the root-boundary safety check); `GetInterruptedAsync` filtering; byte-level `WavHeaderRepair` (stale/truncated/already-valid/no-data-chunk); `RecordingRecoveryService` (mic-only, unequal mic+computer lengths, Completed/Error left untouched, no-usable-audio → Error); library search/sort; and `TranscriptionViewModel`/`MainWindowViewModel` behavior (search, edit/save, copy, export, seek, rename, delete, import, transcript-status propagation, settings-pane visibility, auto-transcribe fires/skips, diagnostics folder commands, copy-diagnostics, recovery notice, recovery-failure-still-initializes) against in-memory fakes.
+- Controlled WPF smoke test (checkpoint 3, Release exe): a live `WhisperDesk` main window, the settings pane opened and closed via UI Automation, a second launch exited immediately while the first stayed alive (single-instance guard), the first closed cleanly via `CloseMainWindow()` (exit code 0), and today's `whisperdesk-*.jsonl` had no `Error`/`Fatal` entries.
 
-Not tested: actual recording packets, microphone capture, system/process audio capture, long synchronization, playback through speakers, MP3 import (see Known bugs — no encoder is available in the pinned NAudio 3.1.0 build to generate a test fixture), model download, native Whisper inference, transcription cancellation during real inference, or any installer/release behavior.
+Not tested: actual recording packets, microphone capture, system/process audio capture, long synchronization, playback through speakers, a real kill-mid-recording recovery run (captures live audio — the automated recovery tests are the mandatory coverage), MP3 import (see Known bugs — no encoder is available in the pinned NAudio 3.1.0 build to generate a test fixture), model download, native Whisper inference, transcription cancellation during real inference, or any installer/release behavior.
 
 ## Known bugs and limitations
 
 - MP3 import is implemented (`RecordingImportService` decodes through NAudio's `AudioFileReader`, which uses Media Foundation) but has no automated test. NAudio 3.1.0 as pinned in `Directory.Packages.props` does not include `MediaFoundationEncoder`/`MediaFoundationApi` (confirmed by inspecting its XML docs and DLL contents), so no encoder was available to generate a deterministic MP3 fixture at test time without committing a binary or adding an unapproved package dependency.
 - No Whisper model was downloaded; native inference and actual model progress are unvalidated. Download progress may honestly remain indeterminate when the response stream exposes no total length.
 - Real hardware capture and long-duration synchronization are not tested in this environment. Do not claim they pass.
-- A hard crash can leave an unfinished RIFF header; automatic repair/recovery discovery is not yet implemented.
-- The About/settings/diagnostics screens, application icon, installer, packaging scripts, GitHub workflows, and release tag/assets do not exist yet.
+- Crash recovery (`WavHeaderRepair` + `RecordingRecoveryService`) is covered by automated tests but has not been exercised against a real process kill mid-capture in this environment.
+- The single-instance guard and window-placement restore are exercised only by the automated smoke test, not across a reboot or a physically disconnected monitor.
+- The installer, packaging scripts, GitHub workflows, and release tag/assets do not exist yet (checkpoint 4+).
 - Startup logging uses `AssemblyInformationalVersion`, so prerelease text and source revision are retained.
 - Current Whisper.net documentation should be rechecked for Windows 10 CPU-runtime support during release validation; recording itself targets Windows 10 build 19041+.
 - Running the built app requires the .NET 10 Desktop Runtime to be installed on the machine (the build is framework-dependent, not self-contained); this was needed once in this environment before the WPF smoke test would launch.
@@ -108,10 +121,14 @@ Not tested: actual recording packets, microphone capture, system/process audio c
 - `RecordingLibraryQuery` lives in `WhisperDesk.Core` (no WPF/NAudio dependency) so search/sort logic is testable the same way as `DeviceSelectionResolver`, and `MainWindowViewModel` re-applies it in memory instead of re-reading the recordings directory on every keystroke.
 - `ITranscriptRepository.TryGetStatusAsync` reads only `schemaVersion`/`status` via `JsonDocument` so the recording library can show a status label for every row without deserializing every transcript's full segment list.
 - Deleting a recording first calls the now-public `IPlaybackService.CloseAsync()` so an open `mix.wav` playback handle cannot block the delete with a sharing violation.
+- Crash recovery reuses `SynchronizedMixWriter` verbatim rather than adding a second mixing path, and uses `targetFrames = max(micFrames, computerFrames)` so the longer track survives intact and the shorter is silence-padded — matching the capture pipeline's existing philosophy.
+- The settings screen is a fourth boolean-visibility pane, not a new `Window`, to avoid `Window`/DI/dialog-ownership wiring and stay testable through the existing ViewModel fixture.
+- The transcript export format is persisted as a string, mirroring `TranscriptionModel`/`TranscriptionLanguage`, so `WhisperDesk.Core` never references `WhisperDesk.Transcription`.
+- The application icon is the one committed binary; `tools/WhisperDesk.IconGenerator` (outside `WhisperDesk.sln`) regenerates it reproducibly from in-box WPF imaging with no NuGet dependency.
 
 ## Exact next milestone
 
-Checkpoint 2 is complete. Continue with checkpoints 3–7 from the original continuation brief: settings/reliability/polish; self-contained publish/Inno Setup; CI; release workflow; final beta validation/tag. Read `docs/CODEX_PROGRESS.md` for the full checkpoint 2 record before starting checkpoint 3.
+Checkpoint 3 is complete. Continue with checkpoints 4–7 from the original continuation brief: self-contained publish + Inno Setup installer; CI workflows; release workflow; final beta validation and the `v0.1.0-beta.1` tag. Do not start packaging work before this file and `docs/CODEX_PROGRESS.md` are read in full. Recording hardware, model download, and native inference remain unvalidated and must never be reported as passing without a real run.
 
 ## Build, run, and test commands
 

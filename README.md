@@ -15,6 +15,19 @@ It follows a record-first workflow: capture reliable, source-separated audio fir
 - Play completed recordings, click a transcript timestamp to seek playback.
 - Run local post-recording transcription with separately labeled `You` and `Computer` segments.
 - Review, search, edit, save, copy (with or without timestamps), and export transcripts (Text, Markdown, SRT, VTT, JSON).
+- Automatically recover recordings interrupted by a crash on the next launch.
+- Configure defaults, optional auto-transcription, and view storage paths and diagnostics from an in-app **Settings** screen.
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl+R` | Start recording |
+| `Ctrl+S` | Stop recording |
+| `Ctrl+P` | Play / pause playback |
+| `Ctrl+N` | New recording |
+| `Ctrl+I` | Import audio |
+| `F1` | Open settings |
 
 ## Screenshots
 
@@ -34,6 +47,9 @@ The first installable build is being prepared as `0.1.0-beta.1` because physical
 6. Rename or delete a recording from the completed-recording view, or import an existing WAV/MP3 file with **Import audio…**.
 7. Download/select a local model and select **Transcribe**.
 8. Search the transcript, click a timestamp to seek playback, edit segment text and **Save edits**, or **Copy**/**Export** the transcript.
+9. Open **Settings** (sidebar footer or `F1`) to set defaults, enable automatic transcription, reach the storage folders, or copy diagnostics.
+
+If WhisperDesk is force-closed mid-recording, the next launch repairs the interrupted recording and shows it in the library marked **Recovered**.
 
 ## Recording Modes
 

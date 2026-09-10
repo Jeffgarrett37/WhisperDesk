@@ -75,3 +75,41 @@ A high-effort multi-agent review of the checkpoint 2 commit (`c0e9ba9`) surfaced
 - **Dead code / undocumented full-reload pattern**: removed the unused `RecordingListItemViewModel.Refresh()` method and added code comments explaining why rename/delete/import deliberately reload the whole library (no stable object identity between `CurrentRecording` and a library row) while the transcript-status patch after a transcription is a safe, narrower exception (keyed by id, touches only a display field).
 
 11 new regression tests were added covering these fixes (including a deterministic reproduction of the cross-recording save race via a gated fake transcription engine and a save-destination spy repository). Full validation re-run after the fixes: Release x64 build 0 warnings/0 errors, all 71 tests passing (up from 60), and a repeated WPF startup/shutdown smoke test with no logged errors.
+
+## Checkpoint 3 — settings, reliability, and polish
+
+Status: Complete (2026-09-09)
+
+Delivered in three commits.
+
+### Slice A — crash recovery
+
+- `IRecordingStorage.GetInterruptedAsync` returns recordings whose state is `Preparing`/`Recording`/`Stopping`; `Error` is excluded so handled-failure diagnostic evidence is never rewritten.
+- `WhisperDesk.Audio.Recovery.WavHeaderRepair`: pure byte-level RIFF fixup that walks the chunk list from offset 12 (no fixed `data` offset — IEEE-float files carry extended `fmt `/`fact` chunks), recomputes `dataSize` as `fileLength − dataPayloadOffset` rounded down to a whole 8-byte frame, rewrites the `data` and RIFF size fields, and returns `Repaired`/`AlreadyValid` (no write)/`Unrecoverable`. Never throws for a malformed file.
+- `RecordingRecoveryService`: repairs `mic.wav`/`computer.wav` where enabled, computes `targetFrames = max(micFrames, computerFrames)`, regenerates `mix.wav` by reusing `SynchronizedMixWriter.CreateAsync` verbatim, and finalizes metadata (`DurationMs`, `MixFile`, `State = Completed`, `Recovered = true`, recovery note appended to `Errors`). A folder with no usable source audio becomes `State = Error` rather than staying stuck in `Recording`.
+- `RecordingMetadata.Recovered` (backward compatible — `System.Text.Json` defaults the missing property).
+- `MainWindowViewModel.InitializeAsync` runs recovery before `RefreshHistoryAsync`, gated on the new `RecoverInterruptedRecordingsOnStartup` setting, guarded per-recording (in the service) and as a whole (in the ViewModel) so it can never abort startup or skip `uiTimer.Start()`. Header `RecoveryNotice` text and a **Recovered** chip on the library row.
+
+### Slice B — settings screen
+
+- Fourth pane in the existing boolean-visibility shell (`IsSettingsVisible` gates the other panes and a new `IsMainViewVisible`); sidebar-footer **Settings** button opens it, **Back** closes and persists. No new `Window`/DI wiring.
+- Sections: default model/language + **auto-transcribe after recording**, default library sort, default transcript export format, crash-recovery toggle, storage paths with **Open folder** buttons, **Copy diagnostics** (version/OS/arch/paths/count via `IClipboardService`), and About (version, OS, architecture, license status).
+- Wired the previously dead `ApplicationSettings.AutomaticallyTranscribeAfterRecording`: `StopRecordingAsync` runs the transcribe command strictly after `OpenRecordingAsync`/`RefreshHistoryAsync` and only when `TranscriptionViewModel.CanTranscribe` is already true (installed model), so it never downloads and never loads Whisper during capture.
+- New settings: `DefaultExportFormat` (string, mirroring the model/language fields so `WhisperDesk.Core` never references `WhisperDesk.Transcription`), `RecoverInterruptedRecordingsOnStartup`, `WindowLeft`/`WindowTop`/`WindowMaximized`.
+- `IDesktopDialogService` gained `OpenFolder`/`RevealFile`; the inline `Process.Start` in `MainWindowViewModel.OpenFolder` moved into `DesktopDialogService`, so all four folder actions are testable through `FakeDesktopDialogService`.
+- `App.xaml` gained a dark-palette `CheckBox` style (required by the pane), plus `ToolTip` and `ScrollBar` styles.
+
+### Slice C — polish
+
+- **Icon**: `tools/WhisperDesk.IconGenerator` (standalone, not in `WhisperDesk.sln`) renders `src/WhisperDesk.App/Assets/whisperdesk.ico` (16/32/48/256) from in-box WPF imaging plus a ~40-line ICO writer — no NuGet package. The committed `.ico` (~10 KB) is the deliberate single binary-asset exception; the generator makes it reproducible. `<ApplicationIcon>` and the window `Icon` are wired.
+- **DPI**: `app.manifest` now declares `PerMonitorV2` (`true/PM` downlevel).
+- **Single-instance guard**: named `Mutex` + `EventWaitHandle`; a second launch signals the first (a background listener thread restores/foregrounds the window) and exits.
+- **Keyboard shortcuts**: `Ctrl+R/S/P/N/I`, `F1` via `Window.InputBindings`.
+- **Window placement**: `WindowLeft`/`WindowTop`/`WindowState` two-way bound; restore clamps against `SystemParameters.VirtualScreen*`; close persists `RestoreBounds`.
+- **Accessibility**: `AutomationProperties.Name` + `ToolTip` on the primary controls.
+
+Note on the plan's slice boundaries: `RecoverInterruptedRecordingsOnStartup` (a Slice B field) is added in commit 1 because Slice A's startup gating needs it, and the `CheckBox` style (nominally Slice C) is added in commit 2 because the settings pane requires it. The `ToolTip`/`ScrollBar` styles and window-placement settings landed in commit 3 as planned.
+
+Validation: `restore`/`build`/`test` all clean — Release x64 build 0 warnings, 0 errors; **94 tests pass**, up from 71 (23 new: 6 `WavHeaderRepairTests`, 5 `RecordingRecoveryTests`, 1 `RecordingStorage.GetInterruptedAsync`, 2 `SettingsTests`, 9 `MainWindowViewModelTests`). WPF smoke test on the Release exe: a live window titled "WhisperDesk", the settings pane opened and closed via UI Automation, a second launch exited immediately (single-instance guard) while the first stayed alive, the first closed cleanly via `CloseMainWindow()` (exit code 0), and today's `whisperdesk-*.jsonl` contained no `Error`/`Fatal` entries.
+
+Not tested in this session (unchanged from prior checkpoints): actual recording/playback through hardware, long-duration synchronization, MP3 import, model download, native Whisper inference, and a real kill-mid-recording recovery run (it captures live audio; the automated `RecordingRecoveryTests` are the mandatory coverage).

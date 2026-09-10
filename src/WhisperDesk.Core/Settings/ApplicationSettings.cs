@@ -31,4 +31,10 @@ public sealed class ApplicationSettings
     public double? WindowWidth { get; set; }
 
     public double? WindowHeight { get; set; }
+
+    public double? WindowLeft { get; set; }
+
+    public double? WindowTop { get; set; }
+
+    public bool WindowMaximized { get; set; }
 }

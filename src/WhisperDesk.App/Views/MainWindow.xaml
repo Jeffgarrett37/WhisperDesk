@@ -3,8 +3,19 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:converters="clr-namespace:WhisperDesk.App.Converters"
         Title="WhisperDesk" Width="{Binding WindowWidth}" Height="{Binding WindowHeight}"
+        Left="{Binding WindowLeft, Mode=TwoWay}" Top="{Binding WindowTop, Mode=TwoWay}"
+        WindowState="{Binding WindowState, Mode=TwoWay}"
         MinWidth="900" MinHeight="650" WindowStartupLocation="CenterScreen"
+        Icon="pack://application:,,,/Assets/whisperdesk.ico"
         Closing="OnClosing">
+    <Window.InputBindings>
+        <KeyBinding Modifiers="Control" Key="R" Command="{Binding StartRecordingCommand}" />
+        <KeyBinding Modifiers="Control" Key="S" Command="{Binding StopRecordingCommand}" />
+        <KeyBinding Modifiers="Control" Key="P" Command="{Binding PlayPauseCommand}" />
+        <KeyBinding Modifiers="Control" Key="N" Command="{Binding NewRecordingCommand}" />
+        <KeyBinding Modifiers="Control" Key="I" Command="{Binding ImportRecordingCommand}" />
+        <KeyBinding Key="F1" Command="{Binding ShowSettingsCommand}" />
+    </Window.InputBindings>
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibility" />
         <converters:EnumToBooleanConverter x:Key="EnumToBoolean" />
@@ -48,11 +59,13 @@
 
                 <StackPanel Grid.Row="2" Margin="0,0,0,12">
                     <TextBox Text="{Binding LibrarySearchText, UpdateSourceTrigger=PropertyChanged}"
-                             ToolTip="Search recordings by name" />
+                             AutomationProperties.Name="Search recordings by name" ToolTip="Search recordings by name" />
                     <ComboBox Margin="0,8,0,0" ItemsSource="{Binding SortOrders}" DisplayMemberPath="DisplayName"
-                              SelectedValuePath="Order" SelectedValue="{Binding LibrarySortOrder}" />
+                              SelectedValuePath="Order" SelectedValue="{Binding LibrarySortOrder}"
+                              AutomationProperties.Name="Sort recordings" ToolTip="Sort the recording library" />
                     <Button Content="Import audio…" Command="{Binding ImportRecordingCommand}" IsEnabled="{Binding CanImportRecording}"
-                            Margin="0,8,0,0" HorizontalContentAlignment="Center" />
+                            Margin="0,8,0,0" HorizontalContentAlignment="Center"
+                            AutomationProperties.Name="Import audio file" ToolTip="Import a WAV or MP3 file (Ctrl+I)" />
                 </StackPanel>
 
                 <ListBox Grid.Row="3" ItemsSource="{Binding Recordings}" Background="Transparent" BorderThickness="0"
@@ -185,7 +198,8 @@
                                        Foreground="{StaticResource SecondaryTextBrush}" Margin="0,3,0,0" />
                         </StackPanel>
                         <Button Grid.Column="1" Content="●  RECORD" Command="{Binding StartRecordingCommand}" IsEnabled="{Binding CanRecord}"
-                                Background="{StaticResource DangerBrush}" BorderBrush="{StaticResource DangerBrush}" Padding="24,12" />
+                                Background="{StaticResource DangerBrush}" BorderBrush="{StaticResource DangerBrush}" Padding="24,12"
+                                AutomationProperties.Name="Start recording" ToolTip="Start recording (Ctrl+R)" />
                     </Grid>
                 </StackPanel>
 
@@ -223,7 +237,8 @@
                         <TextBlock Text="{Binding RecordingDestination}" Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"
                                    HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="620" Margin="0,5,0,20" />
                         <Button Content="■  STOP" Command="{Binding StopRecordingCommand}" Background="{StaticResource DangerBrush}"
-                                BorderBrush="{StaticResource DangerBrush}" Padding="28,12" HorizontalAlignment="Center" />
+                                BorderBrush="{StaticResource DangerBrush}" Padding="28,12" HorizontalAlignment="Center"
+                                AutomationProperties.Name="Stop recording" ToolTip="Stop recording (Ctrl+S)" />
                     </StackPanel>
                 </Border>
 
@@ -240,8 +255,10 @@
                             <TextBlock Text="{Binding PlaybackDurationText}" Foreground="{StaticResource SecondaryTextBrush}" HorizontalAlignment="Right" />
                         </Grid>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                            <Button Content="{Binding PlayPauseLabel}" Command="{Binding PlayPauseCommand}" MinWidth="110" />
-                            <Button Content="■  Stop" Command="{Binding StopPlaybackCommand}" Margin="10,0,0,0" />
+                            <Button Content="{Binding PlayPauseLabel}" Command="{Binding PlayPauseCommand}" MinWidth="110"
+                                    AutomationProperties.Name="Play or pause playback" ToolTip="Play / pause (Ctrl+P)" />
+                            <Button Content="■  Stop" Command="{Binding StopPlaybackCommand}" Margin="10,0,0,0"
+                                    AutomationProperties.Name="Stop playback" ToolTip="Stop playback" />
                         </StackPanel>
 
                         <Grid Margin="0,22,0,0">
@@ -254,7 +271,8 @@
                                 <TextBox Text="{Binding RecordingName, UpdateSourceTrigger=PropertyChanged}" />
                             </StackPanel>
                             <Button Grid.Column="1" Content="Rename" Command="{Binding RenameRecordingCommand}"
-                                    IsEnabled="{Binding CanRenameRecording}" VerticalAlignment="Bottom" Margin="10,0,0,0" />
+                                    IsEnabled="{Binding CanRenameRecording}" VerticalAlignment="Bottom" Margin="10,0,0,0"
+                                    AutomationProperties.Name="Rename recording" ToolTip="Rename this recording" />
                         </Grid>
 
                         <Border Margin="0,24,0,0" Padding="18" Background="#121922" CornerRadius="9"
@@ -309,11 +327,13 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                                                 ToolTip="Search transcript text" />
+                                                 AutomationProperties.Name="Search transcript text" ToolTip="Search transcript text" />
                                         <Button Grid.Column="1" Content="◀ Prev" Command="{Binding PreviousSearchResultCommand}"
-                                                IsEnabled="{Binding HasSearchResults}" Margin="8,0,0,0" />
+                                                IsEnabled="{Binding HasSearchResults}" Margin="8,0,0,0"
+                                                AutomationProperties.Name="Previous search match" ToolTip="Previous match" />
                                         <Button Grid.Column="2" Content="Next ▶" Command="{Binding NextSearchResultCommand}"
-                                                IsEnabled="{Binding HasSearchResults}" Margin="8,0,0,0" />
+                                                IsEnabled="{Binding HasSearchResults}" Margin="8,0,0,0"
+                                                AutomationProperties.Name="Next search match" ToolTip="Next match" />
                                     </Grid>
                                     <TextBlock Text="{Binding SearchStatus}" Foreground="{StaticResource SecondaryTextBrush}" FontSize="11"
                                                Margin="0,6,0,0" />
@@ -368,12 +388,16 @@
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <Button Content="Save edits" Command="{Binding SaveTranscriptCommand}" />
-                                        <Button Grid.Column="1" Content="Copy" Command="{Binding CopyTranscriptCommand}" Margin="8,0,0,0" />
-                                        <Button Grid.Column="2" Content="Copy plain" Command="{Binding CopyPlainTextCommand}" Margin="8,0,0,0" />
+                                        <Button Content="Save edits" Command="{Binding SaveTranscriptCommand}"
+                                                AutomationProperties.Name="Save transcript edits" ToolTip="Save transcript edits" />
+                                        <Button Grid.Column="1" Content="Copy" Command="{Binding CopyTranscriptCommand}" Margin="8,0,0,0"
+                                                AutomationProperties.Name="Copy transcript with timestamps" ToolTip="Copy with timestamps" />
+                                        <Button Grid.Column="2" Content="Copy plain" Command="{Binding CopyPlainTextCommand}" Margin="8,0,0,0"
+                                                AutomationProperties.Name="Copy transcript without timestamps" ToolTip="Copy plain text" />
                                         <ComboBox Grid.Column="4" ItemsSource="{Binding ExportFormats}" SelectedItem="{Binding SelectedExportFormat}"
-                                                  MinWidth="120" />
-                                        <Button Grid.Column="5" Content="Export" Command="{Binding ExportTranscriptCommand}" Margin="8,0,0,0" />
+                                                  MinWidth="120" AutomationProperties.Name="Transcript export format" />
+                                        <Button Grid.Column="5" Content="Export" Command="{Binding ExportTranscriptCommand}" Margin="8,0,0,0"
+                                                AutomationProperties.Name="Export transcript" ToolTip="Export the transcript to a file" />
                                     </Grid>
                                 </StackPanel>
                             </StackPanel>
@@ -381,13 +405,16 @@
                         <Separator Margin="0,24" Background="{StaticResource BorderBrush}" />
                         <Grid>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-                                <Button Content="Open folder" Command="{Binding OpenFolderCommand}" />
+                                <Button Content="Open folder" Command="{Binding OpenFolderCommand}"
+                                        AutomationProperties.Name="Open recording folder" ToolTip="Show this recording's files in Explorer" />
                                 <Button Content="Delete recording" Command="{Binding DeleteRecordingCommand}" IsEnabled="{Binding CanDeleteRecording}"
-                                        Background="{StaticResource DangerBrush}" BorderBrush="{StaticResource DangerBrush}" Margin="8,0,0,0" />
+                                        Background="{StaticResource DangerBrush}" BorderBrush="{StaticResource DangerBrush}" Margin="8,0,0,0"
+                                        AutomationProperties.Name="Delete recording" ToolTip="Delete this recording after a confirmation" />
                             </StackPanel>
                             <Button Content="New recording" Command="{Binding NewRecordingCommand}" IsEnabled="{Binding IsLibraryActionEnabled}"
                                     HorizontalAlignment="Right" Background="{StaticResource AccentBrush}" Foreground="#07130F"
-                                    BorderBrush="{StaticResource AccentBrush}" />
+                                    BorderBrush="{StaticResource AccentBrush}"
+                                    AutomationProperties.Name="New recording" ToolTip="Return to the recorder (Ctrl+N)" />
                         </Grid>
                     </StackPanel>
                 </Border>

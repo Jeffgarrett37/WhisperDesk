@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Standalone, reproducible generator for src/WhisperDesk.App/Assets/whisperdesk.ico.
+    Deliberately NOT part of WhisperDesk.sln so it never affects the product build or the
+    zero-warning validation gate. Regenerate the icon with:
+      dotnet run  (project tools/WhisperDesk.IconGenerator) passing the output .ico path.
+    Uses only in-box WPF imaging (DrawingVisual, RenderTargetBitmap, PngBitmapEncoder) plus a
+    small ICO container writer. No NuGet dependency. The committed .ico is the single permitted
+    binary asset in the repository; this tool is why it is auditable.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+
+</Project>

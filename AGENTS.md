@@ -52,7 +52,7 @@ Dependency injection uses `Microsoft.Extensions.Hosting`. Local structured logs 
 
 - `Directory.Build.props` is the only canonical application-version source. Do not duplicate a version string in UI, scripts, installer, or workflows.
 - Package versions belong in `Directory.Packages.props`; use stable releases and verify APIs before coding.
-- Do not commit `bin`, `obj`, `.dotnet`, `artifacts`, `dist`, models, recordings, logs, secrets, certificates, or `.part` files.
+- Do not commit `bin`, `obj`, `.dotnet`, `artifacts`, `dist`, models, recordings, logs, secrets, certificates, or `.part` files. The only permitted committed binary is `src/WhisperDesk.App/Assets/whisperdesk.ico`, reproducible from `tools/WhisperDesk.IconGenerator`.
 - The root ignores `/models/` and `/recordings/` only. Never broaden those patterns to `models/` or `recordings/`; Windows Git would hide legitimate `src/**/Models` source directories.
 - Remote: `origin` is the private repository `https://github.com/Jeffgarrett37/WhisperDesk` on branch `main`.
 - The user authorized normal pushes of WhisperDesk commits and the eventual beta tag. Never force-push or rewrite published history.
@@ -81,4 +81,6 @@ Before a checkpoint commit, also run `git diff --check`, inspect the full diff/s
 
 ## Current continuation point
 
-Checkpoints 0, 1, and 2 are complete. Read `PROJECT_STATUS.md` and `docs/CODEX_PROGRESS.md` for what checkpoint 2 delivered (transcript viewer, recording rename/delete/import, library search/sort/status) and what remains untested (MP3 import, hardware capture, model download, real inference). The next milestone is checkpoint 3 (settings/reliability/polish) from the original continuation brief; do not skip ahead to packaging, CI, or release work before it.
+Checkpoints 0, 1, 2, and 3 are complete. Read `PROJECT_STATUS.md` and `docs/CODEX_PROGRESS.md` for what checkpoint 3 delivered (startup crash recovery via `WavHeaderRepair` + `RecordingRecoveryService`, the settings/diagnostics/about pane, the wired auto-transcribe setting, the generated app icon, DPI awareness, the single-instance guard, keyboard shortcuts, and remembered window placement) and what remains untested (MP3 import, hardware capture, long synchronization, model download, real inference, a real kill-mid-recording recovery run). The next milestone is checkpoint 4 — self-contained publish and the Inno Setup installer — followed by checkpoints 5–7 (CI, release workflow, final beta validation and the tag). Do not start packaging, CI, or release work by skipping the status docs.
+
+The application icon at `src/WhisperDesk.App/Assets/whisperdesk.ico` is the one deliberately committed binary; regenerate it only with `tools/WhisperDesk.IconGenerator` (kept out of `WhisperDesk.sln` on purpose).
