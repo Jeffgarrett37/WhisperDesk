@@ -1,0 +1,87 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Verify release tag
+        if: github.event_name != 'workflow_dispatch'
+        shell: pwsh
+        run: ./scripts/verify-release-tag.ps1 $env:GITHUB_REF_NAME
+
+      - name: Restore
+        run: dotnet restore WhisperDesk.sln --property:Platform=x64
+
+      - name: Build
+        run: dotnet build WhisperDesk.sln --configuration Release --no-restore --property:Platform=x64 -warnaserror --verbosity:minimal
+
+      - name: Test
+        run: dotnet test WhisperDesk.sln --configuration Release --no-build --no-restore --property:Platform=x64 --logger trx --results-directory TestResults --verbosity:minimal
+
+      - name: Install Inno Setup when needed
+        shell: pwsh
+        run: ./scripts/ensure-inno-setup.ps1
+
+      - name: Build distribution artifacts
+        shell: pwsh
+        run: ./scripts/build-installer.ps1
+
+      - name: Write checksums
+        shell: pwsh
+        run: ./scripts/write-checksums.ps1
+
+      - name: Upload distribution artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: WhisperDesk-win-x64-release
+          path: artifacts/dist/*
+          retention-days: 7
+
+      - name: Create GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $props = [xml](Get-Content -Raw -LiteralPath ./Directory.Build.props)
+          $version = $props.SelectSingleNode('//Version').InnerText.Trim()
+          $releaseArguments = @(
+            'release', 'create', $env:GITHUB_REF_NAME,
+            '--generate-notes',
+            '--verify-tag',
+            '--title', "WhisperDesk $version"
+          )
+          if ($version.Contains('-')) {
+            $releaseArguments += '--prerelease'
+          }
+
+          $releaseNotes = @(
+            'This is an unsigned Windows build, so Microsoft Defender SmartScreen may display a warning. The installer is per-user and requires no elevation. Uninstalling preserves recordings, transcripts, downloaded models, settings, and logs under `%LOCALAPPDATA%\WhisperDesk`.'
+            ''
+            "See [CHANGELOG.md](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/CHANGELOG.md) for the project changelog."
+          ) -join [Environment]::NewLine
+          $releaseArguments += @('--notes', $releaseNotes)
+          $releaseArguments += (Get-ChildItem -LiteralPath artifacts/dist -File).FullName
+
+          gh @releaseArguments
+          if ($LASTEXITCODE -ne 0) {
+            throw "GitHub release creation failed with exit code $LASTEXITCODE."
+          }
