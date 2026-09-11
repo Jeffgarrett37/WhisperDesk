@@ -2,9 +2,14 @@ namespace WhisperDesk.Transcription.Models;
 
 public sealed class Transcript
 {
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
 
-    public int SchemaVersion { get; init; } = CurrentSchemaVersion;
+    /// <summary>
+    /// Settable (not <c>init</c>) so <see cref="TranscriptRepository"/> can upgrade a loaded
+    /// version-1 transcript to <see cref="CurrentSchemaVersion"/> the next time it is saved,
+    /// without rewriting the file merely because it was opened.
+    /// </summary>
+    public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
     public required string RecordingId { get; init; }
 
@@ -21,6 +26,9 @@ public sealed class Transcript
     public bool Edited { get; set; }
 
     public List<TranscriptSegment> Segments { get; init; } = [];
+
+    /// <summary>Every speaker referenced by <see cref="Segments"/>' <c>SpeakerId</c>, kept consistent by <see cref="TranscriptSpeakers.EnsureConsistent"/>.</summary>
+    public List<TranscriptSpeaker> Speakers { get; init; } = [];
 
     public List<string> Errors { get; init; } = [];
 }

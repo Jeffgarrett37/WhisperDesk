@@ -225,3 +225,79 @@ Validation: restore succeeded; Release x64 build 0 warnings / 0 errors (now `-wa
 `WhisperDesk` window, closed via `CloseMainWindow()` with exit code 0, and today's
 `whisperdesk-*.jsonl` had 0 Warning/Error/Fatal entries. Not run: real hardware capture, model
 download, native inference, the authenticated update round-trip, or the installer lifecycle.
+
+## Checkpoint 8 — speaker identification and speaker-grouped transcript view
+
+Status: Implementation complete; consolidated manual gate NOT RUN (2026-09-11)
+
+- Added local, offline speaker diarization via `org.k2fsa.sherpa.onnx` 1.13.8 (pyannote
+  segmentation-3.0 + 3D-Speaker ERes2Net embeddings + fast clustering), run only after Whisper
+  transcription of a track completes, never during capture. For a mic+computer recording only the
+  computer track is diarized; the microphone track is always the single known speaker `You`.
+  Imported recordings (single `mix.wav`) are always diarized.
+- `SpeakerModelManager` mirrors `CudaAccelerationPackManager`'s explicit/cancellable/`.part`-staged/
+  SHA-256-verified download pattern for the two speaker models (~43.5 MiB combined) under
+  `%LOCALAPPDATA%\WhisperDesk\Models\speaker`. The Hugging Face segmentation-model URL is pinned to
+  its commit sha (`9403a6902bb58e3d5ae8c7e77c3422de279db2e0`), not `resolve/main`.
+- `TranscriptSpeaker`/`TranscriptSegment.SpeakerId` and `transcript.json` schema version 2:
+  `TranscriptSpeakers.EnsureConsistent` repairs null/dangling speaker ids and creates default
+  speakers so a version-1 transcript still loads (and upgrades to version 2 on its next save).
+  `TranscriptSpeakers.GroupIntoTurns` is the single function that feeds the Speaker view, copy
+  commands, and Text/Markdown exports so all three always agree.
+- `SpeakerAssigner` attributes each Whisper segment to the diarization span with the largest
+  temporal overlap (nearest-midpoint fallback if none overlaps), and the engine numbers clusters by
+  order of first appearance (`computer-1`, `computer-2`, ... / `imported-1`, ...). A diarization
+  failure is reported as a partial-transcript error without discarding the Whisper text.
+- `TranscriptionViewModel` gained `IdentifySpeakers`/`ExpectedSpeakerCount` (persisted), speaker
+  model download/removal commands (sharing a factored-out download-progress handler with the
+  Whisper model download path), an `ObservableCollection<SpeakerViewModel>` (editable names) and
+  `ObservableCollection<SpeakerTurnViewModel>` (read-only grouped paragraphs), and a persisted
+  Speaker/Segments view toggle. `TranscriptSegmentViewModel` gained a `SpeakerId`/`SpeakerName` and
+  a `SpeakerChanged` event so a per-segment reassignment rebuilds turns and search state.
+- `MainWindow.xaml`: an "Identify speakers" checkbox, an Auto/2-8 speaker-count ComboBox, speaker
+  model state/download/remove controls, a Segments/Speakers `RadioButton` toggle sharing one
+  `ScrollViewer`, an editable speaker-name `ItemsControl` with **Add speaker**, a read-only
+  paragraph `ItemsControl` bound to `Turns`, and a per-segment speaker-reassignment `ComboBox` in
+  the existing Segments template. Settings gained "Identify speakers by default" and a default
+  transcript view toggle. A new `BooleanNotConverter` backs the two-`RadioButton` pattern.
+- `TranscriptExporter.FormatText`/`FormatMarkdown` now iterate `SpeakerTurn`s instead of raw
+  segments (one paragraph per speaker turn; Markdown adds a `- Speakers:` line); SRT/VTT stay
+  per-segment but the cue prefix is the speaker's name, falling back to the source enum for a
+  transcript with no `Speakers` yet.
+- `scripts/publish.ps1` asserts the flattened win-x64 `onnxruntime.dll`/`sherpa-onnx-c-api.dll`
+  natives are present in the publish root (empirically verified: NuGet flattens the RID-native
+  asset group there under `--runtime win-x64`, unlike Whisper.net's own nested `runtimes\win-x64\`
+  layout). `installer/WhisperDesk.iss` needed no change (it packages the publish directory
+  wholesale).
+- Updated `AGENTS.md` (transcription decisions, schema version, pinned-package line, release
+  target, continuation point), `Directory.Build.props` (`0.3.0-beta.1`), `docs/transcription.md`
+  (new "Speaker identification" section), `docs/architecture.md`, `docs/privacy.md` (new network
+  destinations), `docs/manual-test-plan.md` (new blocking rows M3/T5/T6/T7),
+  `docs/acceptance/{TEMPLATE.md,0.3.0-beta.1.md}` (the new record supersedes the still-unrun
+  `0.2.0-beta.1.md`), `README.md`, `docs/releasing.md`, `docs/acceptance/README.md`, and
+  `CHANGELOG.md`.
+
+Deviations from the plan, and why:
+- The plan's Stage 2 test list called for "a successful fake download of two small payloads with
+  matching hashes" against `SpeakerModelManager`. The pinned SHA-256 constants are the real
+  production models' hashes, so no small fake payload can match them without a test-only seam that
+  would weaken the production hash check. `CudaAccelerationPackManagerTests` has the identical
+  limitation and, on inspection, does not attempt this case either; `SpeakerModelManagerTests`
+  follows that same precedent (hash-mismatch, pre-cancelled download, delete, `IsInstalled`
+  transitions, and the ANSI-path guard are covered instead).
+- `Encoding.Default` does not detect ANSI-incompatible paths on .NET 5+ (it is always UTF-8 there),
+  so the ANSI round-trip guard uses `Marshal.StringToHGlobalAnsi`/`PtrToStringAnsi` instead — the
+  same conversion LPStr marshalling itself uses — rather than the plan's literal suggestion.
+- The real-model check could not click through the UI: no computer-use/UI-automation tool was
+  available in this session. The production diarization classes were exercised directly instead
+  (see the Checkpoint 8 section of `PROJECT_STATUS.md` for the result); the UI-driven manual rows
+  remain NOT RUN rather than claimed as passed.
+
+Validation: Release x64 build 0 warnings / 0 errors; 208 tests passed, 0 failed, 0 skipped.
+Controlled WPF startup/shutdown smoke test on the Release exe: a live `WhisperDesk` window,
+`CloseMainWindow()` exit code 0, zero Error/Fatal log entries. Real-model check: both speaker
+models downloaded/SHA-256-verified; direct-API diarization against the owner's real ~30-minute
+two-person recording produced an implausible 75 clusters on Auto but exactly 2 plausible clusters
+spanning the whole file when the expected speaker count was set to 2, in about 8m56s of
+single-threaded wall-clock time. Not run: the UI-driven download/transcribe/rename/export flow
+(no UI-automation tool available), and the consolidated manual acceptance gate.

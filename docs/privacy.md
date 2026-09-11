@@ -6,6 +6,7 @@ WhisperDesk is local by default:
 - Transcripts remain beside their recording metadata.
 - Whisper inference runs on this computer after recording is complete.
 - Models are stored under `%LOCALAPPDATA%\WhisperDesk\Models` and are downloaded only when requested.
+- Speaker-diarization models are stored under `%LOCALAPPDATA%\WhisperDesk\Models\speaker` and are downloaded only when requested; speaker identification (clustering) runs entirely on this computer after Whisper transcription, never during capture, and no audio or transcript text leaves the machine for it.
 - Optional CUDA runtime files are stored under `%LOCALAPPDATA%\WhisperDesk\Runtimes`.
 - Update installers are staged under `%LOCALAPPDATA%\WhisperDesk\Updates`.
 - No WhisperDesk server, account, telemetry, or analytics service exists.
@@ -18,7 +19,8 @@ explicit user action, except that a user may separately opt in to update checks 
 
 | Destination | Purpose | When used |
 | --- | --- | --- |
-| `huggingface.co` | Download a selected Whisper model from the upstream whisper.cpp mirror. | The user selects **Download** for a model. |
+| `huggingface.co` | Download a selected Whisper model from the upstream whisper.cpp mirror, or the pinned-commit pyannote speaker-segmentation model. | The user selects **Download** for a model, or **Download speaker models**. |
+| `github.com` (release assets) | Download the pinned 3D-Speaker embedding model from the `k2-fsa/sherpa-onnx` release assets. | The user selects **Download speaker models**. |
 | `api.nuget.org` | Download the optional, version-pinned CUDA 13 native runtime pack. | The user selects **Download pack**. |
 | `api.github.com` | List private-repository releases and download a selected release's installer and checksum manifest. | The user selects **Check for updates** / **Download and install**, or explicitly enables startup checks. |
 

@@ -11,6 +11,7 @@ using WhisperDesk.Core.Settings;
 using WhisperDesk.Transcription;
 using WhisperDesk.Transcription.Acceleration;
 using WhisperDesk.Transcription.Models;
+using WhisperDesk.Transcription.Speakers;
 using WhisperDesk.Update;
 
 namespace WhisperDesk.Tests;
@@ -316,6 +317,69 @@ internal sealed class StubModelManager : IModelManager
     }
 }
 
+internal sealed class StubSpeakerModelManager : ISpeakerModelManager
+{
+    public bool IsInstalled { get; set; } = true;
+
+    public long ApproximateSizeBytes => 45_586_674;
+
+    public string SegmentationModelPath => "stub-pyannote-segmentation-3.0.onnx";
+
+    public string EmbeddingModelPath => "stub-3dspeaker-eres2net-base-16k.onnx";
+
+    public int DownloadCalls { get; private set; }
+
+    public int DeleteCalls { get; private set; }
+
+    public Task DownloadAsync(IProgress<ModelDownloadProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        DownloadCalls++;
+        progress?.Report(new ModelDownloadProgress(ApproximateSizeBytes, ApproximateSizeBytes));
+        IsInstalled = true;
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteAsync(CancellationToken cancellationToken = default)
+    {
+        DeleteCalls++;
+        IsInstalled = false;
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>
+/// A speaker diarizer test double whose result is scripted per call via <see cref="Enqueue"/>.
+/// Never touches sherpa-onnx natives or real models.
+/// </summary>
+internal sealed class StubSpeakerDiarizer : ISpeakerDiarizer
+{
+    private readonly Queue<IReadOnlyList<SpeakerSpan>> results = new();
+
+    public int CallCount { get; private set; }
+
+    public Exception? ThrowOnNextCall { get; set; }
+
+    public void Enqueue(IReadOnlyList<SpeakerSpan> spans) => results.Enqueue(spans);
+
+    public Task<IReadOnlyList<SpeakerSpan>> DiarizeAsync(
+        string wav16kMonoPath,
+        int expectedSpeakerCount,
+        int threadCount,
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        CallCount++;
+        if (ThrowOnNextCall is { } exception)
+        {
+            ThrowOnNextCall = null;
+            throw exception;
+        }
+
+        progress?.Report(1d);
+        return Task.FromResult(results.Count > 0 ? results.Dequeue() : (IReadOnlyList<SpeakerSpan>)[]);
+    }
+}
+
 /// <summary>
 /// A test <see cref="HttpMessageHandler"/> that answers each request from a queued list of
 /// factory functions, so a test can script an exact sequence of responses (and inspect the
@@ -522,6 +586,9 @@ internal sealed class StubTranscriptionEngine : ITranscriptionEngine
                 },
             ],
         };
+        // Matches the real engine's post-merge step so tests exercising speaker names/turns don't
+        // need a bespoke fake for every scenario.
+        TranscriptSpeakers.EnsureConsistent(transcript);
         return Task.FromResult(transcript);
     }
 }

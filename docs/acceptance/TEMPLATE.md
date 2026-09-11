@@ -42,10 +42,14 @@ Allowed status values: `PASS`, `FAIL`, `NOT RUN`, `N/A`.
 | X4 | Vulkan device-index switch | BLOCKING | NOT RUN | | |
 | M1 | Model download lifecycle | BLOCKING | NOT RUN | | |
 | M2 | Turbo and quantized model downloads | BLOCKING | NOT RUN | | |
+| M3 | Speaker model download, hash verification, and removal | BLOCKING | NOT RUN | | |
 | T1 | Native inference and source merge | BLOCKING | NOT RUN | | |
 | T2 | Cancel during real inference | BLOCKING | NOT RUN | | |
 | T3 | Transcript round-trip and exports | BLOCKING | NOT RUN | | |
 | T4 | Auto-transcribe after finalization | BLOCKING | NOT RUN | | |
+| T5 | Speaker identification on a real two-person import | BLOCKING | NOT RUN | | |
+| T6 | Mic + computer recording keeps You and clusters the computer track | BLOCKING | NOT RUN | | |
+| T7 | v1 transcript from a pre-0.3 build still loads and gains default speakers | BLOCKING | NOT RUN | | |
 | I1 | Real MP3 import | BLOCKING | NOT RUN | | |
 | U1 | Update token storage/diagnostics exclusion | BLOCKING | NOT RUN | | |
 | U2 | End-to-end authenticated update | BLOCKING | NOT RUN | | |

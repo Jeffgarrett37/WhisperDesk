@@ -127,6 +127,7 @@ public sealed class TranscriptionViewModelTests
             new FakeDesktopDialogService(),
             new ThrowingClipboardService(),
             new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
+            new StubSpeakerModelManager(),
             NullLogger<TranscriptionViewModel>.Instance);
         await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
         await viewModel.TranscribeCommand.ExecuteAsync(null);
@@ -135,6 +136,88 @@ public sealed class TranscriptionViewModelTests
 
         Assert.NotNull(viewModel.ErrorMessage);
         viewModel.Dispose();
+    }
+
+    [Fact]
+    public async Task RenamingSpeaker_UpdatesSegmentAndTurnLabels_AndMarksTranscriptEdited()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+        var speaker = Assert.Single(fixture.ViewModel.Speakers);
+        Assert.Equal("you", speaker.Id);
+
+        speaker.Name = "Alice";
+
+        Assert.All(fixture.ViewModel.Segments, segment => Assert.Equal("Alice", segment.SpeakerName));
+        Assert.All(fixture.ViewModel.Turns, turn => Assert.Equal("Alice", turn.SpeakerName));
+
+        await fixture.ViewModel.SaveTranscriptCommand.ExecuteAsync(null);
+
+        var reloaded = await fixture.TranscriptRepository.TryLoadAsync(fixture.Recording.DirectoryPath);
+        Assert.NotNull(reloaded);
+        Assert.True(reloaded.Edited);
+        Assert.Contains(reloaded.Speakers, candidate => candidate.Name == "Alice");
+    }
+
+    [Fact]
+    public async Task ReassigningSegmentSpeaker_RebuildsTurnsAndMarksEdited()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+        Assert.Single(fixture.ViewModel.Turns); // both stub segments start on the single "you" speaker.
+
+        fixture.ViewModel.AddSpeakerCommand.Execute(null);
+        var newSpeaker = fixture.ViewModel.Speakers.Last();
+        Assert.Equal("manual-1", newSpeaker.Id);
+
+        fixture.ViewModel.Segments[1].SpeakerId = newSpeaker.Id;
+
+        Assert.Equal(2, fixture.ViewModel.Turns.Count);
+
+        await fixture.ViewModel.SaveTranscriptCommand.ExecuteAsync(null);
+        var reloaded = await fixture.TranscriptRepository.TryLoadAsync(fixture.Recording.DirectoryPath);
+        Assert.NotNull(reloaded);
+        Assert.True(reloaded.Edited);
+    }
+
+    [Fact]
+    public async Task TranscribeAsync_IdentifySpeakersOnButModelsMissing_TranscribesAnywayAndReportsSkip()
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var recording = await Fixture.CreateRecordingAsync(storage, "No speaker models");
+        var speakerModels = new StubSpeakerModelManager { IsInstalled = false };
+        var engine = new CapturingTranscriptionEngine();
+        var viewModel = new TranscriptionViewModel(
+            new StubModelManager(),
+            engine,
+            new TranscriptRepository(),
+            new TranscriptExporter(),
+            new FakePlaybackService(),
+            new FakeDesktopDialogService(),
+            new FakeClipboardService(),
+            new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
+            speakerModels,
+            NullLogger<TranscriptionViewModel>.Instance);
+        await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
+        viewModel.IdentifySpeakers = true;
+
+        await viewModel.TranscribeCommand.ExecuteAsync(null);
+
+        Assert.NotNull(engine.Request);
+        Assert.False(engine.Request.IdentifySpeakers);
+        Assert.Contains("speaker identification skipped", viewModel.StatusMessage, StringComparison.Ordinal);
+        viewModel.Dispose();
+    }
+
+    [Fact]
+    public async Task AddSpeaker_YieldsManualIdAndNonCollidingSpeakerName()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+
+        fixture.ViewModel.AddSpeakerCommand.Execute(null);
+
+        var added = fixture.ViewModel.Speakers.Last();
+        Assert.Equal("manual-1", added.Id);
+        Assert.DoesNotContain(fixture.ViewModel.Speakers.Take(fixture.ViewModel.Speakers.Count - 1), existing => existing.Name == added.Name);
     }
 
     [Fact]
@@ -168,6 +251,7 @@ public sealed class TranscriptionViewModelTests
             new FakeDesktopDialogService(),
             new FakeClipboardService(),
             new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
+            new StubSpeakerModelManager(),
             NullLogger<TranscriptionViewModel>.Instance);
 
         await viewModel.LoadRecordingAsync(recordingA, TranscriptionModel.SmallEn, "auto");
@@ -224,6 +308,7 @@ public sealed class TranscriptionViewModelTests
             new FakeDesktopDialogService(),
             new FakeClipboardService(),
             new WhisperAccelerationManager(paths),
+            new StubSpeakerModelManager(),
             NullLogger<TranscriptionViewModel>.Instance);
 
         await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
@@ -254,6 +339,7 @@ public sealed class TranscriptionViewModelTests
             new FakeDesktopDialogService(),
             new FakeClipboardService(),
             new WhisperAccelerationManager(paths),
+            new StubSpeakerModelManager(),
             NullLogger<TranscriptionViewModel>.Instance);
 
         await viewModel.LoadRecordingAsync(recordingA, TranscriptionModel.TinyEn, "auto");
@@ -342,6 +428,7 @@ public sealed class TranscriptionViewModelTests
                 dialogService,
                 clipboard,
                 new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
+                new StubSpeakerModelManager(),
                 NullLogger<TranscriptionViewModel>.Instance);
 
             await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");

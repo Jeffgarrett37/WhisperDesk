@@ -75,6 +75,40 @@ public sealed class SettingsTests
     }
 
     [Fact]
+    public async Task Settings_SpeakerIdentificationFields_RoundTrip()
+    {
+        using var temporary = new TemporaryDirectory();
+        var store = new JsonSettingsStore(new AppDataPaths(temporary.Path));
+
+        await store.SaveAsync(new ApplicationSettings
+        {
+            IdentifySpeakers = false,
+            ExpectedSpeakerCount = 3,
+            TranscriptViewMode = "Segments",
+        });
+        var actual = await store.LoadAsync();
+
+        Assert.False(actual.IdentifySpeakers);
+        Assert.Equal(3, actual.ExpectedSpeakerCount);
+        Assert.Equal("Segments", actual.TranscriptViewMode);
+    }
+
+    [Fact]
+    public async Task Settings_MissingSpeakerIdentificationFields_FallBackToDefaults()
+    {
+        using var temporary = new TemporaryDirectory();
+        var paths = new AppDataPaths(temporary.Path);
+        paths.EnsureCreated();
+        await File.WriteAllTextAsync(paths.SettingsFile, "{\"selectedMicrophoneDeviceId\":\"mic-1\"}");
+
+        var actual = await new JsonSettingsStore(paths).LoadAsync();
+
+        Assert.True(actual.IdentifySpeakers);
+        Assert.Equal(0, actual.ExpectedSpeakerCount);
+        Assert.Equal("Speakers", actual.TranscriptViewMode);
+    }
+
+    [Fact]
     public async Task SettingsFile_NeverContainsUpdateCredential()
     {
         using var temporary = new TemporaryDirectory();

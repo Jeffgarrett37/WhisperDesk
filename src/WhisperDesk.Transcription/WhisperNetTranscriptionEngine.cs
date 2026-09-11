@@ -4,6 +4,7 @@ using Whisper.net.LibraryLoader;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Transcription.Acceleration;
 using WhisperDesk.Transcription.Models;
+using WhisperDesk.Transcription.Speakers;
 
 namespace WhisperDesk.Transcription;
 
@@ -13,6 +14,7 @@ public sealed class WhisperNetTranscriptionEngine(
     RecordingStateMachine recordingStateMachine,
     IAccelerationManager acceleration,
     INativeLogBridge nativeLogBridge,
+    ISpeakerDiarizer speakerDiarizer,
     ILogger<WhisperNetTranscriptionEngine> logger) : ITranscriptionEngine
 {
     public Task<Transcript> TranscribeAsync(
@@ -98,8 +100,9 @@ public sealed class WhisperNetTranscriptionEngine(
                         track.Source.ToString().ToLowerInvariant(),
                         cancellationToken).ConfigureAwait(false);
 
+                    var resolvedThreadCount = acceleration.ResolveThreadCount(request.ThreadCount);
                     var builder = factory.CreateBuilder()
-                        .WithThreads(acceleration.ResolveThreadCount(request.ThreadCount));
+                        .WithThreads(resolvedThreadCount);
                     if (string.Equals(request.Language, "auto", StringComparison.OrdinalIgnoreCase))
                     {
                         builder.WithLanguageDetection();
@@ -109,6 +112,7 @@ public sealed class WhisperNetTranscriptionEngine(
                         builder.WithLanguage(request.Language);
                     }
 
+                    var trackSegments = new List<TranscriptSegment>();
                     using var processor = builder.Build();
                     await using var audio = File.OpenRead(prepared.FilePath);
                     await foreach (var segment in processor.ProcessAsync(audio, cancellationToken).ConfigureAwait(false))
@@ -120,7 +124,7 @@ public sealed class WhisperNetTranscriptionEngine(
                             continue;
                         }
 
-                        results.Add(new TranscriptSegment
+                        trackSegments.Add(new TranscriptSegment
                         {
                             Id = Guid.NewGuid().ToString("N"),
                             Source = track.Source,
@@ -128,6 +132,7 @@ public sealed class WhisperNetTranscriptionEngine(
                             End = segment.End,
                             OriginalText = text,
                             Text = text,
+                            SpeakerId = track.Source == TranscriptSource.You ? "you" : null,
                         });
                         progress?.Report(new TranscriptionProgress(
                             index + 1,
@@ -142,6 +147,59 @@ public sealed class WhisperNetTranscriptionEngine(
                         "Transcription source {Source} completed for recording {RecordingId}",
                         track.Source,
                         request.RecordingId);
+
+                    // Speaker identification runs after Whisper for this track and before `prepared`
+                    // (the shared 16 kHz mono preprocessed file) is disposed at the end of this scope.
+                    // Only the computer track and imported audio are diarized; the microphone track is
+                    // always the single known speaker "you" (assigned above). A diarization failure is
+                    // not a track failure: the Whisper text above is kept regardless.
+                    if (request.IdentifySpeakers && track.Source != TranscriptSource.You)
+                    {
+                        try
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            progress?.Report(new TranscriptionProgress(
+                                index + 1,
+                                tracks.Count,
+                                track.Source,
+                                prepared.Duration,
+                                prepared.Duration,
+                                $"Identifying speakers in {GetSourceLabel(track.Source)} audio"));
+
+                            var diarizationProgress = new Progress<double>(fraction => progress?.Report(new TranscriptionProgress(
+                                index + 1,
+                                tracks.Count,
+                                track.Source,
+                                TimeSpan.FromMilliseconds(fraction * prepared.Duration.TotalMilliseconds),
+                                prepared.Duration,
+                                $"Identifying speakers in {GetSourceLabel(track.Source)} audio")));
+                            var spans = await speakerDiarizer.DiarizeAsync(
+                                prepared.FilePath,
+                                request.ExpectedSpeakerCount,
+                                resolvedThreadCount,
+                                diarizationProgress,
+                                cancellationToken).ConfigureAwait(false);
+
+                            var clusterPrefix = track.Source == TranscriptSource.Computer ? "computer" : "imported";
+                            SpeakerAssigner.Assign(trackSegments, spans, track.Source, CreateClusterIdMapper(clusterPrefix));
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            throw;
+                        }
+                        catch (Exception exception)
+                        {
+                            var error = $"{GetSourceLabel(track.Source)} speaker identification failed: {exception.Message}";
+                            errors.Add(error);
+                            logger.LogWarning(
+                                exception,
+                                "Speaker identification failed for source {Source} in recording {RecordingId}",
+                                track.Source,
+                                request.RecordingId);
+                        }
+                    }
+
+                    results.AddRange(trackSegments);
                 }
                 catch (OperationCanceledException)
                 {
@@ -174,6 +232,7 @@ public sealed class WhisperNetTranscriptionEngine(
                 results.Where(segment => segment.Source == TranscriptSource.Computer)).ToList(),
             Errors = errors,
         };
+        TranscriptSpeakers.EnsureConsistent(transcript);
 
         logger.LogInformation(
             "Transcription finished for recording {RecordingId}: {Status}, {SegmentCount} segments, {ErrorCount} errors",
@@ -208,6 +267,27 @@ public sealed class WhisperNetTranscriptionEngine(
         TranscriptSource.Computer => "computer",
         _ => "imported",
     };
+
+    /// <summary>
+    /// Builds a closure that assigns a stable speaker id to each distinct sherpa cluster index the
+    /// first time it is seen. Called by <see cref="SpeakerAssigner.Assign"/> in segment (time) order,
+    /// so ids come out numbered by order of first appearance: <c>{prefix}-1</c>, <c>{prefix}-2</c>, ...
+    /// </summary>
+    private static Func<int, string> CreateClusterIdMapper(string prefix)
+    {
+        var idsByCluster = new Dictionary<int, string>();
+        var nextNumber = 1;
+        return cluster =>
+        {
+            if (!idsByCluster.TryGetValue(cluster, out var id))
+            {
+                id = $"{prefix}-{nextNumber++}";
+                idsByCluster[cluster] = id;
+            }
+
+            return id;
+        };
+    }
 
     private sealed record SourceTrack(string Path, TranscriptSource Source);
 }

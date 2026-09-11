@@ -1,8 +1,8 @@
 # WhisperDesk Project Status
 
-Status date: 2026-09-10
+Status date: 2026-09-11
 
-Checkpoint 7 implementation is complete for `0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager. The owner explicitly authorized this work ahead of the unrun `0.1.0-beta.1` gate. The consolidated gate has not been run and no release tag exists. Use `git rev-parse HEAD` for the exact checked-out HEAD.
+Checkpoint 8 implementation is complete for `0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view, on top of checkpoint 7 (`0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager). The owner explicitly authorized both checkpoints ahead of the unrun `0.1.0-beta.1` gate. The consolidated gate (`docs/acceptance/0.3.0-beta.1.md`, superseding `0.2.0-beta.1.md`) has not been run and no release tag exists. Use `git rev-parse HEAD` for the exact checked-out HEAD.
 
 Branch: `main`
 
@@ -136,6 +136,57 @@ record/mix/transcribe path:
   startup/shutdown smoke test opened a live `WhisperDesk` window, closed with exit code 0, and
   produced 0 Warning/Error/Fatal log entries.
 
+### Checkpoint 8 — speaker identification and speaker-grouped transcript view
+
+Status: Implementation complete; consolidated manual gate NOT RUN (2026-09-11)
+
+- Added local, offline speaker diarization: `org.k2fsa.sherpa.onnx` 1.13.8 (pyannote segmentation-3.0
+  for speaker-change detection, 3D-Speaker ERes2Net embeddings, fast clustering). Runs only after
+  Whisper transcription of a track completes, never during capture. For a mic + computer recording
+  only the computer track is diarized; the microphone track is always the single known speaker
+  `You`. Imported recordings (single `mix.wav`) are always diarized.
+- Added `SpeakerModelManager`, mirroring `CudaAccelerationPackManager`'s explicit/cancellable/
+  `.part`-staged/SHA-256-verified download pattern for the two speaker models (~43.5 MiB combined)
+  under `%LOCALAPPDATA%\WhisperDesk\Models\speaker`. The Hugging Face segmentation model URL is
+  pinned to its commit sha rather than `resolve/main`.
+- Added `TranscriptSpeaker`/`TranscriptSegment.SpeakerId`, `transcript.json` schema version 2 (a
+  version-1 file still loads; `TranscriptSpeakers.EnsureConsistent` assigns default speakers and the
+  file upgrades to version 2 on its next save), and `TranscriptSpeakers.GroupIntoTurns`, the single
+  function that feeds the Speaker view, copy commands, and Text/Markdown exports so all three agree.
+- Added `SpeakerAssigner` (max-overlap, then nearest-midpoint fallback) to attribute each Whisper
+  segment to a diarized cluster, numbered by order of first appearance (`computer-1`, `computer-2`,
+  ... / `imported-1`, ...); a diarization failure is reported as a partial-transcript error without
+  discarding the Whisper text for that track.
+- Added a Speaker view (editable speaker names, read-only grouped paragraphs, click-to-seek, search)
+  alongside the existing Segments view, toggled by a persisted setting; the Segments view gained a
+  per-segment speaker-reassignment ComboBox. SRT/VTT cues and Text/Markdown exports now show the
+  speaker's name instead of the source enum.
+- `transcript.json` schema, `docs/transcription.md`, `docs/architecture.md`, `docs/privacy.md`,
+  `docs/manual-test-plan.md` (new blocking rows M3/T5/T6/T7), and `AGENTS.md`'s transcription
+  decisions were all updated to describe what actually landed.
+
+Validation: Release x64 build 0 warnings / 0 errors; 208 tests passed, 0 failed, 0 skipped (23 new:
+speaker model/transcript schema, `SpeakerModelManager`, `SpeakerAssigner`, `TranscriptionViewModel`
+speaker behavior, exporter, and settings round-trip coverage). Controlled WPF startup/shutdown smoke
+test on the Release exe: a live window titled "WhisperDesk", `CloseMainWindow()` exited cleanly with
+exit code 0, and `whisperdesk-20260911.jsonl` had zero Error/Fatal entries.
+
+Real-model check: both speaker models were downloaded to and SHA-256-verified against
+`%LOCALAPPDATA%\WhisperDesk\Models\speaker\` (sizes and hashes match the pinned constants). No
+UI-automation tool was available in this environment, so the download/Transcribe buttons were not
+clicked through the GUI; instead the production `SherpaSpeakerDiarizer`/
+`AudioTranscriptionPreprocessor` classes were exercised directly against the owner's real ~30-minute
+two-person imported recording. With the expected speaker count left on Auto, sherpa's default 0.5
+clustering threshold badly over-segmented the file into 75 raw clusters — implausible as speaker
+output. Setting the expected count to 2 (the correct value for this recording, selectable in the UI)
+produced exactly 2 clusters spanning the whole recording (one dominant speaker, one much shorter),
+in about 8 minutes 56 seconds of single-threaded wall-clock time for 30 minutes 12 seconds of audio.
+This is a real finding, not a formality: the Auto/threshold path is unreliable on this kind of audio,
+and the owner should default to an explicit speaker count when it is known. The full UI-driven flow
+(checkbox, Transcribe click, Speaker view inspection, rename/save/reload/export) was **not**
+exercised and is not claimed as passed; manual-test-plan rows M3/T5/T6/T7 remain NOT RUN and need a
+human operator using the real UI.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -154,6 +205,7 @@ record/mix/transcribe path:
 - Shell: application icon, PerMonitorV2 DPI, single-instance guard, keyboard shortcuts, remembered window placement.
 - Release automation: a `v*` tag builds and tests its exact commit, packages checksummed installer/portable assets, and auto-publishes through GitHub Releases; manual dispatch exercises the same path without publishing.
 - Acceptance-gate tooling: objective recording verification, privacy-limited evidence collection, and a commit-tied markdown record are ready for a human operator.
+- Local, offline speaker identification (sherpa-onnx) on the computer/imported track after Whisper, with editable speaker names, a speaker-grouped paragraph view alongside the existing segment view, per-segment reassignment, and speaker-aware exports/copy — all wired into the WPF UI.
 
 ## What has actually been tested
 
@@ -166,7 +218,7 @@ record/mix/transcribe path:
 - Checkpoint-4 packaging: self-contained publish 210,589,835 bytes (200.83 MiB), portable ZIP 85,003,706 bytes (81.07 MiB), and unsigned Setup executable 58,661,099 bytes (55.94 MiB). The publish-time native Whisper loader probe succeeded, and the published executable opened a live `WhisperDesk` window and closed cleanly with no current Error/Fatal log entries. Native computer-use support was unavailable, so the Settings-pane click was not repeated against the published layout.
 - Earlier packaging validation (pre-review): Release x64 build completed with 0 warnings and 0 errors; all tests passed. An empirical NAudio 3.1.0 probe on the application TFM successfully started Media Foundation, encoded and decoded MP3, and encoded and decoded an audio-only MP4. The publish-time packaged-app probe loaded `Vulkan`. The self-contained publish measured 270,675,618 bytes (258.14 MiB), the portable ZIP 103,278,576 bytes (98.49 MiB), and the unsigned Setup executable 64,305,197 bytes (61.33 MiB). Controlled published-app startup/shutdown tests opened a live `WhisperDesk` window, closed with exit code 0, and produced 0 new Error/Fatal log entries.
 
-Not tested: the real tag-triggered publishing path, installer lifecycle or user-data survival, portable launch on a clean machine without the .NET Desktop Runtime, actual recording packets, microphone capture, system/process audio capture, long synchronization, playback through speakers, a real kill-mid-recording recovery run, real-world MP3/MP4 import, visual confirmation/screenshots of open dropdowns and live keyboard navigation (native app automation was unavailable in the validation environment), any real model download, native CPU/GPU inference, transcription cancellation during real inference, a real CUDA-pack download/install/remove cycle, Vulkan adapter switching, or the authenticated update round-trip/silent upgrade.
+Not tested: the real tag-triggered publishing path, installer lifecycle or user-data survival, portable launch on a clean machine without the .NET Desktop Runtime, actual recording packets, microphone capture, system/process audio capture, long synchronization, playback through speakers, a real kill-mid-recording recovery run, real-world MP3/MP4 import, visual confirmation/screenshots of open dropdowns and live keyboard navigation (native app automation was unavailable in the validation environment), native CPU/GPU inference, transcription cancellation during real inference, a real CUDA-pack download/install/remove cycle, Vulkan adapter switching, or the authenticated update round-trip/silent upgrade. See the checkpoint 8 section above for what the real speaker-model download and diarization check against a real recording actually covered.
 
 ## Known bugs and limitations
 
@@ -201,10 +253,13 @@ Not tested: the real tag-triggered publishing path, installer lifecycle or user-
 - The settings screen is a fourth boolean-visibility pane, not a new `Window`, to avoid `Window`/DI/dialog-ownership wiring and stay testable through the existing ViewModel fixture.
 - The transcript export format is persisted as a string, mirroring `TranscriptionModel`/`TranscriptionLanguage`, so `WhisperDesk.Core` never references `WhisperDesk.Transcription`.
 - The application icon is the one committed binary; `tools/WhisperDesk.IconGenerator` (outside `WhisperDesk.sln`) regenerates it reproducibly from in-box WPF imaging with no NuGet dependency.
+- `SpeakerAssigner` takes diarization spans and a plain `Func<int, string>` cluster-to-id mapper rather than depending on sherpa-onnx types, so segment-to-speaker attribution is unit-testable without native models; the engine supplies a small closure that numbers clusters by order of first appearance.
+- `TranscriptSpeakers.EnsureConsistent` is the single place that repairs dangling/missing `SpeakerId` values and creates default speakers, so both a freshly generated transcript and a loaded version-1 file converge on the same shape before the UI or an export ever sees it.
+- Speaker names are stored on `Transcript.Speakers`, not duplicated per segment, so renaming a speaker is an O(1) write that every segment/turn picks up by id lookup.
 
 ## Exact next milestone
 
-Checkpoint 7 implementation is complete for `0.2.0-beta.1`. Run the consolidated human gate in `docs/manual-test-plan.md` and fill `docs/acceptance/0.2.0-beta.1.md`. Do not create or push any tag until every blocking row passes and the owner explicitly authorizes the release tag.
+Checkpoint 8 implementation is complete for `0.3.0-beta.1`. Run the consolidated human gate in `docs/manual-test-plan.md` and fill `docs/acceptance/0.3.0-beta.1.md` (which supersedes `0.2.0-beta.1.md` and covers both checkpoints 7 and 8). Do not create or push any tag until every blocking row passes and the owner explicitly authorizes the release tag.
 
 ## Build, run, and test commands
 

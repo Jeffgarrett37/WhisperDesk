@@ -354,6 +354,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             Transcription.GpuDeviceIndex = Math.Max(0, settings.GpuDeviceIndex);
             Transcription.ThreadCount = Math.Max(0, settings.TranscriptionThreadCount);
             Transcription.UseFlashAttention = settings.UseFlashAttention;
+            Transcription.IdentifySpeakers = settings.IdentifySpeakers;
+            Transcription.ExpectedSpeakerCount = Math.Max(0, settings.ExpectedSpeakerCount);
+            Transcription.IsSpeakerView = !string.Equals(settings.TranscriptViewMode, "Segments", StringComparison.OrdinalIgnoreCase);
             IncludePrereleaseUpdates = settings.IncludePrereleaseUpdates;
             CheckForUpdatesOnStartup = settings.CheckForUpdatesOnStartup;
             RefreshAccelerationStatus();
@@ -552,6 +555,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         settings.GpuDeviceIndex = Math.Max(0, Transcription.GpuDeviceIndex);
         settings.TranscriptionThreadCount = Math.Max(0, Transcription.ThreadCount);
         settings.UseFlashAttention = Transcription.UseFlashAttention;
+        settings.IdentifySpeakers = Transcription.IdentifySpeakers;
+        settings.ExpectedSpeakerCount = Math.Max(0, Transcription.ExpectedSpeakerCount);
+        settings.TranscriptViewMode = Transcription.IsSpeakerView ? "Speakers" : "Segments";
         settings.IncludePrereleaseUpdates = IncludePrereleaseUpdates;
         settings.CheckForUpdatesOnStartup = CheckForUpdatesOnStartup;
     }

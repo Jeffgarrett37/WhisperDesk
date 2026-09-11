@@ -4,6 +4,16 @@ All notable user-visible changes to WhisperDesk are documented here.
 
 ## [Unreleased]
 
+## [0.3.0-beta.1] - 2026-09-11
+
+### Added
+
+- Local, offline speaker identification (sherpa-onnx pyannote segmentation + 3D-Speaker embeddings/clustering) run after Whisper on the computer track and on imported audio; the microphone track is always the single speaker "You".
+- Editable speaker names and a Speaker view that collapses consecutive same-speaker segments into readable paragraphs; per-segment speaker reassignment stays available in the Segments view.
+- An explicit, cancellable, hash-verified speaker-model download/removal flow, matching the existing Whisper model manager pattern.
+- Text/Markdown exports and copy commands now group by speaker turn; SRT/VTT cues and the Segments view show the speaker's name.
+- `transcript.json` schema version 2 (adds `speakers` and per-segment `speakerId`); version-1 transcripts still load and receive default speaker assignments.
+
 ## [0.2.0-beta.1] - 2026-09-10
 
 ### Added

@@ -2,7 +2,7 @@
 
 `Directory.Build.props` is the only canonical application-version source. Git tags use `v<version>` and must match the MSBuild `Version` value exactly.
 
-The current release target is `0.2.0-beta.1` until the consolidated physical-hardware and manual acceptance gate is complete.
+The current release target is `0.3.0-beta.1` until the consolidated physical-hardware and manual acceptance gate is complete.
 
 ## Build release artifacts
 

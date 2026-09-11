@@ -76,6 +76,21 @@ foreach ($nativeFile in $vulkanNativeFiles) {
     }
 }
 
+# org.k2fsa.sherpa.onnx.runtime.win-x64 ships runtimes/win-x64/native/*.dll inside the nupkg, but a
+# `dotnet publish --runtime win-x64` flattens that RID-native asset group straight into the publish
+# root next to the executable (verified empirically; there is no nested `runtimes\win-x64\native`
+# directory in the output), unlike Whisper.net's own custom-targets layout under `runtimes\win-x64\`.
+$sherpaNativeFiles = @(
+    'onnxruntime.dll',
+    'sherpa-onnx-c-api.dll'
+)
+foreach ($nativeFile in $sherpaNativeFiles) {
+    $nativePath = Join-Path $publishDir $nativeFile
+    if (-not (Test-Path -LiteralPath $nativePath -PathType Leaf)) {
+        throw "The win-x64 speaker-diarization native dependency is missing: '$nativePath'."
+    }
+}
+
 $forbiddenRuntimeDirectories = @(
     (Join-Path $publishDir 'runtimes\win-arm64'),
     (Join-Path $publishDir 'runtimes\win-x86'),

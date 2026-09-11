@@ -479,6 +479,7 @@ public sealed class MainWindowViewModelTests
                 dialogService,
                 clipboard,
                 new WhisperAccelerationManager(appDataPaths),
+                new StubSpeakerModelManager(),
                 NullLogger<TranscriptionViewModel>.Instance);
 
             var recordingService = new StubRecordingService();

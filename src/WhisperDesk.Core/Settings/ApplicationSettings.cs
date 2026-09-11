@@ -40,6 +40,15 @@ public sealed class ApplicationSettings
 
     public bool CheckForUpdatesOnStartup { get; set; }
 
+    /// <summary>Default state of the "Identify speakers" checkbox for a new transcription.</summary>
+    public bool IdentifySpeakers { get; set; } = true;
+
+    /// <summary>0 = automatic clustering; otherwise a fixed expected speaker count.</summary>
+    public int ExpectedSpeakerCount { get; set; }
+
+    /// <summary>"Speakers" or "Segments"; the default transcript view.</summary>
+    public string TranscriptViewMode { get; set; } = "Speakers";
+
     public double? WindowWidth { get; set; }
 
     public double? WindowHeight { get; set; }

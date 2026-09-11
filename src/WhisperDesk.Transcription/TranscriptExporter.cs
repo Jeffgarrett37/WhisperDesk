@@ -56,17 +56,23 @@ public sealed class TranscriptExporter : ITranscriptExporter
         File.Move(temporaryPath, destinationPath, overwrite: true);
     }
 
+    /// <summary>
+    /// One paragraph per <see cref="SpeakerTurn"/> (consecutive same-speaker segments collapsed),
+    /// matching the Speaker view and the copy commands exactly since all three read through
+    /// <see cref="TranscriptSpeakers.GroupIntoTurns"/>.
+    /// </summary>
     public static string FormatText(Transcript transcript, bool includeTimestamps)
     {
         var builder = new StringBuilder();
-        foreach (var segment in transcript.Segments)
+        foreach (var turn in TranscriptSpeakers.GroupIntoTurns(transcript))
         {
             if (includeTimestamps)
             {
-                builder.Append('[').Append(FormatClock(segment.Start)).Append("] ");
+                builder.Append('[').Append(FormatClock(turn.Start)).Append("] ");
             }
 
-            builder.Append(segment.Source).Append(": ").AppendLine(segment.Text.Trim());
+            builder.Append(turn.SpeakerName).Append(": ").AppendLine(turn.Text);
+            builder.AppendLine();
         }
 
         return builder.ToString().TrimEnd();
@@ -74,31 +80,43 @@ public sealed class TranscriptExporter : ITranscriptExporter
 
     private static string FormatMarkdown(Transcript transcript, string recordingName, DateTimeOffset createdAt)
     {
+        var turns = TranscriptSpeakers.GroupIntoTurns(transcript);
+        var speakerNames = transcript.Speakers.Count > 0
+            ? transcript.Speakers.Select(speaker => speaker.Name).ToArray()
+            : turns.Select(turn => turn.SpeakerName).Distinct(StringComparer.Ordinal).ToArray();
+
         var builder = new StringBuilder()
             .Append("# ").AppendLine(recordingName)
             .AppendLine()
             .Append("- Recorded: ").AppendLine(createdAt.LocalDateTime.ToString("f", CultureInfo.CurrentCulture))
             .Append("- Duration: ").AppendLine(FormatClock(TimeSpan.FromMilliseconds(transcript.DurationMs)))
             .Append("- Model: ").AppendLine(transcript.Model.ToString())
-            .Append("- Language: ").AppendLine(transcript.Language)
-            .AppendLine()
+            .Append("- Language: ").AppendLine(transcript.Language);
+        if (speakerNames.Length > 0)
+        {
+            builder.Append("- Speakers: ").AppendLine(string.Join(", ", speakerNames));
+        }
+
+        builder.AppendLine()
             .AppendLine("## Transcript")
             .AppendLine();
-        foreach (var segment in transcript.Segments)
+        foreach (var turn in turns)
         {
             builder.Append("**[")
-                .Append(FormatClock(segment.Start))
+                .Append(FormatClock(turn.Start))
                 .Append("] ")
-                .Append(segment.Source)
+                .Append(turn.SpeakerName)
                 .AppendLine("**")
                 .AppendLine()
-                .AppendLine(segment.Text.Trim())
+                .AppendLine(turn.Text)
                 .AppendLine();
         }
 
         return builder.ToString().TrimEnd();
     }
 
+    // SRT/VTT stay per-segment (short subtitle cues need per-segment timing, unlike the
+    // turn-grouped paragraphs above), but the cue is still prefixed with the speaker's name.
     private static string FormatSrt(Transcript transcript)
     {
         var builder = new StringBuilder();
@@ -109,7 +127,7 @@ public sealed class TranscriptExporter : ITranscriptExporter
                 .Append(FormatSubtitleTime(segment.Start, ','))
                 .Append(" --> ")
                 .AppendLine(FormatSubtitleTime(segment.End, ','))
-                .Append(segment.Source)
+                .Append(ResolveSegmentSpeakerName(transcript, segment))
                 .Append(": ")
                 .AppendLine(ToCueText(segment.Text))
                 .AppendLine();
@@ -128,13 +146,20 @@ public sealed class TranscriptExporter : ITranscriptExporter
             builder.Append(FormatSubtitleTime(segment.Start, '.'))
                 .Append(" --> ")
                 .AppendLine(FormatSubtitleTime(segment.End, '.'))
-                .Append(segment.Source)
+                .Append(ResolveSegmentSpeakerName(transcript, segment))
                 .Append(": ")
                 .AppendLine(ToCueText(segment.Text))
                 .AppendLine();
         }
 
         return builder.ToString().TrimEnd();
+    }
+
+    /// <summary>A segment's speaker name if it resolves, falling back to the source enum name so v1 transcripts (no <see cref="Transcript.Speakers"/> yet) still export sensibly.</summary>
+    private static string ResolveSegmentSpeakerName(Transcript transcript, TranscriptSegment segment)
+    {
+        var speaker = transcript.Speakers.FirstOrDefault(candidate => candidate.Id == segment.SpeakerId);
+        return speaker?.Name ?? segment.Source.ToString();
     }
 
     // A subtitle cue is delimited by a blank line and must not contain the "-->" sequence, so collapse

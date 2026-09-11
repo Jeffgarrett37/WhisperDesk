@@ -37,6 +37,89 @@ public sealed class TranscriptExporterTests
         Assert.Contains("\"originalText\": \"Hello\"", exporter.Format(transcript, TranscriptExportFormat.Json, "Demo", transcript.GeneratedAt));
     }
 
+    [Fact]
+    public void FormatText_CollapsesConsecutiveSameSpeakerSegmentsIntoOneParagraphPerSpeaker()
+    {
+        var transcript = new Transcript
+        {
+            RecordingId = "recording",
+            GeneratedAt = DateTimeOffset.UnixEpoch,
+            Model = TranscriptionModel.SmallEn,
+            Language = "en",
+            DurationMs = 6_000,
+            Speakers =
+            [
+                new TranscriptSpeaker { Id = "you", Name = "You", Source = TranscriptSource.You },
+                new TranscriptSpeaker { Id = "computer-1", Name = "Alice", Source = TranscriptSource.Computer },
+            ],
+            Segments =
+            [
+                Segment("a", TranscriptSource.You, 0, 1, "you", "Hi"),
+                Segment("b", TranscriptSource.Computer, 1, 2, "computer-1", "Hello"),
+                Segment("c", TranscriptSource.Computer, 2, 3, "computer-1", "there"),
+            ],
+        };
+        var exporter = new TranscriptExporter();
+
+        var text = exporter.Format(transcript, TranscriptExportFormat.Text, "Demo", transcript.GeneratedAt);
+        var markdown = exporter.Format(transcript, TranscriptExportFormat.Markdown, "Demo", transcript.GeneratedAt);
+
+        Assert.Contains("You: Hi", text);
+        Assert.Contains("Alice: Hello there", text); // the two consecutive Alice segments collapse into one paragraph.
+        Assert.DoesNotContain("Alice: Hello\n", text);
+        Assert.Contains("- Speakers: You, Alice", markdown);
+        Assert.Contains("**[00:00:01] Alice**", markdown);
+    }
+
+    [Fact]
+    public void SubtitleFormats_UseSpeakerNameNotSourceEnum()
+    {
+        var transcript = new Transcript
+        {
+            RecordingId = "recording",
+            GeneratedAt = DateTimeOffset.UnixEpoch,
+            Model = TranscriptionModel.SmallEn,
+            Language = "en",
+            DurationMs = 2_000,
+            Speakers = [new TranscriptSpeaker { Id = "computer-1", Name = "Alice", Source = TranscriptSource.Computer }],
+            Segments = [Segment("a", TranscriptSource.Computer, 0, 1, "computer-1", "Hello")],
+        };
+        var exporter = new TranscriptExporter();
+
+        Assert.Contains("Alice: Hello", exporter.Format(transcript, TranscriptExportFormat.Srt, "Demo", transcript.GeneratedAt));
+        Assert.Contains("Alice: Hello", exporter.Format(transcript, TranscriptExportFormat.Vtt, "Demo", transcript.GeneratedAt));
+    }
+
+    [Fact]
+    public void V1StyleTranscriptWithNoSpeakers_StillExportsWithSourceNames()
+    {
+        var transcript = new Transcript
+        {
+            SchemaVersion = 1,
+            RecordingId = "recording",
+            GeneratedAt = DateTimeOffset.UnixEpoch,
+            Model = TranscriptionModel.SmallEn,
+            Language = "en",
+            DurationMs = 2_000,
+            Segments = [Segment("a", TranscriptSource.Computer, 0, 1, null, "Hello")],
+        };
+        var exporter = new TranscriptExporter();
+
+        Assert.Contains("Computer: Hello", exporter.Format(transcript, TranscriptExportFormat.Text, "Demo", transcript.GeneratedAt));
+        Assert.Contains("Computer: Hello", exporter.Format(transcript, TranscriptExportFormat.Srt, "Demo", transcript.GeneratedAt));
+    }
+
+    private static TranscriptSegment Segment(string id, TranscriptSource source, double startSeconds, double endSeconds, string? speakerId, string text) => new()
+    {
+        Id = id,
+        Source = source,
+        Start = TimeSpan.FromSeconds(startSeconds),
+        End = TimeSpan.FromSeconds(endSeconds),
+        OriginalText = text,
+        Text = text,
+        SpeakerId = speakerId,
+    };
+
     [Theory]
     [InlineData(TranscriptExportFormat.Srt)]
     [InlineData(TranscriptExportFormat.Vtt)]

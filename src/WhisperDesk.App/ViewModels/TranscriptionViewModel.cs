@@ -9,6 +9,7 @@ using WhisperDesk.Core.Models;
 using WhisperDesk.Transcription;
 using WhisperDesk.Transcription.Acceleration;
 using WhisperDesk.Transcription.Models;
+using WhisperDesk.Transcription.Speakers;
 
 namespace WhisperDesk.App.ViewModels;
 
@@ -21,11 +22,14 @@ public partial class TranscriptionViewModel(
     IDesktopDialogService dialogService,
     IClipboardService clipboardService,
     IAccelerationManager accelerationManager,
+    ISpeakerModelManager speakerModelManager,
     ILogger<TranscriptionViewModel> logger) : ObservableObject, IDisposable
 {
     private CancellationTokenSource? transcriptionOperation;
     private CancellationTokenSource? downloadOperation;
     private RecordingCatalogItem? recording;
+    private readonly Dictionary<string, string?> generatedSpeakerIdsBySegmentId = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> generatedSpeakerNamesById = new(StringComparer.Ordinal);
 
     [ObservableProperty]
     private ModelOptionViewModel? selectedModel;
@@ -75,11 +79,36 @@ public partial class TranscriptionViewModel(
     [ObservableProperty]
     private bool useFlashAttention;
 
+    [ObservableProperty]
+    private bool identifySpeakers;
+
+    [ObservableProperty]
+    private int expectedSpeakerCount;
+
+    [ObservableProperty]
+    private bool isSpeakerView = true;
+
     public ObservableCollection<ModelOptionViewModel> Models { get; } = [];
 
     public ObservableCollection<TranscriptSegmentViewModel> Segments { get; } = [];
 
+    public ObservableCollection<SpeakerViewModel> Speakers { get; } = [];
+
+    public ObservableCollection<SpeakerTurnViewModel> Turns { get; } = [];
+
     public IReadOnlyList<TranscriptExportFormat> ExportFormats { get; } = Enum.GetValues<TranscriptExportFormat>();
+
+    public IReadOnlyList<SpeakerCountOption> SpeakerCountOptions { get; } =
+    [
+        new(0, "Auto"),
+        new(2, "2"),
+        new(3, "3"),
+        new(4, "4"),
+        new(5, "5"),
+        new(6, "6"),
+        new(7, "7"),
+        new(8, "8"),
+    ];
 
     public IReadOnlyList<LanguageOption> Languages { get; } =
     [
@@ -106,6 +135,19 @@ public partial class TranscriptionViewModel(
         : $"{Transcript.Segments.Count} segments · {Transcript.Status}";
 
     public bool HasSearchResults => Segments.Any(segment => segment.IsMatch);
+
+    public bool AreSpeakerModelsInstalled => speakerModelManager.IsInstalled;
+
+    public string SpeakerModelsStateLabel => AreSpeakerModelsInstalled
+        ? "Speaker models installed"
+        : $"Speaker models not installed · {FormatBytes(speakerModelManager.ApproximateSizeBytes)}";
+
+    public bool CanDownloadSpeakerModels => !AreSpeakerModelsInstalled && !IsBusy;
+
+    public bool CanRemoveSpeakerModels => AreSpeakerModelsInstalled && !IsBusy;
+
+    /// <summary>The inverse of <see cref="IsSpeakerView"/>, for the Segments panel's Visibility binding.</summary>
+    public bool IsSegmentsView => !IsSpeakerView;
 
     public async Task LoadRecordingAsync(
         RecordingCatalogItem? value,
@@ -160,14 +202,7 @@ public partial class TranscriptionViewModel(
 
         try
         {
-            var progress = new Progress<ModelDownloadProgress>(value =>
-            {
-                IsProgressIndeterminate = value.Fraction is null;
-                ProgressValue = value.Fraction ?? 0;
-                StatusMessage = value.TotalBytes is > 0
-                    ? $"Downloading {selectedDisplayName} · {value.Fraction:P0}"
-                    : $"Downloading {selectedDisplayName} · {FormatBytes(value.BytesReceived)}";
-            });
+            var progress = new Progress<ModelDownloadProgress>(CreateDownloadProgressHandler(selectedDisplayName));
             await modelManager.DownloadAsync(selected, progress, downloadOperation.Token);
             var preferred = recording == targetRecording
                 ? selected
@@ -228,6 +263,98 @@ public partial class TranscriptionViewModel(
     }
 
     [RelayCommand]
+    private async Task DownloadSpeakerModelsAsync()
+    {
+        if (!CanDownloadSpeakerModels)
+        {
+            return;
+        }
+
+        downloadOperation = new CancellationTokenSource();
+        IsDownloading = true;
+        IsProgressIndeterminate = true;
+        ProgressValue = 0;
+        ErrorMessage = null;
+        StatusMessage = "Downloading speaker models…";
+        NotifyDerivedProperties();
+
+        try
+        {
+            var progress = new Progress<ModelDownloadProgress>(CreateDownloadProgressHandler("speaker models"));
+            await speakerModelManager.DownloadAsync(progress, downloadOperation.Token);
+            StatusMessage = "Speaker models installed.";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusMessage = "Speaker model download canceled.";
+        }
+        catch (Exception exception)
+        {
+            ErrorMessage = $"Speaker model download failed: {exception.Message}";
+            StatusMessage = "Speaker model download failed. You can retry.";
+            logger.LogError(exception, "Speaker model download failed");
+        }
+        finally
+        {
+            downloadOperation.Dispose();
+            downloadOperation = null;
+            IsDownloading = false;
+            IsProgressIndeterminate = false;
+            NotifyDerivedProperties();
+        }
+    }
+
+    [RelayCommand]
+    private async Task RemoveSpeakerModelsAsync()
+    {
+        if (!CanRemoveSpeakerModels)
+        {
+            return;
+        }
+
+        await speakerModelManager.DeleteAsync();
+        StatusMessage = "Speaker models removed.";
+        NotifyDerivedProperties();
+    }
+
+    [RelayCommand]
+    private void AddSpeaker()
+    {
+        if (Transcript is null)
+        {
+            return;
+        }
+
+        var manualNumber = 1;
+        while (Transcript.Speakers.Any(speaker => string.Equals(speaker.Id, $"manual-{manualNumber}", StringComparison.Ordinal)))
+        {
+            manualNumber++;
+        }
+
+        var speaker = new TranscriptSpeaker
+        {
+            Id = $"manual-{manualNumber}",
+            Name = TranscriptSpeakers.NextSpeakerName(Transcript),
+            Source = TranscriptSource.Computer,
+        };
+        Transcript.Speakers.Add(speaker);
+        var speakerViewModel = new SpeakerViewModel(speaker);
+        speakerViewModel.NameChanged += OnSpeakerNameChanged;
+        Speakers.Add(speakerViewModel);
+    }
+
+    [RelayCommand]
+    private void SeekTurn(SpeakerTurnViewModel? turn)
+    {
+        if (turn is null)
+        {
+            return;
+        }
+
+        playbackService.Seek(turn.Start);
+    }
+
+    [RelayCommand]
     private void UseRecommendedModel()
     {
         var recommended = modelManager.GetRecommendedModel(accelerationManager.Probe().SelectedBackend);
@@ -264,6 +391,7 @@ public partial class TranscriptionViewModel(
             var computerPath = !isImported
                 ? ResolveSourcePath(recording.DirectoryPath, metadata.ComputerAudio.File)
                 : null;
+            var speakerModelsMissing = IdentifySpeakers && !speakerModelManager.IsInstalled;
             var request = new TranscriptionRequest(
                 recordingId,
                 recordingDirectory,
@@ -275,7 +403,9 @@ public partial class TranscriptionViewModel(
                 isImported ? TranscriptSource.Imported : TranscriptSource.You,
                 GpuDeviceIndex,
                 ThreadCount,
-                UseFlashAttention);
+                UseFlashAttention,
+                IdentifySpeakers && !speakerModelsMissing,
+                ExpectedSpeakerCount);
             var progress = new Progress<TranscriptionProgress>(value =>
             {
                 IsProgressIndeterminate = value.Fraction is null;
@@ -295,6 +425,11 @@ public partial class TranscriptionViewModel(
                 StatusMessage = generated.Status == TranscriptStatus.Complete
                     ? "Transcription complete"
                     : "Transcription completed partially. See the reported source error.";
+                if (speakerModelsMissing)
+                {
+                    StatusMessage += " · speaker identification skipped: speaker models are not installed.";
+                }
+
                 ErrorMessage = generated.Errors.Count == 0 ? null : string.Join(Environment.NewLine, generated.Errors);
             }
         }
@@ -354,7 +489,17 @@ public partial class TranscriptionViewModel(
 
         try
         {
-            Transcript.Edited = Segments.Any(segment => segment.HasEdit);
+            var speakerAssignmentsChanged = Segments.Any(segment =>
+                !string.Equals(
+                    segment.SpeakerId,
+                    generatedSpeakerIdsBySegmentId.GetValueOrDefault(segment.Id),
+                    StringComparison.Ordinal));
+            var speakerNamesChanged = Speakers.Any(speaker =>
+                !string.Equals(
+                    speaker.Name,
+                    generatedSpeakerNamesById.GetValueOrDefault(speaker.Id),
+                    StringComparison.Ordinal));
+            Transcript.Edited = Segments.Any(segment => segment.HasEdit) || speakerAssignmentsChanged || speakerNamesChanged;
             await transcriptRepository.SaveAsync(recording.DirectoryPath, Transcript);
             StatusMessage = Transcript.Edited ? "Transcript edits saved." : "Transcript saved.";
             OnPropertyChanged(nameof(TranscriptSummary));
@@ -464,14 +609,30 @@ public partial class TranscriptionViewModel(
     partial void OnTranscriptChanged(Transcript? value)
     {
         Segments.Clear();
+        Speakers.Clear();
+        generatedSpeakerIdsBySegmentId.Clear();
+        generatedSpeakerNamesById.Clear();
+
         if (value is not null)
         {
+            foreach (var speaker in value.Speakers)
+            {
+                var speakerViewModel = new SpeakerViewModel(speaker);
+                speakerViewModel.NameChanged += OnSpeakerNameChanged;
+                Speakers.Add(speakerViewModel);
+                generatedSpeakerNamesById[speaker.Id] = speaker.Name;
+            }
+
             foreach (var segment in value.Segments)
             {
-                Segments.Add(new TranscriptSegmentViewModel(segment));
+                var segmentViewModel = new TranscriptSegmentViewModel(segment, ResolveSpeakerName, Speakers);
+                segmentViewModel.SpeakerChanged += OnSegmentSpeakerChanged;
+                Segments.Add(segmentViewModel);
+                generatedSpeakerIdsBySegmentId[segment.Id] = segment.SpeakerId;
             }
         }
 
+        RebuildTurns();
         ApplySearch();
         OnPropertyChanged(nameof(HasTranscript));
         OnPropertyChanged(nameof(HasSegments));
@@ -482,6 +643,12 @@ public partial class TranscriptionViewModel(
     {
         _ = value;
         ApplySearch();
+    }
+
+    partial void OnIsSpeakerViewChanged(bool value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(IsSegmentsView));
     }
 
     partial void OnIsTranscribingChanged(bool value)
@@ -520,6 +687,53 @@ public partial class TranscriptionViewModel(
         OnPropertyChanged(nameof(CanCancel));
         OnPropertyChanged(nameof(TranscriptSummary));
         OnPropertyChanged(nameof(HasSearchResults));
+        OnPropertyChanged(nameof(AreSpeakerModelsInstalled));
+        OnPropertyChanged(nameof(SpeakerModelsStateLabel));
+        OnPropertyChanged(nameof(CanDownloadSpeakerModels));
+        OnPropertyChanged(nameof(CanRemoveSpeakerModels));
+    }
+
+    private Action<ModelDownloadProgress> CreateDownloadProgressHandler(string displayName) => value =>
+    {
+        IsProgressIndeterminate = value.Fraction is null;
+        ProgressValue = value.Fraction ?? 0;
+        StatusMessage = value.TotalBytes is > 0
+            ? $"Downloading {displayName} · {value.Fraction:P0}"
+            : $"Downloading {displayName} · {FormatBytes(value.BytesReceived)}";
+    };
+
+    private string ResolveSpeakerName(string? speakerId) =>
+        Transcript is null ? "Unknown" : TranscriptSpeakers.ResolveSpeakerName(Transcript, speakerId);
+
+    private void RebuildTurns()
+    {
+        Turns.Clear();
+        if (Transcript is null)
+        {
+            return;
+        }
+
+        foreach (var turn in TranscriptSpeakers.GroupIntoTurns(Transcript))
+        {
+            Turns.Add(new SpeakerTurnViewModel(turn));
+        }
+    }
+
+    private void OnSpeakerNameChanged(object? sender, EventArgs e)
+    {
+        foreach (var segment in Segments)
+        {
+            segment.RefreshSpeakerName();
+        }
+
+        RebuildTurns();
+        ApplySearch();
+    }
+
+    private void OnSegmentSpeakerChanged(object? sender, EventArgs e)
+    {
+        RebuildTurns();
+        ApplySearch();
     }
 
     private void ApplySearch()
@@ -529,6 +743,11 @@ public partial class TranscriptionViewModel(
         {
             segment.IsMatch = query.Length > 0 && segment.Text.Contains(query, StringComparison.CurrentCultureIgnoreCase);
             segment.IsCurrentMatch = false;
+        }
+
+        foreach (var turn in Turns)
+        {
+            turn.IsMatch = query.Length > 0 && turn.Text.Contains(query, StringComparison.CurrentCultureIgnoreCase);
         }
 
         var first = Segments.FirstOrDefault(segment => segment.IsMatch);
@@ -581,3 +800,5 @@ public partial class TranscriptionViewModel(
 }
 
 public sealed record LanguageOption(string Code, string DisplayName);
+
+public sealed record SpeakerCountOption(int Count, string DisplayName);

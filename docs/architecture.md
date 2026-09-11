@@ -77,11 +77,17 @@ Capture sources report stop/error events independently. A selected process exit,
 
 `WhisperModelManager` manages explicit, cancellable model downloads outside the install directory. `WhisperAccelerationManager` selects the process-wide CUDA/Vulkan/CPU runtime once at startup, and the optional CUDA native pack remains under per-user application data. `AudioTranscriptionPreprocessor` creates temporary 16 kHz mono PCM copies without modifying source WAVs. `WhisperNetTranscriptionEngine` runs source tracks sequentially, `TranscriptMerger` preserves shared timestamps and overlap, and `TranscriptRepository` atomically persists schema-versioned JSON.
 
+`SpeakerModelManager` downloads and SHA-256-verifies the two sherpa-onnx speaker models the same way `WhisperModelManager` handles Whisper models. `SherpaSpeakerDiarizer` runs local pyannote-segmentation/3D-Speaker clustering on a track's preprocessed audio after Whisper for that track completes (never during capture); `SpeakerAssigner` attributes each Whisper segment to the diarized span with the largest overlap, and `TranscriptSpeakers` keeps `Transcript.Speakers`/`TranscriptSegment.SpeakerId` consistent and groups segments into `SpeakerTurn`s. See [transcription.md](transcription.md#speaker-identification).
+
 The WPF shell accesses this pipeline through interfaces and a focused `TranscriptionViewModel`. The engine checks the shared `RecordingStateMachine` before loading a model, ensuring native Whisper resources never compete with active capture. Native inference resources are disposed after each job.
 
 ## Transcript experience (checkpoint 2)
 
 `TranscriptionViewModel` exposes an `ObservableCollection<TranscriptSegmentViewModel>` bound directly into `MainWindow.xaml`. Each segment row binds a timestamp button to `SeekSegmentCommand` (which calls `IPlaybackService.Seek`), and a two-way `TextBox` on `TranscriptSegmentViewModel.Text`, which flags `HasEdit` by comparing against the immutable `OriginalText`. `SaveTranscriptCommand` recomputes `Transcript.Edited` from the segment set and persists through `ITranscriptRepository`. `SearchText` marks matching segments and `NextSearchResultCommand`/`PreviousSearchResultCommand` cycle through them with wraparound. `CopyTranscriptCommand`/`CopyPlainTextCommand` write through `IClipboardService`; `ExportTranscriptCommand` asks `IDesktopDialogService` for a destination and writes through `ITranscriptExporter`. None of this touches `MainWindow.xaml.cs`.
+
+## Speaker view (checkpoint 8)
+
+`TranscriptionViewModel` also exposes `ObservableCollection<SpeakerViewModel>` (editable names, writing straight through to `TranscriptSpeaker.Name`) and `ObservableCollection<SpeakerTurnViewModel>` (read-only paragraphs from `TranscriptSpeakers.GroupIntoTurns`). A `SpeakerViewModel.NameChanged` event and a `TranscriptSegmentViewModel.SpeakerChanged` event (raised when the Segments view's per-row ComboBox reassigns a segment) both trigger a turn rebuild and a search re-apply, so the Speaker view, the Segments view, and search stay in sync regardless of which one the user is editing. `IsSpeakerView` toggles between the two read-only/editable panels sharing one `ScrollViewer`; both are populated at once, so switching is instant.
 
 ## Recording library (checkpoint 2)
 
@@ -109,4 +115,4 @@ Folder opening moved out of `MainWindowViewModel` into `IDesktopDialogService.Op
 
 ## Still out of scope
 
-Live transcription, cloud inference, AI summaries, translation workflows, diarization within the computer track, video, accounts, and telemetry are not implemented.
+Live transcription, cloud inference, AI summaries, translation workflows, video, accounts, and telemetry are not implemented.

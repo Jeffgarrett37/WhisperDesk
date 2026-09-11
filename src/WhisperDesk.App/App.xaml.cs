@@ -20,6 +20,7 @@ using WhisperDesk.Core.Settings;
 using WhisperDesk.Core.Storage;
 using WhisperDesk.Transcription;
 using WhisperDesk.Transcription.Acceleration;
+using WhisperDesk.Transcription.Speakers;
 using WhisperDesk.Update;
 
 namespace WhisperDesk.App;
@@ -97,6 +98,8 @@ public partial class App : Application, IDisposable
                     DefaultRequestHeaders = { { "User-Agent", "WhisperDesk" } },
                 });
                 services.AddSingleton<IModelManager, WhisperModelManager>();
+                services.AddSingleton<ISpeakerModelManager, SpeakerModelManager>();
+                services.AddSingleton<ISpeakerDiarizer, SherpaSpeakerDiarizer>();
                 services.AddSingleton<IAccelerationManager, WhisperAccelerationManager>();
                 services.AddSingleton<IAccelerationPackManager, CudaAccelerationPackManager>();
                 services.AddSingleton(AppVersionInfo.Current);

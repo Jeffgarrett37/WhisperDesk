@@ -123,6 +123,117 @@ public sealed class TranscriptTests
         Assert.Equal(TranscriptSource.Computer, Assert.Single(computerOnly).Source);
     }
 
+    [Fact]
+    public async Task Repository_LoadsVersion1TranscriptAndAssignsDefaultSpeakers()
+    {
+        using var temporary = new TemporaryDirectory();
+        const string legacyJson = """
+        {
+          "schemaVersion": 1,
+          "recordingId": "recording-1",
+          "generatedAt": "2026-09-09T12:00:00Z",
+          "model": "SmallEn",
+          "language": "auto",
+          "durationMs": 12000,
+          "status": "Complete",
+          "edited": false,
+          "segments": [
+            { "id": "m1", "source": "You", "start": "00:00:01", "end": "00:00:02", "originalText": "Hi", "text": "Hi" },
+            { "id": "c1", "source": "Computer", "start": "00:00:03", "end": "00:00:04", "originalText": "Hello", "text": "Hello" }
+          ],
+          "errors": []
+        }
+        """;
+        await File.WriteAllTextAsync(Path.Combine(temporary.Path, "transcript.json"), legacyJson);
+
+        var repository = new TranscriptRepository();
+        var loaded = await repository.TryLoadAsync(temporary.Path);
+
+        Assert.NotNull(loaded);
+        Assert.Equal(1, loaded.SchemaVersion);
+        Assert.Equal("you", loaded.Segments[0].SpeakerId);
+        Assert.Equal("computer-1", loaded.Segments[1].SpeakerId);
+        Assert.Contains(loaded.Speakers, speaker => speaker.Id == "you" && speaker.Name == "You");
+        Assert.Contains(loaded.Speakers, speaker => speaker.Id == "computer-1" && speaker.Name == "Speaker 1");
+    }
+
+    [Fact]
+    public async Task Repository_SaveThenReload_RoundTripsSpeakerNamesAndIdsAtVersion2()
+    {
+        using var temporary = new TemporaryDirectory();
+        var repository = new TranscriptRepository();
+        var transcript = CreateTranscript();
+        transcript.Segments[0].SpeakerId = "computer-1";
+        transcript.Speakers.Add(new TranscriptSpeaker { Id = "computer-1", Name = "Alice", Source = TranscriptSource.Computer });
+
+        await repository.SaveAsync(temporary.Path, transcript);
+        var loaded = await repository.TryLoadAsync(temporary.Path);
+
+        Assert.NotNull(loaded);
+        Assert.Equal(2, loaded.SchemaVersion);
+        Assert.Equal("computer-1", loaded.Segments[0].SpeakerId);
+        Assert.Equal("Alice", Assert.Single(loaded.Speakers).Name);
+    }
+
+    [Fact]
+    public void EnsureConsistent_RepairsDanglingSpeakerIdAndIsIdempotent()
+    {
+        var transcript = CreateTranscript();
+        transcript.Segments[0].SpeakerId = "computer-7"; // dangling: no matching TranscriptSpeaker
+
+        TranscriptSpeakers.EnsureConsistent(transcript);
+        Assert.Equal("you", transcript.Segments[0].SpeakerId);
+        Assert.Single(transcript.Speakers);
+
+        // Idempotent: a second call must not add duplicate speakers or change ids.
+        TranscriptSpeakers.EnsureConsistent(transcript);
+        Assert.Single(transcript.Speakers);
+        Assert.Equal("you", transcript.Segments[0].SpeakerId);
+    }
+
+    [Fact]
+    public void GroupIntoTurns_MergesConsecutiveSameSpeakerSegmentsAndSplitsOnChange()
+    {
+        var transcript = new Transcript
+        {
+            RecordingId = "r",
+            GeneratedAt = DateTimeOffset.Parse("2026-09-09T12:00:00Z", CultureInfo.InvariantCulture),
+            Model = TranscriptionModel.SmallEn,
+            Language = "auto",
+            DurationMs = 10_000,
+            Speakers =
+            [
+                new TranscriptSpeaker { Id = "you", Name = "You", Source = TranscriptSource.You },
+                new TranscriptSpeaker { Id = "computer-1", Name = "Speaker 1", Source = TranscriptSource.Computer },
+            ],
+            Segments =
+            [
+                Segment("a", TranscriptSource.You, 0, 1, "you", "Hello"),
+                Segment("b", TranscriptSource.You, 1, 2, "you", "there"),
+                Segment("c", TranscriptSource.Computer, 2, 3, "computer-1", "Hi"),
+            ],
+        };
+
+        var turns = TranscriptSpeakers.GroupIntoTurns(transcript);
+
+        Assert.Equal(2, turns.Count);
+        Assert.Equal("you", turns[0].SpeakerId);
+        Assert.Equal("Hello there", turns[0].Text);
+        Assert.Equal("computer-1", turns[1].SpeakerId);
+        Assert.Equal("Hi", turns[1].Text);
+    }
+
+    private static TranscriptSegment Segment(string id, TranscriptSource source, double start, double end, string speakerId, string text) => new()
+    {
+        Id = id,
+        Source = source,
+        Start = TimeSpan.FromSeconds(start),
+        End = TimeSpan.FromSeconds(end),
+        OriginalText = text,
+        Text = text,
+        SpeakerId = speakerId,
+    };
+
     private static Transcript CreateTranscript() => new()
     {
         RecordingId = "recording-1",

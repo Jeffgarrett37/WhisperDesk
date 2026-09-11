@@ -11,4 +11,6 @@ public sealed record TranscriptionRequest(
     TranscriptSource SingleTrackSource = TranscriptSource.You,
     int GpuDeviceIndex = 0,
     int ThreadCount = 0,
-    bool UseFlashAttention = false);
+    bool UseFlashAttention = false,
+    bool IdentifySpeakers = false,
+    int ExpectedSpeakerCount = 0);

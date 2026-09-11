@@ -256,6 +256,54 @@ Subjective check: Size, installed state, recommendation badge, and per-row actio
 Record: model keys/files/sizes, backend/device, inference result/time, post-remove inventory,
 PASS/FAIL.
 
+### M3 — Speaker model download, hash verification, and removal [BLOCKING]
+
+Preconditions: Ensure the speaker models are not installed.
+
+Steps: Select **Download speaker models**; observe progress. After completion, select **Remove speaker models**. Repeat the download once more.
+
+Objective check: both `pyannote-segmentation-3.0.onnx` and `3dspeaker-eres2net-base-16k.onnx` exist under `%LOCALAPPDATA%\WhisperDesk\Models\speaker\` with the documented byte sizes and SHA-256 hashes (see [transcription.md](transcription.md#speaker-identification)); no `.part` file remains after success; removal deletes both final files; a repeated download succeeds cleanly.
+
+Subjective check: the state label and buttons clearly reflect installed/not-installed at every step.
+
+Record: filenames/sizes/hashes, `.part` absence, removal result, PASS/FAIL.
+
+### T5 — Speaker identification on a real two-person import [BLOCKING]
+
+Preconditions: Install a Whisper model and the speaker models; obtain a real imported recording with at least two distinct speakers.
+
+Steps: Enable **Identify speakers**, leave speaker count on Auto, and transcribe. Rename one detected speaker, save, close, and reopen the recording. Export Text, Markdown, and SRT and inspect each. Switch to the Segments view and back to Speakers.
+
+Objective check: at least 2 speakers are detected; the renamed speaker's new name appears in the reloaded transcript, in every export, and in both views; the Speaker view shows consecutive same-speaker segments collapsed into paragraphs.
+
+Subjective check: speaker boundaries are plausible against the audio; the renamed label reads naturally throughout.
+
+Record: speaker count found, diarization wall-clock time, rename persistence, export excerpts (names only, no transcript text), PASS/FAIL.
+
+### T6 — Mic + computer recording keeps `You` and clusters the computer track [BLOCKING]
+
+Preconditions: Install a Whisper model and the speaker models; make a real microphone-plus-computer recording with at least two people audible on the computer track.
+
+Steps: Enable **Identify speakers** and transcribe.
+
+Objective check: every microphone-track segment is attributed to `You`; only the computer track is diarized into `computer-N` speakers; the microphone track is not sent through diarization (no diarization log entry for the `You` source).
+
+Subjective check: the mic/computer split reads correctly in the Speaker view.
+
+Record: speaker ids/names produced, confirmation the mic track was skipped, PASS/FAIL.
+
+### T7 — v1 transcript from a pre-0.3 build still loads and gains default speakers [BLOCKING]
+
+Preconditions: A `transcript.json` with `"schemaVersion": 1` and no `speakers`/`speakerId` fields (from before this checkpoint, or hand-authored to match that shape).
+
+Steps: Open the recording in this build. Switch to the Speaker view. Save the transcript (e.g. after a trivial edit) and re-open.
+
+Objective check: the transcript loads without error; segments show default speaker names (`You`/`Speaker 1`/etc.) matching their original source; after the save, `transcript.json` reports `"schemaVersion": 2` with a populated `speakers` array.
+
+Subjective check: nothing about the transcript's original text or timing appears to have changed.
+
+Record: before/after schema version, default speaker names assigned, PASS/FAIL.
+
 ### T1 — Native inference and source merge [BLOCKING]
 
 Preconditions: Install `small.en`; choose a real microphone-plus-computer recording with overlapping speech.
