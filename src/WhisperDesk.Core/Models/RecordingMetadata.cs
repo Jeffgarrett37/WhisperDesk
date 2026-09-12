@@ -22,6 +22,15 @@ public sealed class RecordingMetadata
 
     public ImportedAudioMetadata? ImportedAudio { get; set; }
 
+    /// <summary>
+    /// Free-form tags for organizing recordings (e.g. "Interview", "Podcast"), normalized via
+    /// <see cref="RecordingTags.Normalize(IEnumerable{string?})"/> before being persisted.
+    /// Settable (not <c>init</c>) so a tag edit can replace the whole list and be reverted
+    /// atomically in memory if the write fails. Serialized as <c>"tags"</c> in <c>recording.json</c>;
+    /// absent in files written before this was added, which deserialize to an empty list.
+    /// </summary>
+    public List<string> Tags { get; set; } = [];
+
     public List<string> Errors { get; init; } = [];
 }
 

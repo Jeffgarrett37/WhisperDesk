@@ -463,6 +463,44 @@ Subjective check: Main window and Settings render/respond normally.
 
 Record: runtime evidence, artifact SHA, ProductVersion, process/window observation, error count, PASS/FAIL.
 
+## Library organization
+
+### L1 — Tag round-trip persists across restart, rename, and delete [BLOCKING]
+
+Preconditions: Open a completed recording; note whether its `recording.json` currently has a `tags` field.
+
+Steps: Add two tags to the recording from the completed-recording card, then remove one. Restart WhisperDesk. Rename the recording. Then delete a different, separately tagged recording.
+
+Objective check: after adding, `recording.json` gains a `"tags"` array containing the normalized added values; after removing one, the array reflects only the remainder; after restart, the same tag chips reappear unchanged in both the library row and the completed-recording card; after the rename, `tags` is unchanged; after the delete, the deleted recording's folder (and its tags) is gone and no other recording's tags are affected.
+
+Subjective check: adding and removing a tag feels immediate, and the chips read naturally in the sidebar row and on the card.
+
+Record: `recording.json` `tags` values before/after add and remove, chip contents after restart, `tags` after rename, confirmation the deleted recording's tags are gone with it, PASS/FAIL.
+
+### L2 — Transcript search narrows the library, highlights, and seeks [BLOCKING]
+
+Preconditions: Have at least two transcribed recordings. Identify a word or short phrase that appears in exactly one recording's transcript text and does not appear in any recording's name.
+
+Steps: Type that phrase into the library search box and wait for the debounced transcript search to finish. Open the matching row and observe the transcript view, then click the highlighted match's timestamp. Separately, search a word that matches only a recording's name and not its transcript.
+
+Objective check: for the transcript-only phrase, only the one recording remains in the library list, and its row shows a match count plus a timestamped snippet around the first match; opening it sets the transcript view's search box to the same query, highlights the match(es), and Prev/Next navigate between them; clicking the highlighted match's timestamp seeks and plays from that point. For the name-only search, the matching row shows no match count or snippet.
+
+Subjective check: the snippet text plausibly surrounds the search term, and the highlight/seek behavior feels the same as using the in-transcript search directly.
+
+Record: search phrase, matching recording id, row match count/snippet text (record only the snippet shown, not additional transcript text), name-only-match row's snippet absence, PASS/FAIL.
+
+### L3 — Tag filters narrow the library and combine with search [BLOCKING]
+
+Preconditions: Have several recordings tagged with at least two distinct tags, with some overlap; include at least one transcribed recording among them.
+
+Steps: Select one tag filter chip, then a second. Note the resulting recordings and each chip's displayed count. Combine a tag selection with a search query. Then, without restarting WhisperDesk, transcribe a new recording (or edit and save an existing transcript) so it contains a word not previously indexed, and search for that word.
+
+Objective check: selecting one chip shows only recordings carrying that tag, matching the chip's count; selecting a second chip is any-of (the result set grows to recordings carrying either tag); combining a tag selection with a search query narrows to recordings that satisfy both; the freshly transcribed or freshly edited transcript's new word is found by search immediately, with no application restart required.
+
+Subjective check: chip counts look correct at a glance and the combination of tag filters and search behaves predictably.
+
+Record: tag chip labels/counts selected, resulting recording set before/after combining with a query, confirmation the new/edited transcript's word was found without restart, PASS/FAIL.
+
 ## Finish
 
 Run `.\scripts\collect-acceptance-evidence.ps1`, then copy measured numbers from its printed, ignored evidence directory into the acceptance record. Never commit audio, transcript text, model bytes, or full logs. A tag is prohibited while any blocking row is `FAIL` or `NOT RUN`.

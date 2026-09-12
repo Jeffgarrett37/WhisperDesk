@@ -20,6 +20,7 @@ using WhisperDesk.Core.Settings;
 using WhisperDesk.Core.Storage;
 using WhisperDesk.Transcription;
 using WhisperDesk.Transcription.Acceleration;
+using WhisperDesk.Transcription.Search;
 using WhisperDesk.Transcription.Speakers;
 using WhisperDesk.Update;
 
@@ -107,6 +108,7 @@ public partial class App : Application, IDisposable
                 services.AddSingleton<IUpdateService, GitHubUpdateService>();
                 services.AddSingleton<INativeLogBridge, WhisperNativeLogBridge>();
                 services.AddSingleton<ITranscriptRepository, TranscriptRepository>();
+                services.AddSingleton<ITranscriptSearchIndex, TranscriptSearchIndex>();
                 services.AddSingleton<ITranscriptExporter, TranscriptExporter>();
                 services.AddSingleton<AudioTranscriptionPreprocessor>();
                 services.AddSingleton<ITranscriptionEngine, WhisperNetTranscriptionEngine>();

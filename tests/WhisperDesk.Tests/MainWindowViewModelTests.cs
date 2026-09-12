@@ -6,6 +6,7 @@ using WhisperDesk.Core.Storage;
 using WhisperDesk.Transcription;
 using WhisperDesk.Transcription.Acceleration;
 using WhisperDesk.Transcription.Models;
+using WhisperDesk.Transcription.Search;
 using WhisperDesk.Update;
 
 namespace WhisperDesk.Tests;
@@ -403,6 +404,190 @@ public sealed class MainWindowViewModelTests
         Assert.Null(fixture.ViewModel.Transcription.Transcript);
     }
 
+    [Fact]
+    public async Task TagFilters_BuiltWithCounts()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var alpha = await fixture.CreateCompletedRecordingAsync("Alpha");
+        var beta = await fixture.CreateCompletedRecordingAsync("Beta");
+        await fixture.Storage.SetTagsAsync(alpha, ["Interview", "Project X"]);
+        await fixture.Storage.SetTagsAsync(beta, ["Interview"]);
+
+        await fixture.ViewModel.InitializeAsync();
+
+        var interview = Assert.Single(fixture.ViewModel.TagFilters, filter => filter.Name == "Interview");
+        Assert.Equal(2, interview.Count);
+        var projectX = Assert.Single(fixture.ViewModel.TagFilters, filter => filter.Name == "Project X");
+        Assert.Equal(1, projectX.Count);
+    }
+
+    [Fact]
+    public async Task SelectingTagChip_FiltersRecordings()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var alpha = await fixture.CreateCompletedRecordingAsync("Alpha");
+        await fixture.CreateCompletedRecordingAsync("Beta");
+        await fixture.Storage.SetTagsAsync(alpha, ["Interview"]);
+        await fixture.ViewModel.InitializeAsync();
+
+        var chip = fixture.ViewModel.TagFilters.Single(filter => filter.Name == "Interview");
+        chip.IsSelected = true;
+
+        var remaining = Assert.Single(fixture.ViewModel.Recordings);
+        Assert.Equal("Alpha", remaining.NameLabel);
+        Assert.True(fixture.ViewModel.HasSelectedTagFilters);
+
+        fixture.ViewModel.ClearTagFiltersCommand.Execute(null);
+        Assert.Equal(2, fixture.ViewModel.Recordings.Count);
+        Assert.False(fixture.ViewModel.HasSelectedTagFilters);
+    }
+
+    [Fact]
+    public async Task LibrarySearch_TranscriptOnlyMatch_ShowsSearchHitAndFiltersRecordings()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var withMatch = await fixture.CreateCompletedRecordingAsync("Weekly Sync");
+        await fixture.CreateCompletedRecordingAsync("Other Meeting");
+        await fixture.TranscriptRepository.SaveAsync(withMatch.DirectoryPath, BuildTranscript(
+            withMatch.Metadata.Id,
+            "let's talk about the unicorn migration plan"));
+
+        await fixture.ViewModel.InitializeAsync();
+
+        fixture.ViewModel.LibrarySearchText = "unicorn";
+        await fixture.ViewModel.LibrarySearchCompletion;
+
+        var remaining = Assert.Single(fixture.ViewModel.Recordings);
+        Assert.Equal("Weekly Sync", remaining.NameLabel);
+        Assert.True(remaining.HasSearchHit);
+        Assert.Contains("unicorn", remaining.SearchHitSnippet, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task LibrarySearch_NameOnlyMatch_HasNoSearchHit()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.CreateCompletedRecordingAsync("Weekly Standup");
+        await fixture.ViewModel.InitializeAsync();
+
+        fixture.ViewModel.LibrarySearchText = "standup";
+        await fixture.ViewModel.LibrarySearchCompletion;
+
+        var remaining = Assert.Single(fixture.ViewModel.Recordings);
+        Assert.False(remaining.HasSearchHit);
+    }
+
+    [Fact]
+    public async Task OpeningTranscriptSearchHit_CarriesQueryIntoTranscriptionSearch()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Weekly Sync");
+        await fixture.TranscriptRepository.SaveAsync(recording.DirectoryPath, BuildTranscript(
+            recording.Metadata.Id,
+            "the unicorn migration plan"));
+
+        await fixture.ViewModel.InitializeAsync();
+        fixture.ViewModel.LibrarySearchText = "unicorn";
+        await fixture.ViewModel.LibrarySearchCompletion;
+
+        await fixture.SelectRecordingAsync(recording);
+
+        Assert.Equal("unicorn", fixture.ViewModel.Transcription.SearchText);
+    }
+
+    [Fact]
+    public async Task AddTagCommand_NormalizesPersistsAndRejectsBlankOrDuplicate()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Tag Me");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+
+        fixture.ViewModel.NewTagText = "  Interview  ";
+        await fixture.ViewModel.AddTagCommand.ExecuteAsync(null);
+
+        Assert.Equal("Interview", Assert.Single(fixture.ViewModel.CurrentRecordingTags));
+        Assert.Contains("Interview", fixture.ViewModel.KnownTags);
+        Assert.Contains(fixture.ViewModel.TagFilters, filter => filter.Name == "Interview" && filter.Count == 1);
+        Assert.Equal(string.Empty, fixture.ViewModel.NewTagText);
+
+        var reloaded = await fixture.Storage.TryLoadMetadataAsync(Path.Combine(recording.DirectoryPath, "recording.json"));
+        Assert.NotNull(reloaded);
+        Assert.Equal("Interview", Assert.Single(reloaded!.Tags));
+
+        // Rejects a blank tag.
+        fixture.ViewModel.NewTagText = "   ";
+        await fixture.ViewModel.AddTagCommand.ExecuteAsync(null);
+        Assert.Single(fixture.ViewModel.CurrentRecordingTags);
+
+        // Rejects a case-insensitive duplicate.
+        fixture.ViewModel.NewTagText = "interview";
+        await fixture.ViewModel.AddTagCommand.ExecuteAsync(null);
+        Assert.Single(fixture.ViewModel.CurrentRecordingTags);
+    }
+
+    [Fact]
+    public async Task RemoveTagCommand_PersistsAndRefreshesFilters()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Tag Me");
+        await fixture.Storage.SetTagsAsync(recording, ["Interview", "Podcast"]);
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+
+        await fixture.ViewModel.RemoveTagCommand.ExecuteAsync("Interview");
+
+        Assert.Equal("Podcast", Assert.Single(fixture.ViewModel.CurrentRecordingTags));
+        Assert.DoesNotContain(fixture.ViewModel.TagFilters, filter => filter.Name == "Interview");
+        var reloaded = await fixture.Storage.TryLoadMetadataAsync(Path.Combine(recording.DirectoryPath, "recording.json"));
+        Assert.NotNull(reloaded);
+        Assert.Equal("Podcast", Assert.Single(reloaded!.Tags));
+    }
+
+    [Fact]
+    public async Task TranscriptChangeOnCurrentRecording_ReindexesAndUpdatesSearch()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Live Notes");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+
+        fixture.ViewModel.LibrarySearchText = "griffin";
+        await fixture.ViewModel.LibrarySearchCompletion;
+        Assert.Empty(fixture.ViewModel.Recordings);
+
+        var transcript = BuildTranscript(recording.Metadata.Id, "griffin approved the budget");
+        await fixture.TranscriptRepository.SaveAsync(recording.DirectoryPath, transcript);
+
+        // Mirrors how a real transcription completes: TranscriptionViewModel.Transcript changes,
+        // which MainWindowViewModel observes and re-indexes through LibrarySearchCompletion.
+        fixture.ViewModel.Transcription.Transcript = transcript;
+        await fixture.ViewModel.LibrarySearchCompletion;
+
+        var match = Assert.Single(fixture.ViewModel.Recordings);
+        Assert.True(match.HasSearchHit);
+    }
+
+    private static Transcript BuildTranscript(string recordingId, string segmentText) => new()
+    {
+        RecordingId = recordingId,
+        GeneratedAt = DateTimeOffset.Now,
+        Language = "auto",
+        Status = TranscriptStatus.Complete,
+        Segments =
+        [
+            new TranscriptSegment
+            {
+                Id = "seg-1",
+                Source = TranscriptSource.You,
+                Start = TimeSpan.FromSeconds(1),
+                End = TimeSpan.FromSeconds(4),
+                OriginalText = segmentText,
+                Text = segmentText,
+            },
+        ],
+    };
+
     private static void WriteMonoPcmWave(string path)
     {
         using var writer = new NAudio.Wave.WaveFileWriter(path, new NAudio.Wave.WaveFormat(16_000, 16, 1));
@@ -422,6 +607,8 @@ public sealed class MainWindowViewModelTests
             StubRecordingService recordingService,
             InMemoryUpdateCredentialStore credentialStore,
             StubUpdateService updateService,
+            TranscriptRepository transcriptRepository,
+            ITranscriptSearchIndex searchIndex,
             MainWindowViewModel viewModel)
         {
             Temporary = temporary;
@@ -434,6 +621,8 @@ public sealed class MainWindowViewModelTests
             RecordingService = recordingService;
             CredentialStore = credentialStore;
             UpdateService = updateService;
+            TranscriptRepository = transcriptRepository;
+            SearchIndex = searchIndex;
             ViewModel = viewModel;
         }
 
@@ -457,6 +646,10 @@ public sealed class MainWindowViewModelTests
 
         public StubUpdateService UpdateService { get; }
 
+        public TranscriptRepository TranscriptRepository { get; }
+
+        public ITranscriptSearchIndex SearchIndex { get; }
+
         public MainWindowViewModel ViewModel { get; }
 
         public static Task<Fixture> CreateAsync()
@@ -465,6 +658,7 @@ public sealed class MainWindowViewModelTests
             var appDataPaths = new AppDataPaths(temporary.Path);
             var storage = new RecordingStorage(appDataPaths);
             var transcriptRepository = new TranscriptRepository();
+            var searchIndex = new TranscriptSearchIndex(transcriptRepository, NullLogger<TranscriptSearchIndex>.Instance);
             var importService = new RecordingImportService(storage, NullLogger<RecordingImportService>.Instance);
             var dialogService = new FakeDesktopDialogService();
             var playback = new FakePlaybackService();
@@ -501,11 +695,25 @@ public sealed class MainWindowViewModelTests
                 new StubAccelerationPackManager(),
                 credentialStore,
                 updateService,
+                searchIndex,
                 AppVersionInfo.FromString("0.2.0-beta.1+test"),
                 transcription,
                 NullLogger<MainWindowViewModel>.Instance);
 
-            return Task.FromResult(new Fixture(temporary, storage, importService, dialogService, playback, recoveryService, clipboard, recordingService, credentialStore, updateService, viewModel));
+            return Task.FromResult(new Fixture(
+                temporary,
+                storage,
+                importService,
+                dialogService,
+                playback,
+                recoveryService,
+                clipboard,
+                recordingService,
+                credentialStore,
+                updateService,
+                transcriptRepository,
+                searchIndex,
+                viewModel));
         }
 
         public async Task<RecordingCatalogItem> CreateCompletedRecordingAsync(string name, DateTimeOffset? createdAt = null)

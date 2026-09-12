@@ -2,7 +2,7 @@
 
 Status date: 2026-09-11
 
-Checkpoints 8 and 8b are implementation-complete for `0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view (checkpoint 8), now made chunk-parallel and promptly cancellable (checkpoint 8b), on top of checkpoint 7 (`0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager). The owner explicitly authorized all three checkpoints ahead of the unrun `0.1.0-beta.1` gate. The consolidated gate (`docs/acceptance/0.3.0-beta.1.md`, superseding `0.2.0-beta.1.md`) has not been run and no release tag exists. Use `git rev-parse HEAD` for the exact checked-out HEAD.
+Checkpoint 9 is implementation-complete for `0.4.0-beta.1`: recording tags and a universal library search across recording names and transcript text, on top of checkpoints 8 and 8b (`0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view, made chunk-parallel and promptly cancellable) and checkpoint 7 (`0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager). The owner explicitly authorized all four checkpoints ahead of the unrun `0.1.0-beta.1` gate. The consolidated gate (`docs/acceptance/0.4.0-beta.1.md`, superseding `0.3.0-beta.1.md`) has not been run and no release tag exists. Use `git rev-parse HEAD` for the exact checked-out HEAD.
 
 Branch: `main`
 
@@ -272,6 +272,57 @@ Controlled WPF startup/shutdown smoke test on the Release exe: a live window tit
 (confirmed via `MainWindowTitle`), `CloseMainWindow()` exited cleanly, and the new lines the smoke
 test added to `whisperdesk-20260911.jsonl` were all Information level (zero Error/Fatal).
 
+### Checkpoint 9 — recording tags and universal transcript search
+
+Status: Implementation complete; consolidated manual gate NOT RUN (2026-09-11)
+
+- Added `RecordingTags` (`WhisperDesk.Core.Models`, pure): free-form, multiple tags per recording,
+  normalized on save (trim, collapse whitespace, drop empties, cap at 40 characters,
+  case-insensitive de-duplication keeping first-seen casing and insertion order). `RecordingMetadata`
+  gained a `Tags` list persisted as `"tags"` in `recording.json`; a file without the field loads with
+  an empty list, and there is no separate tag registry — the vocabulary is the union of tags already
+  in the library plus a small seeded suggestion list. `IRecordingStorage.SetTagsAsync` mirrors the
+  existing `RenameAsync` save/revert pattern.
+- Extended `RecordingLibraryQuery` with an optional any-of tag filter (`RecordingTags.ContainsAny`)
+  and an optional transcript-match id set that ORs into the existing name-match text filter; existing
+  three-argument callers and tests kept compiling unchanged.
+- Added `TranscriptSearchIndex` (`WhisperDesk.Transcription.Search`, singleton): an in-memory
+  `ImmutableDictionary` snapshot keyed by recording id, invalidated per file by a
+  `(LastWriteTimeUtc, Length)` fingerprint of `transcript.json`, storing only `(segmentId, start,
+  text)` per segment and matching `OrdinalIgnoreCase` substrings against the edited `Text` — never
+  written to disk. It is refreshed for the whole library after `RefreshHistoryAsync` and for a single
+  recording after a transcription completes or a transcript edit is saved, so new or edited text is
+  searchable without a restart.
+- Added the library UX: one search box (labelled to search names and transcripts) with a 250 ms
+  debounce on the transcript pass; matching rows show a match count, a timestamped snippet, and open
+  into the transcript view with the query already applied to the existing highlight/Prev/Next/seek
+  behavior; tag filter chips under the search box narrow the list any-of (OR), with a per-tag count
+  and a way to clear the selection; the completed-recording card gained a tag editor (add/remove
+  chips) gated on not being busy.
+- Updated `docs/architecture.md`, `docs/privacy.md`, `README.md`, `docs/manual-test-plan.md` (new
+  blocking rows L1–L3), `docs/acceptance/{TEMPLATE.md pattern, 0.4.0-beta.1.md}`, `AGENTS.md`, and
+  `CLAUDE.md` to describe what actually landed.
+
+Validation: Release x64 build 0 warnings / 0 errors; 267 tests passed, 0 failed, 0 skipped (8 new,
+all in `MainWindowViewModelTests`: `TagFilters_BuiltWithCounts`,
+`SelectingTagChip_FiltersRecordings`, `LibrarySearch_TranscriptOnlyMatch_ShowsSearchHitAndFiltersRecordings`,
+`LibrarySearch_NameOnlyMatch_HasNoSearchHit`, `OpeningTranscriptSearchHit_CarriesQueryIntoTranscriptionSearch`,
+`AddTagCommand_NormalizesPersistsAndRejectsBlankOrDuplicate`, `RemoveTagCommand_PersistsAndRefreshesFilters`,
+and `TranscriptChangeOnCurrentRecording_ReindexesAndUpdatesSearch`; the stage-1 `RecordingTagsTests`,
+`TranscriptSearchTests`, `TranscriptSearchIndexTests`, and `RecordingStorageTests`/`RecordingLibraryQueryTests`
+extensions already accounted for the earlier 259). `AcceptanceScriptTests.CollectAcceptanceEvidence_SummarizesWithoutCopyingAudio`
+was extended with a fixture `recording.json` carrying `"tags": ["Secret"]` and an assertion that the
+copied evidence `recording.json` never contains the string `Secret`; it passed against the existing
+field-by-field copy in `scripts/collect-acceptance-evidence.ps1` without needing any script change.
+Controlled WPF startup/shutdown smoke test on the Release exe (DI and XAML changed by this stage): a
+live window with `MainWindowTitle` "WhisperDesk" (polled, found immediately), `CloseMainWindow()`
+returned `True` and the process exited within the 15 s wait, and the 9 lines
+`whisperdesk-20260911.jsonl` gained during the run were all Information level (zero Error/Fatal). No
+UI-automation tool was available in this environment, so adding a tag, typing a transcript search,
+and pressing Enter in the tag box through the live GUI were not exercised and are not claimed as
+passed; manual-test-plan rows L1-L3 (and the still-outstanding M3/T5/T6/T7/T8) remain NOT RUN and
+need a human operator using the real UI.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -291,12 +342,13 @@ test added to `whisperdesk-20260911.jsonl` were all Information level (zero Erro
 - Release automation: a `v*` tag builds and tests its exact commit, packages checksummed installer/portable assets, and auto-publishes through GitHub Releases; manual dispatch exercises the same path without publishing.
 - Acceptance-gate tooling: objective recording verification, privacy-limited evidence collection, and a commit-tied markdown record are ready for a human operator.
 - Local, offline speaker identification (sherpa-onnx) on the computer/imported track after Whisper, chunk-parallel across the configured thread count and promptly cancellable, with editable speaker names, a speaker-grouped paragraph view alongside the existing segment view, per-segment reassignment, and speaker-aware exports/copy — all wired into the WPF UI.
+- Free-form recording tags (add/remove chips on the completed-recording card, persisted in `recording.json`) and any-of tag filter chips in the library sidebar; a universal library search that matches recording names or transcript text, showing a match count and snippet per row and carrying the query into the transcript view's highlight/Prev/Next/seek when a hit is opened, backed by an in-memory, fingerprint-invalidated transcript search index that is never persisted.
 
 ## What has actually been tested
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
 - Latest Release x64 solution build: 0 warnings, 0 errors (now also `-warnaserror` locally via `Directory.Build.props`).
-- Latest test run: 185 passed, 0 failed, 0 skipped.
+- Latest test run: 267 passed, 0 failed, 0 skipped.
 - Tests cover state transitions; storage/settings; format conversion; a deterministic 60-second separated timeline; conservative mixing; transcript schema/serialization/corruption/status-probe; merge ordering/overlap/missing sources; model state/catalog/recommendations and download races; preprocessing/source preservation/cancellation; all transcript export formats; managed WAV and generated MP3 import; MP4 audio extraction without a managed video copy; recording rename/delete; interrupted-recording discovery and recovery; library search/sort; `TranscriptionViewModel`/`MainWindowViewModel`; acceleration backend order/thread selection/native-log filtering; CUDA pack hash/extraction/path safety/cleanup/version pin; SemVer parsing and §11 prerelease ordering; authenticated update selection/filtering/error handling; installer asset/hash verification and mismatch cleanup; DPAPI credential round-trip/overwrite/clear; settings/diagnostics credential exclusion; installer mutex/version safeguards; and the acceptance scripts against synthetic fixtures.
 - Checkpoint-6 script exercise against ignored synthetic recordings: healthy verifier exit 0, deliberately silent enabled-source verifier exit 1, evidence collector exit 0. These were synthetic fixtures only; no real recording or model was available.
 - Controlled WPF smoke test (checkpoint 3, Release exe): a live `WhisperDesk` main window, the settings pane opened and closed via UI Automation, a second launch exited immediately while the first stayed alive (single-instance guard), the first closed cleanly via `CloseMainWindow()` (exit code 0), and today's `whisperdesk-*.jsonl` had no `Error`/`Fatal` entries.
@@ -341,10 +393,13 @@ Not tested: the real tag-triggered publishing path, installer lifecycle or user-
 - `SpeakerAssigner` takes diarization spans and a plain `Func<int, string>` cluster-to-id mapper rather than depending on sherpa-onnx types, so segment-to-speaker attribution is unit-testable without native models; the engine supplies a small closure that numbers clusters by order of first appearance.
 - `TranscriptSpeakers.EnsureConsistent` is the single place that repairs dangling/missing `SpeakerId` values and creates default speakers, so both a freshly generated transcript and a loaded version-1 file converge on the same shape before the UI or an export ever sees it.
 - Speaker names are stored on `Transcript.Speakers`, not duplicated per segment, so renaming a speaker is an O(1) write that every segment/turn picks up by id lookup.
+- Tags live directly on `RecordingMetadata`/`recording.json` rather than a separate tag registry file or database, so tagging needs no new persistence mechanism, deleting a recording deletes its tags for free, and the tag vocabulary (union of existing tags plus seeded suggestions) is derived, not synchronized.
+- The transcript search index is in-memory and fingerprint-invalidated instead of a persisted engine like SQLite FTS: at personal-library scale (a home user's recordings, not a shared archive) an embedded full-text database is a native dependency and an extra file to keep consistent for no measurable benefit, while re-reading only changed `transcript.json` files on each refresh is cheap and trivially never goes stale. SQLite FTS is the documented upgrade path if a library ever exceeds a few thousand recordings.
+- Tag filtering is any-of (OR) rather than all-of (AND) because tags describe independent facets of a recording (kind, project, person) that a user is more likely to want to browse by any matching facet than to require every selected facet simultaneously; `RecordingLibraryQuery`'s tag parameter is a single line away from AND semantics if the owner later prefers that.
 
 ## Exact next milestone
 
-Checkpoints 8 and 8b are implementation-complete for `0.3.0-beta.1`. Run the consolidated human gate in `docs/manual-test-plan.md` (including the new T8 cancel-during-diarization row) and fill `docs/acceptance/0.3.0-beta.1.md` (which supersedes `0.2.0-beta.1.md` and covers checkpoints 7, 8, and 8b). Do not create or push any tag until every blocking row passes and the owner explicitly authorizes the release tag.
+Checkpoint 9 is implementation-complete for `0.4.0-beta.1`. Run the consolidated human gate in `docs/manual-test-plan.md` (including the new L1–L3 tag/search rows) and fill `docs/acceptance/0.4.0-beta.1.md` (which supersedes `0.3.0-beta.1.md` and covers checkpoints 7, 8, 8b, and 9). Do not create or push any tag until every blocking row passes and the owner explicitly authorizes the release tag.
 
 ## Build, run, and test commands
 

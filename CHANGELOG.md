@@ -4,10 +4,13 @@ All notable user-visible changes to WhisperDesk are documented here.
 
 ## [Unreleased]
 
-### Changed
+## [0.4.0-beta.1] - 2026-09-11
 
-- Speaker identification now diarizes in parallel across chunks (using the same thread-count setting as Whisper) instead of one single-threaded native pass, and a cancel returns control within roughly one chunk's processing time instead of waiting for the whole file.
-- Added a "Speaker match sensitivity" setting (0.3-0.9) controlling the Auto-mode speaker-clustering threshold; the "Transcription threads" setting is relabeled to make clear it also controls speaker-identification parallelism.
+### Added
+
+- Recording tags: free-form, multiple tags per recording, stored as `tags` in each recording's `recording.json`, shown as chips in the library sidebar and editable from the completed-recording card.
+- Universal library search matching recording names or transcript text, with a per-row match count and timestamped snippet; opening a transcript-matched row carries the query into the transcript view's existing highlight/Prev/Next/seek behavior.
+- Tag filter chips (any-of) under the library search box that narrow the recording list, combinable with the search query.
 
 ## [0.3.0-beta.1] - 2026-09-11
 
@@ -18,6 +21,11 @@ All notable user-visible changes to WhisperDesk are documented here.
 - An explicit, cancellable, hash-verified speaker-model download/removal flow, matching the existing Whisper model manager pattern.
 - Text/Markdown exports and copy commands now group by speaker turn; SRT/VTT cues and the Segments view show the speaker's name.
 - `transcript.json` schema version 2 (adds `speakers` and per-segment `speakerId`); version-1 transcripts still load and receive default speaker assignments.
+
+### Changed
+
+- Speaker identification now diarizes in parallel across chunks (using the same thread-count setting as Whisper) instead of one single-threaded native pass, and a cancel returns control within roughly one chunk's processing time instead of waiting for the whole file.
+- Added a "Speaker match sensitivity" setting (0.3-0.9) controlling the Auto-mode speaker-clustering threshold; the "Transcription threads" setting is relabeled to make clear it also controls speaker-identification parallelism.
 
 ## [0.2.0-beta.1] - 2026-09-10
 

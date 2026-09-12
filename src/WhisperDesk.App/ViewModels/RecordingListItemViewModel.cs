@@ -2,6 +2,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Transcription.Models;
+using WhisperDesk.Transcription.Search;
 
 namespace WhisperDesk.App.ViewModels;
 
@@ -45,6 +46,38 @@ public sealed partial class RecordingListItemViewModel : ObservableObject
         _ = value;
         OnPropertyChanged(nameof(HasTranscriptStatus));
         OnPropertyChanged(nameof(TranscriptStatusLabel));
+    }
+
+    /// <summary>The recording's tags, in insertion order, straight from its metadata.</summary>
+    public IReadOnlyList<string> TagLabels => Item.Metadata.Tags;
+
+    public bool HasTags => TagLabels.Count > 0;
+
+    /// <summary>
+    /// Set by <see cref="MainWindowViewModel"/> when this recording matches the transcript-text
+    /// half of a library search; <see langword="null"/> when there is no active search or this
+    /// recording only matched (or didn't match) by name.
+    /// </summary>
+    [ObservableProperty]
+    private TranscriptSearchHit? searchHit;
+
+    public bool HasSearchHit => SearchHit is not null;
+
+    public string SearchHitLabel => SearchHit switch
+    {
+        null => string.Empty,
+        { MatchCount: 1 } hit => $"1 match · {FormatDuration(hit.FirstMatchStart)}",
+        { } hit => $"{hit.MatchCount.ToString(CultureInfo.InvariantCulture)} matches · {FormatDuration(hit.FirstMatchStart)}",
+    };
+
+    public string SearchHitSnippet => SearchHit?.Snippet ?? string.Empty;
+
+    partial void OnSearchHitChanged(TranscriptSearchHit? value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(HasSearchHit));
+        OnPropertyChanged(nameof(SearchHitLabel));
+        OnPropertyChanged(nameof(SearchHitSnippet));
     }
 
     internal static string FormatDuration(TimeSpan duration) => duration.TotalHours >= 1

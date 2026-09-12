@@ -9,7 +9,7 @@ It follows a record-first workflow: capture reliable, source-separated audio fir
 - Select a microphone, all audio from a Windows output endpoint, or one visible application's process tree.
 - Record microphone and computer audio together on one real-world timeline.
 - Preserve `mic.wav`, `computer.wav`, and a conservative `mix.wav` playback file.
-- Browse, search, and sort (newest/oldest) completed recordings in the library sidebar, with a per-recording transcription-status label.
+- Browse, tag, search (by recording name or transcript text, with match snippets), and sort (newest/oldest) completed recordings in the library sidebar, with a per-recording transcription-status label and any-of tag filter chips.
 - Rename a recording, or delete it after a confirmation prompt.
 - Import WAV, MP3, MP4, M4A, MOV, AAC, WMA, or FLAC media into the managed recording library; video imports extract audio only.
 - Play completed recordings, click a transcript timestamp to seek playback.
@@ -51,7 +51,7 @@ The beta is unsigned and may show a Windows SmartScreen warning. Uninstalling th
 2. Choose a microphone, or select **None**.
 3. Choose **None**, **All system audio**, or **Specific application** for computer audio.
 4. Select **Record**, then **Stop** when finished.
-5. Play the mixed recording from the completed-recording view, or select an earlier one from the searchable, sortable recording library in the sidebar.
+5. Play the mixed recording from the completed-recording view, or select an earlier one from the sidebar's taggable recording library, searchable by name or transcript text and sortable.
 6. Rename or delete a recording from the completed-recording view, or import a supported audio/video file with **Import audio or video…**.
 7. Download/select a local model and select **Transcribe**.
 8. Search the transcript, click a timestamp to seek playback, edit segment text and **Save edits**, or **Copy**/**Export** the transcript.

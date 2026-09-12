@@ -32,6 +32,14 @@ public partial class TranscriptionViewModel(
     private readonly Dictionary<string, string?> generatedSpeakerIdsBySegmentId = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> generatedSpeakerNamesById = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Raised after a transcript edit is successfully persisted, so <see cref="MainWindowViewModel"/>
+    /// can re-index this recording's transcript text without polling or re-reading the file itself.
+    /// Transcription completion is already observed separately through the <see cref="Transcript"/>
+    /// property change.
+    /// </summary>
+    public event EventHandler? TranscriptSaved;
+
     [ObservableProperty]
     private ModelOptionViewModel? selectedModel;
 
@@ -510,6 +518,7 @@ public partial class TranscriptionViewModel(
                     StringComparison.Ordinal));
             Transcript.Edited = Segments.Any(segment => segment.HasEdit) || speakerAssignmentsChanged || speakerNamesChanged;
             await transcriptRepository.SaveAsync(recording.DirectoryPath, Transcript);
+            TranscriptSaved?.Invoke(this, EventArgs.Empty);
             StatusMessage = Transcript.Edited ? "Transcript edits saved." : "Transcript saved.";
             OnPropertyChanged(nameof(TranscriptSummary));
         }

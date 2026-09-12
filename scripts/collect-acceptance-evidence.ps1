@@ -70,7 +70,16 @@ foreach ($directory in $recordingDirectories) {
     $recordingOutput = Join-Path $outputFullPath (Join-Path 'recordings' $directory.Name)
     [System.IO.Directory]::CreateDirectory($recordingOutput) | Out-Null
     $metadataPath = Join-Path $directory.FullName 'recording.json'
-    if (Test-Path -LiteralPath $metadataPath -PathType Leaf) { Copy-Item -LiteralPath $metadataPath -Destination (Join-Path $recordingOutput 'recording.json') }
+    if (Test-Path -LiteralPath $metadataPath -PathType Leaf) {
+        # Copy recording.json field-by-field rather than as a raw file so free-form recording
+        # tags (user content, like transcript text) never land in the evidence tree.
+        $metadataForEvidence = Get-Content -LiteralPath $metadataPath -Raw | ConvertFrom-Json
+        if ($null -ne $metadataForEvidence -and $metadataForEvidence.PSObject.Properties.Match('tags').Count -gt 0) {
+            $metadataForEvidence.PSObject.Properties.Remove('tags')
+        }
+        $metadataJson = $metadataForEvidence | ConvertTo-Json -Depth 10
+        [System.IO.File]::WriteAllText((Join-Path $recordingOutput 'recording.json'), $metadataJson, [System.Text.UTF8Encoding]::new($false))
+    }
     $verificationPath = Join-Path $recordingOutput 'verification.json'
     $verificationText = & (Join-Path $PSScriptRoot 'verify-recording.ps1') -Path $directory.FullName -ToleranceSeconds $ToleranceSeconds -Json
     $verificationExitCode = $LASTEXITCODE

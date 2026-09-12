@@ -7,6 +7,7 @@ WhisperDesk is local by default:
 - Whisper inference runs on this computer after recording is complete.
 - Models are stored under `%LOCALAPPDATA%\WhisperDesk\Models` and are downloaded only when requested.
 - Speaker-diarization models are stored under `%LOCALAPPDATA%\WhisperDesk\Models\speaker` and are downloaded only when requested; speaker identification (clustering) runs entirely on this computer after Whisper transcription, never during capture, and no audio or transcript text leaves the machine for it.
+- The universal library search index (recording tags plus transcript text) lives only in process memory. It is rebuilt by re-reading each recording's `transcript.json` and is never written to disk; related log lines carry recording ids and match counts only, never tag names or transcript text.
 - Optional CUDA runtime files are stored under `%LOCALAPPDATA%\WhisperDesk\Runtimes`.
 - Update installers are staged under `%LOCALAPPDATA%\WhisperDesk\Updates`.
 - No WhisperDesk server, account, telemetry, or analytics service exists.

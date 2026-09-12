@@ -107,7 +107,7 @@ public sealed class AcceptanceScriptTests
         Directory.CreateDirectory(recordingPath);
         Directory.CreateDirectory(logsPath);
         Directory.CreateDirectory(modelsPath);
-        CreateRecording(recordingPath, micFrames: 12_000, computerFrames: 12_000);
+        CreateRecording(recordingPath, micFrames: 12_000, computerFrames: 12_000, tags: ["Secret"]);
         File.WriteAllText(Path.Combine(logsPath, "whisperdesk-test.jsonl"),
             "{\"Timestamp\":\"2026-09-10T12:00:00Z\",\"Level\":\"Error\",\"Message\":\"Synthetic failure\",\"Exception\":\"Synthetic exception\",\"Unrelated\":\"must not be copied\"}\n" +
             "{\"Timestamp\":\"2026-09-10T12:00:01Z\",\"Level\":\"Information\",\"Message\":\"Ignored\"}\n");
@@ -126,6 +126,13 @@ public sealed class AcceptanceScriptTests
         Assert.Equal(1, root.GetProperty("logs").GetProperty("errorCount").GetInt32());
         Assert.Equal("Synthetic failure", root.GetProperty("logs").GetProperty("errors")[0].GetProperty("message").GetString());
         Assert.Empty(Directory.EnumerateFiles(outputPath, "*.wav", SearchOption.AllDirectories));
+
+        // Tags are free-form user content, like transcript text: the copied recording.json must
+        // never carry them into the evidence tree, even though every other field is preserved.
+        var copiedMetadataPath = Path.Combine(outputPath, "recordings", "sample-recording", "recording.json");
+        Assert.True(File.Exists(copiedMetadataPath));
+        var copiedMetadataJson = File.ReadAllText(copiedMetadataPath);
+        Assert.DoesNotContain("Secret", copiedMetadataJson, StringComparison.Ordinal);
     }
 
     private static void AssertCheckFailed(string json, string name)
@@ -174,7 +181,8 @@ public sealed class AcceptanceScriptTests
         string path,
         int micFrames,
         int computerFrames,
-        bool silentMicrophone = false)
+        bool silentMicrophone = false,
+        IReadOnlyList<string>? tags = null)
     {
         Directory.CreateDirectory(path);
         WriteFloatWave(Path.Combine(path, "mic.wav"), micFrames, silent: silentMicrophone);
@@ -199,6 +207,7 @@ public sealed class AcceptanceScriptTests
                 RecordedFormat = new WaveFormatMetadata(SampleRate, Channels, 32, "IeeeFloat"),
             },
             MixFile = "mix.wav",
+            Tags = tags is null ? [] : [.. tags],
         };
         File.WriteAllText(
             Path.Combine(path, "recording.json"),

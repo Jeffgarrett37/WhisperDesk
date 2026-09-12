@@ -7,7 +7,9 @@ public static class RecordingLibraryQuery
     public static IReadOnlyList<RecordingCatalogItem> Apply(
         IEnumerable<RecordingCatalogItem> recordings,
         string? search,
-        RecordingSortOrder order)
+        RecordingSortOrder order,
+        IReadOnlyCollection<string>? selectedTags = null,
+        IReadOnlySet<string>? transcriptMatchIds = null)
     {
         ArgumentNullException.ThrowIfNull(recordings);
         var query = recordings.AsEnumerable();
@@ -16,7 +18,13 @@ public static class RecordingLibraryQuery
         if (!string.IsNullOrEmpty(trimmed))
         {
             query = query.Where(item =>
-                item.DisplayName.Contains(trimmed, StringComparison.CurrentCultureIgnoreCase));
+                item.DisplayName.Contains(trimmed, StringComparison.CurrentCultureIgnoreCase) ||
+                (transcriptMatchIds is not null && transcriptMatchIds.Contains(item.Metadata.Id)));
+        }
+
+        if (selectedTags is { Count: > 0 })
+        {
+            query = query.Where(item => RecordingTags.ContainsAny(item.Metadata.Tags, selectedTags));
         }
 
         query = order == RecordingSortOrder.Oldest

@@ -10,7 +10,7 @@ WhisperDesk is a native x64 Windows recorder with optional local, post-recording
 - Do not add cloud transcription, accounts, telemetry, analytics, a local web server, Electron, or a WebView-based primary UI.
 - Do not replace the working WASAPI recording pipeline merely for style or architectural preference.
 - Preserve microphone and computer source separation and their shared real-world timeline.
-- The current release target is `0.3.0-beta.1` until the consolidated real-hardware/manual acceptance gate succeeds.
+- The current release target is `0.4.0-beta.1` until the consolidated real-hardware/manual acceptance gate succeeds.
 - Do not add an open-source license without explicit owner authorization.
 
 ## Architecture
@@ -48,6 +48,10 @@ Dependency injection uses `Microsoft.Extensions.Hosting`. Local structured logs 
 - `transcript.json` schema version is 2; version-1 files are still readable (segments without `speakerId` map to their source's default speaker). Each segment preserves `OriginalText` separately from editable `Text`.
 - Partial source failure may return a `Partial` transcript; cancellation must preserve any previously stored transcript.
 
+## Library decisions that must be preserved
+
+- `recording.json` may contain a `tags` array (normalized by `RecordingTags`); the transcript search index is in-memory only and must never be persisted or logged.
+
 ## Repository and versioning rules
 
 - `Directory.Build.props` is the only canonical application-version source. Do not duplicate a version string in UI, scripts, installer, or workflows.
@@ -82,6 +86,6 @@ Before a checkpoint commit, also run `git diff --check`, inspect the full diff/s
 
 ## Current continuation point
 
-Checkpoints 0–7 are complete. The owner explicitly authorized checkpoint 7 (`0.2.0-beta.1`: bundled Vulkan and optional CUDA 13 local transcription acceleration, an authenticated private-repository in-app updater, and an expanded in-app model manager) and checkpoint 8 (`0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view) ahead of the unrun `0.1.0-beta.1` gate. The consolidated gate in `docs/manual-test-plan.md` must cover all previously unrun rows plus checkpoints 7 and 8; complete `docs/acceptance/0.3.0-beta.1.md` (which supersedes `0.2.0-beta.1.md`) and create no release tag until every blocking row passes.
+Checkpoints 0–9 are complete. The owner explicitly authorized checkpoint 7 (`0.2.0-beta.1`: bundled Vulkan and optional CUDA 13 local transcription acceleration, an authenticated private-repository in-app updater, and an expanded in-app model manager), checkpoint 8 (`0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view), and checkpoint 9 (`0.4.0-beta.1`: recording tags and universal transcript search) ahead of the unrun `0.1.0-beta.1` gate. The consolidated gate in `docs/manual-test-plan.md` must cover all previously unrun rows plus checkpoints 7, 8, and 9; complete `docs/acceptance/0.4.0-beta.1.md` (which supersedes `0.3.0-beta.1.md` and adds rows L1–L3) and create no release tag until every blocking row passes.
 
 The application icon at `src/WhisperDesk.App/Assets/whisperdesk.ico` is the one deliberately committed binary; regenerate it only with `tools/WhisperDesk.IconGenerator` (kept out of `WhisperDesk.sln` on purpose).

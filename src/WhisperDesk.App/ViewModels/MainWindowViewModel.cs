@@ -19,6 +19,7 @@ using WhisperDesk.Core.Storage;
 using WhisperDesk.Transcription;
 using WhisperDesk.Transcription.Acceleration;
 using WhisperDesk.Transcription.Models;
+using WhisperDesk.Transcription.Search;
 using WhisperDesk.Update;
 
 namespace WhisperDesk.App.ViewModels;
@@ -40,15 +41,19 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly IAccelerationPackManager accelerationPackManager;
     private readonly IUpdateCredentialStore updateCredentialStore;
     private readonly IUpdateService updateService;
+    private readonly ITranscriptSearchIndex searchIndex;
     private readonly AppVersionInfo appVersionInfo;
     private readonly ILogger<MainWindowViewModel> logger;
     private CancellationTokenSource? cudaPackOperation;
     private CancellationTokenSource? updateOperation;
+    private CancellationTokenSource? librarySearchOperation;
+    private Task? searchIndexRefresh;
     private string? pendingUpdateToken;
     private UpdateRelease? availableUpdate;
     private readonly DispatcherTimer uiTimer;
     private readonly List<RecordingCatalogItem> allRecordings = [];
     private readonly Dictionary<string, RecordingListItemViewModel> recordingItemsById = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TranscriptSearchHit> transcriptHitsById = new(StringComparer.Ordinal);
     private ApplicationSettings settings = new();
     private bool updatingPlaybackPosition;
 
@@ -135,6 +140,15 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private RecordingSortOrder librarySortOrder = RecordingSortOrder.Newest;
 
     [ObservableProperty]
+    private string librarySearchStatus = string.Empty;
+
+    [ObservableProperty]
+    private IReadOnlyList<string> knownTags = RecordingTags.DefaultSuggestions;
+
+    [ObservableProperty]
+    private string newTagText = string.Empty;
+
+    [ObservableProperty]
     private string recordingName = string.Empty;
 
     [ObservableProperty]
@@ -216,6 +230,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         IAccelerationPackManager accelerationPackManager,
         IUpdateCredentialStore updateCredentialStore,
         IUpdateService updateService,
+        ITranscriptSearchIndex searchIndex,
         AppVersionInfo appVersionInfo,
         TranscriptionViewModel transcription,
         ILogger<MainWindowViewModel> logger)
@@ -235,9 +250,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         this.accelerationPackManager = accelerationPackManager;
         this.updateCredentialStore = updateCredentialStore;
         this.updateService = updateService;
+        this.searchIndex = searchIndex;
         this.appVersionInfo = appVersionInfo;
         Transcription = transcription;
         Transcription.PropertyChanged += OnTranscriptionPropertyChanged;
+        Transcription.TranscriptSaved += OnTranscriptSaved;
         this.logger = logger;
 
         uiTimer = new DispatcherTimer(DispatcherPriority.Background)
@@ -255,11 +272,24 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<RecordingListItemViewModel> Recordings { get; } = [];
 
+    public ObservableCollection<TagFilterViewModel> TagFilters { get; } = [];
+
+    public ObservableCollection<string> CurrentRecordingTags { get; } = [];
+
     public IReadOnlyList<RecordingSortOption> SortOrders { get; } =
     [
         new(RecordingSortOrder.Newest, "Newest first"),
         new(RecordingSortOrder.Oldest, "Oldest first"),
     ];
+
+    /// <summary>
+    /// Completes when the whole debounced "search names and transcripts" pipeline for the current
+    /// <see cref="LibrarySearchText"/> has settled — the 250 ms debounce, waiting for any in-flight
+    /// index refresh, running the search, and applying its results to <see cref="Recordings"/>. Also
+    /// used by the current-recording re-index path so tests can await either trigger deterministically
+    /// instead of sleeping.
+    /// </summary>
+    public Task LibrarySearchCompletion { get; private set; } = Task.CompletedTask;
 
     public TranscriptionViewModel Transcription { get; }
 
@@ -311,6 +341,12 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool CanImportRecording => !IsBusy && IsSourceSelectionEnabled;
 
     public bool IsLibraryActionEnabled => !IsBusy;
+
+    public bool CanEditTags => CurrentRecording is not null && !IsBusy;
+
+    public bool HasTagFilters => TagFilters.Count > 0;
+
+    public bool HasSelectedTagFilters => TagFilters.Any(filter => filter.IsSelected);
 
     public string RecordingsPath => recordingStorage.Paths.RecordingsDirectory;
 
@@ -365,6 +401,16 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             await RefreshApplicationsCoreAsync();
             await RecoverInterruptedRecordingsAsync();
             await RefreshHistoryAsync();
+
+            // Observed here (rather than left to whichever test or user action happens to await
+            // LibrarySearchCompletion first) so the transcript search index is guaranteed ready by
+            // the time initialization completes: RefreshSearchIndexAsync never throws (it logs and
+            // swallows internally), so this can never fail startup.
+            if (searchIndexRefresh is not null)
+            {
+                await searchIndexRefresh;
+            }
+
             var savedToken = await updateCredentialStore.LoadAsync();
             HasSavedUpdateToken = savedToken is not null;
             if (HasSavedUpdateToken && !(CheckForUpdatesOnStartup && savedToken is not null))
@@ -1016,6 +1062,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             $"Models: {ModelsPath}",
             $"Logs: {LogsPath}",
             $"Recordings in library: {allRecordings.Count.ToString(CultureInfo.InvariantCulture)}",
+            $"Distinct tags: {TagFilters.Count.ToString(CultureInfo.InvariantCulture)}",
+            $"Indexed transcripts: {recordingItemsById.Values.Count(item => item.HasTranscriptStatus).ToString(CultureInfo.InvariantCulture)}",
         };
         try
         {
@@ -1071,6 +1119,103 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             IsBusy = false;
             NotifyDerivedProperties();
+        }
+    }
+
+    [RelayCommand]
+    private async Task AddTagAsync()
+    {
+        if (!CanEditTags || CurrentRecording is null)
+        {
+            return;
+        }
+
+        var candidate = NewTagText.Trim();
+        if (candidate.Length == 0 ||
+            CurrentRecordingTags.Any(tag => string.Equals(tag, candidate, StringComparison.OrdinalIgnoreCase)))
+        {
+            NewTagText = string.Empty;
+            return;
+        }
+
+        var updated = RecordingTags.Normalize([.. CurrentRecordingTags, candidate]);
+
+        IsBusy = true;
+        try
+        {
+            await recordingStorage.SetTagsAsync(CurrentRecording, updated);
+            NewTagText = string.Empty;
+
+            // SetTagsAsync mutates CurrentRecording.Metadata.Tags in place (mirroring RenameAsync), so
+            // it already reflects the new tags; reload the library the same way RenameRecordingAsync
+            // does so the sidebar's tag filters/rows and KnownTags stay consistent, then resync the
+            // ObservableCollection the tag editor is bound to.
+            await RefreshHistoryAsync();
+            ResyncCurrentRecordingTags();
+        }
+        catch (Exception exception)
+        {
+            ErrorMessage = $"Tag could not be added: {exception.Message}";
+            logger.LogError(exception, "Failed to add a tag to recording {RecordingId}", CurrentRecording.Metadata.Id);
+        }
+        finally
+        {
+            IsBusy = false;
+            NotifyDerivedProperties();
+        }
+    }
+
+    [RelayCommand]
+    private async Task RemoveTagAsync(string? tag)
+    {
+        if (!CanEditTags || CurrentRecording is null || string.IsNullOrEmpty(tag))
+        {
+            return;
+        }
+
+        var updated = CurrentRecordingTags
+            .Where(existing => !string.Equals(existing, tag, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+        IsBusy = true;
+        try
+        {
+            await recordingStorage.SetTagsAsync(CurrentRecording, updated);
+            await RefreshHistoryAsync();
+            ResyncCurrentRecordingTags();
+        }
+        catch (Exception exception)
+        {
+            ErrorMessage = $"Tag could not be removed: {exception.Message}";
+            logger.LogError(exception, "Failed to remove a tag from recording {RecordingId}", CurrentRecording.Metadata.Id);
+        }
+        finally
+        {
+            IsBusy = false;
+            NotifyDerivedProperties();
+        }
+    }
+
+    [RelayCommand]
+    private void ClearTagFilters()
+    {
+        foreach (var filter in TagFilters)
+        {
+            filter.IsSelected = false;
+        }
+    }
+
+    private void ResyncCurrentRecordingTags()
+    {
+        CurrentRecordingTags.Clear();
+        if (CurrentRecording is null)
+        {
+            return;
+        }
+
+        foreach (var tag in CurrentRecording.Metadata.Tags)
+        {
+            CurrentRecordingTags.Add(tag);
         }
     }
 
@@ -1225,9 +1370,17 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnCurrentRecordingChanged(RecordingCatalogItem? value)
     {
-        _ = value;
+        // OpenRecordingAsync populates CurrentRecordingTags itself right after assigning
+        // CurrentRecording; every other assignment site sets it to null (new/start/delete), so
+        // clearing here centrally keeps the tag editor from ever showing a stale recording's tags.
+        if (value is null)
+        {
+            CurrentRecordingTags.Clear();
+        }
+
         NotifyDerivedProperties();
         OnPropertyChanged(nameof(CompletedDurationText));
+        OnPropertyChanged(nameof(CanEditTags));
     }
 
     partial void OnPlaybackPositionSecondsChanged(double value)
@@ -1242,8 +1395,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnLibrarySearchTextChanged(string value)
     {
-        _ = value;
+        // Name matching is instant and in-memory, so apply it immediately; the transcript half of
+        // the search is debounced and tracked separately via LibrarySearchCompletion.
         ApplyLibraryFilter();
+        LibrarySearchCompletion = SearchTranscriptsAsync(value);
     }
 
     partial void OnLibrarySortOrderChanged(RecordingSortOrder value)
@@ -1265,6 +1420,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanDeleteRecording));
         OnPropertyChanged(nameof(CanImportRecording));
         OnPropertyChanged(nameof(IsLibraryActionEnabled));
+        OnPropertyChanged(nameof(CanEditTags));
     }
 
     private void OnTranscriptionPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -1287,6 +1443,45 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         if (recordingItemsById.TryGetValue(CurrentRecording.Metadata.Id, out var item))
         {
             item.TranscriptStatus = Transcription.Transcript?.Status;
+        }
+
+        // A freshly generated transcript is searchable without a restart. Assigning the returned
+        // Task straight into LibrarySearchCompletion happens synchronously here (calling an async
+        // method returns its Task immediately, before any of its own awaits run), so a caller that
+        // reads LibrarySearchCompletion right after this event fires observes the new pipeline, not
+        // a stale already-completed one.
+        LibrarySearchCompletion = ReindexCurrentRecordingAsync(CurrentRecording);
+    }
+
+    private void OnTranscriptSaved(object? sender, EventArgs e)
+    {
+        _ = sender;
+        _ = e;
+        if (CurrentRecording is not null)
+        {
+            LibrarySearchCompletion = ReindexCurrentRecordingAsync(CurrentRecording);
+        }
+    }
+
+    /// <summary>
+    /// Refreshes the transcript search index for a single recording (after transcription completes
+    /// or an edit is saved) and, if a library search is active, re-runs it so the sidebar reflects
+    /// the new text immediately. Exceptions are logged rather than thrown so this can safely be
+    /// fired without being awaited by its caller.
+    /// </summary>
+    private async Task ReindexCurrentRecordingAsync(RecordingCatalogItem recording)
+    {
+        try
+        {
+            await searchIndex.RefreshRecordingAsync(recording);
+            if (!string.IsNullOrWhiteSpace(LibrarySearchText))
+            {
+                await RunTranscriptSearchAndApplyAsync(LibrarySearchText.Trim(), CancellationToken.None);
+            }
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Re-indexing the transcript for {RecordingId} failed", recording.Metadata.Id);
         }
     }
 
@@ -1357,18 +1552,225 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         recordingItemsById.Clear();
         foreach (var result in statusResults)
         {
-            recordingItemsById[result.Recording.Metadata.Id] = new RecordingListItemViewModel(result.Recording)
+            var item = new RecordingListItemViewModel(result.Recording)
             {
                 TranscriptStatus = result.Status,
             };
+
+            // The library reloads into brand-new row instances (see the identity note above), so any
+            // transcript-search hit already found for this recording must be reapplied by id, or a
+            // rename/delete/import elsewhere in the library would silently drop this row's snippet.
+            if (transcriptHitsById.TryGetValue(result.Recording.Metadata.Id, out var hit))
+            {
+                item.SearchHit = hit;
+            }
+
+            recordingItemsById[result.Recording.Metadata.Id] = item;
         }
+
+        RebuildTagFilters();
+        RefreshKnownTags();
+
+        // Started, not awaited: a rename/delete/import must not block on re-indexing every
+        // recording's transcript. RefreshSearchIndexAsync never throws (it logs and swallows
+        // internally), and callers that need to observe completion (InitializeAsync, a debounced
+        // search, tests) await the stored searchIndexRefresh/LibrarySearchCompletion task instead.
+        searchIndexRefresh = RefreshSearchIndexAsync(history);
 
         ApplyLibraryFilter();
     }
 
+    private async Task RefreshSearchIndexAsync(IReadOnlyList<RecordingCatalogItem> history)
+    {
+        try
+        {
+            await searchIndex.RefreshAsync(history);
+            if (!string.IsNullOrWhiteSpace(LibrarySearchText))
+            {
+                // Applies the search directly rather than through RunTranscriptSearchAndApplyAsync:
+                // this method's own Task is what searchIndexRefresh holds while it runs, so waiting on
+                // that field here would be waiting on itself and never complete. The refresh this
+                // method just awaited above is already current, so there is nothing left to wait for.
+                await ApplyTranscriptSearchAsync(LibrarySearchText.Trim(), CancellationToken.None);
+            }
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Refreshing the transcript search index failed");
+        }
+    }
+
+    /// <summary>
+    /// The debounced entry point for the transcript half of the library search, triggered by every
+    /// <see cref="LibrarySearchText"/> keystroke. Cancels any in-flight search, waits 250 ms, waits
+    /// for a pending index refresh if one is running, then searches and applies the results. A blank
+    /// query clears any existing hits immediately with no delay.
+    /// </summary>
+    private async Task SearchTranscriptsAsync(string rawQuery)
+    {
+        librarySearchOperation?.Cancel();
+        librarySearchOperation?.Dispose();
+        var operation = new CancellationTokenSource();
+        librarySearchOperation = operation;
+        var token = operation.Token;
+
+        var query = rawQuery.Trim();
+        if (query.Length == 0)
+        {
+            ClearTranscriptHits();
+            ApplyLibraryFilter();
+            return;
+        }
+
+        try
+        {
+            await Task.Delay(250, token);
+            await RunTranscriptSearchAndApplyAsync(query, token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by a newer keystroke; the newer search owns the outcome.
+        }
+        catch (Exception exception)
+        {
+            ErrorMessage = $"Transcript search failed: {exception.Message}";
+            logger.LogError(exception, "Transcript search failed");
+        }
+        finally
+        {
+            if (ReferenceEquals(librarySearchOperation, operation))
+            {
+                librarySearchOperation = null;
+            }
+
+            operation.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Waits for any in-flight index refresh (other than one this call is itself part of — see
+    /// <see cref="RefreshSearchIndexAsync"/>), then runs and applies the search. Shared by the
+    /// debounced keystroke path and the immediate re-index-after-change path (which passes
+    /// <see cref="CancellationToken.None"/>).
+    /// </summary>
+    private async Task RunTranscriptSearchAndApplyAsync(string query, CancellationToken token)
+    {
+        if (searchIndexRefresh is { IsCompleted: false } pendingRefresh)
+        {
+            LibrarySearchStatus = "Indexing transcripts…";
+            await pendingRefresh;
+        }
+
+        token.ThrowIfCancellationRequested();
+        await ApplyTranscriptSearchAsync(query, token);
+    }
+
+    /// <summary>
+    /// Runs the search on the thread pool over the current index snapshot and applies the results to
+    /// every current row and the sidebar status text. No I/O and no dependency on
+    /// <see cref="searchIndexRefresh"/>, so it is safe to call from within that very task.
+    /// </summary>
+    private async Task ApplyTranscriptSearchAsync(string query, CancellationToken token)
+    {
+        var hits = await Task.Run(() => searchIndex.Search(query), token);
+
+        transcriptHitsById.Clear();
+        foreach (var hit in hits)
+        {
+            transcriptHitsById[hit.RecordingId] = hit;
+        }
+
+        foreach (var (id, item) in recordingItemsById)
+        {
+            item.SearchHit = transcriptHitsById.TryGetValue(id, out var hit) ? hit : null;
+        }
+
+        LibrarySearchStatus = transcriptHitsById.Count switch
+        {
+            0 => string.Empty,
+            1 => "1 recording matches in transcripts",
+            var count => $"{count.ToString(CultureInfo.InvariantCulture)} recordings match in transcripts",
+        };
+
+        ApplyLibraryFilter();
+    }
+
+    private void ClearTranscriptHits()
+    {
+        if (transcriptHitsById.Count == 0 && LibrarySearchStatus.Length == 0)
+        {
+            return;
+        }
+
+        transcriptHitsById.Clear();
+        foreach (var item in recordingItemsById.Values)
+        {
+            item.SearchHit = null;
+        }
+
+        LibrarySearchStatus = string.Empty;
+    }
+
+    private void RebuildTagFilters()
+    {
+        var previouslySelected = new HashSet<string>(
+            TagFilters.Where(filter => filter.IsSelected).Select(filter => filter.Name),
+            StringComparer.OrdinalIgnoreCase);
+
+        foreach (var filter in TagFilters)
+        {
+            filter.SelectionChanged -= OnTagFilterSelectionChanged;
+        }
+
+        TagFilters.Clear();
+        foreach (var (tag, count) in RecordingTags.Summarize(allRecordings))
+        {
+            var filter = new TagFilterViewModel(tag, count) { IsSelected = previouslySelected.Contains(tag) };
+            filter.SelectionChanged += OnTagFilterSelectionChanged;
+            TagFilters.Add(filter);
+        }
+
+        OnPropertyChanged(nameof(HasTagFilters));
+        OnPropertyChanged(nameof(HasSelectedTagFilters));
+    }
+
+    private void OnTagFilterSelectionChanged(object? sender, EventArgs e)
+    {
+        _ = sender;
+        _ = e;
+        OnPropertyChanged(nameof(HasSelectedTagFilters));
+        ApplyLibraryFilter();
+    }
+
+    private void RefreshKnownTags()
+    {
+        var tags = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var recording in allRecordings)
+        {
+            foreach (var tag in recording.Metadata.Tags)
+            {
+                if (!string.IsNullOrWhiteSpace(tag))
+                {
+                    tags.Add(tag);
+                }
+            }
+        }
+
+        foreach (var suggestion in RecordingTags.DefaultSuggestions)
+        {
+            tags.Add(suggestion);
+        }
+
+        KnownTags = tags.ToArray();
+    }
+
     private void ApplyLibraryFilter()
     {
-        var filtered = RecordingLibraryQuery.Apply(allRecordings, LibrarySearchText, LibrarySortOrder);
+        var selectedTags = TagFilters.Where(filter => filter.IsSelected).Select(filter => filter.Name).ToArray();
+        IReadOnlySet<string>? transcriptMatchIds = transcriptHitsById.Count > 0
+            ? new HashSet<string>(transcriptHitsById.Keys, StringComparer.Ordinal)
+            : null;
+        var filtered = RecordingLibraryQuery.Apply(allRecordings, LibrarySearchText, LibrarySortOrder, selectedTags, transcriptMatchIds);
         var desired = new List<RecordingListItemViewModel>(filtered.Count);
         foreach (var recording in filtered)
         {
@@ -1416,7 +1818,23 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         await playbackService.OpenAsync(recording.MixPath);
         CurrentRecording = recording;
         RecordingName = recording.DisplayName;
+        CurrentRecordingTags.Clear();
+        foreach (var tag in recording.Metadata.Tags)
+        {
+            CurrentRecordingTags.Add(tag);
+        }
+
+        var hadSearchHit = transcriptHitsById.ContainsKey(recording.Metadata.Id);
         await Transcription.LoadRecordingAsync(recording, GetPreferredTranscriptionModel(), settings.TranscriptionLanguage);
+
+        // Carry the query into the transcript view's existing highlight/Prev/Next/seek behavior, but
+        // only when this row was actually opened because it matched by transcript text (not a
+        // name-only match), matching what the sidebar snippet promised.
+        if (hadSearchHit && !string.IsNullOrWhiteSpace(LibrarySearchText))
+        {
+            Transcription.SearchText = LibrarySearchText.Trim();
+        }
+
         RefreshPlaybackValues();
     }
 
@@ -1483,6 +1901,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanDeleteRecording));
         OnPropertyChanged(nameof(CanImportRecording));
         OnPropertyChanged(nameof(IsLibraryActionEnabled));
+        OnPropertyChanged(nameof(CanEditTags));
     }
 
     public void Dispose()
@@ -1493,7 +1912,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         updateOperation?.Cancel();
         updateOperation?.Dispose();
         updateOperation = null;
+        librarySearchOperation?.Cancel();
+        librarySearchOperation?.Dispose();
+        librarySearchOperation = null;
         Transcription.PropertyChanged -= OnTranscriptionPropertyChanged;
+        Transcription.TranscriptSaved -= OnTranscriptSaved;
         uiTimer.Stop();
         GC.SuppressFinalize(this);
     }

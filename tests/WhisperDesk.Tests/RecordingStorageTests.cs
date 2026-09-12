@@ -117,6 +117,84 @@ public sealed class RecordingStorageTests
     }
 
     [Fact]
+    public async Task SetTagsAsync_NormalizesAndPersistsTags()
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var paths = await storage.CreateSessionAsync(DateTimeOffset.Now);
+        var metadata = CreateMetadata(paths.Id, RecordingState.Completed);
+        await storage.SaveMetadataAsync(paths, metadata);
+        var recording = new RecordingCatalogItem(paths.DirectoryPath, metadata);
+
+        await storage.SetTagsAsync(recording, ["  Interview  ", "Interview", "Podcast"]);
+
+        Assert.Equal(["Interview", "Podcast"], recording.Metadata.Tags);
+        var reloaded = await storage.TryLoadMetadataAsync(paths.MetadataFile);
+        Assert.Equal(["Interview", "Podcast"], reloaded?.Tags);
+    }
+
+    [Fact]
+    public async Task RecordingJsonWithoutTags_LoadsWithEmptyList()
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var paths = await storage.CreateSessionAsync(DateTimeOffset.Now);
+        await File.WriteAllTextAsync(
+            paths.MetadataFile,
+            $$"""
+            {
+              "id": "{{paths.Id}}",
+              "createdAt": "2026-09-09T09:31:42+00:00",
+              "state": "Completed",
+              "microphone": { "enabled": true },
+              "computerAudio": { "mode": "None" }
+            }
+            """);
+
+        var loaded = await storage.TryLoadMetadataAsync(paths.MetadataFile);
+
+        Assert.NotNull(loaded);
+        Assert.Empty(loaded!.Tags);
+    }
+
+    [Fact]
+    public async Task GetHistoryAsync_RoundTripsTags()
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var paths = await storage.CreateSessionAsync(DateTimeOffset.Now);
+        var metadata = CreateMetadata(paths.Id, RecordingState.Completed);
+        metadata.MixFile = "mix.wav";
+        metadata.Tags = ["Interview", "Podcast"];
+        await File.WriteAllBytesAsync(paths.MixFile, [0]);
+        await storage.SaveMetadataAsync(paths, metadata);
+
+        var history = await storage.GetHistoryAsync();
+
+        Assert.Equal(["Interview", "Podcast"], history.Single().Metadata.Tags);
+    }
+
+    [Fact]
+    public async Task SetTagsAsync_SaveFailure_RevertsInMemoryTags()
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var paths = await storage.CreateSessionAsync(DateTimeOffset.Now);
+        var metadata = CreateMetadata(paths.Id, RecordingState.Completed);
+        metadata.Tags = ["Original"];
+        var recording = new RecordingCatalogItem(paths.DirectoryPath, metadata);
+
+        // Replace the recording directory with a plain file so SaveMetadataAsync's
+        // Directory.CreateDirectory(paths.DirectoryPath) throws deterministically.
+        Directory.Delete(paths.DirectoryPath);
+        await File.WriteAllTextAsync(paths.DirectoryPath, "not a directory");
+
+        await Assert.ThrowsAnyAsync<Exception>(() => storage.SetTagsAsync(recording, ["New Tag"]));
+
+        Assert.Equal(["Original"], recording.Metadata.Tags);
+    }
+
+    [Fact]
     public async Task DeleteAsync_RemovesDirectoryAndDropsFromHistory()
     {
         using var temporary = new TemporaryDirectory();

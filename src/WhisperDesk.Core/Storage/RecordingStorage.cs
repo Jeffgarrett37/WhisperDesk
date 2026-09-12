@@ -156,6 +156,33 @@ public sealed class RecordingStorage(AppDataPaths appDataPaths) : IRecordingStor
         }
     }
 
+    public async Task SetTagsAsync(
+        RecordingCatalogItem recording,
+        IReadOnlyList<string> tags,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(recording);
+        ArgumentNullException.ThrowIfNull(tags);
+        var normalized = RecordingTags.Normalize(tags);
+
+        var previousTags = recording.Metadata.Tags;
+        recording.Metadata.Tags = [.. normalized];
+        try
+        {
+            await SaveMetadataAsync(
+                new RecordingPaths(recording.Metadata.Id, recording.DirectoryPath),
+                recording.Metadata,
+                cancellationToken);
+        }
+        catch
+        {
+            // The write failed; revert the in-memory tags so the caller's own state (and any
+            // equality/comparison against it) reflects reality.
+            recording.Metadata.Tags = previousTags;
+            throw;
+        }
+    }
+
     public Task DeleteAsync(RecordingCatalogItem recording, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(recording);
