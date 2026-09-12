@@ -84,12 +84,14 @@ public sealed class SettingsTests
         {
             IdentifySpeakers = false,
             ExpectedSpeakerCount = 3,
+            SpeakerMatchThreshold = 0.45,
             TranscriptViewMode = "Segments",
         });
         var actual = await store.LoadAsync();
 
         Assert.False(actual.IdentifySpeakers);
         Assert.Equal(3, actual.ExpectedSpeakerCount);
+        Assert.Equal(0.45, actual.SpeakerMatchThreshold);
         Assert.Equal("Segments", actual.TranscriptViewMode);
     }
 
@@ -105,6 +107,7 @@ public sealed class SettingsTests
 
         Assert.True(actual.IdentifySpeakers);
         Assert.Equal(0, actual.ExpectedSpeakerCount);
+        Assert.Equal(0.8, actual.SpeakerMatchThreshold);
         Assert.Equal("Speakers", actual.TranscriptViewMode);
     }
 

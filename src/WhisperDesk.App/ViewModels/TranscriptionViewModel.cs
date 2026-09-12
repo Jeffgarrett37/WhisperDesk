@@ -28,6 +28,7 @@ public partial class TranscriptionViewModel(
     private CancellationTokenSource? transcriptionOperation;
     private CancellationTokenSource? downloadOperation;
     private RecordingCatalogItem? recording;
+    private bool lastProgressWasSpeakerIdentification;
     private readonly Dictionary<string, string?> generatedSpeakerIdsBySegmentId = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> generatedSpeakerNamesById = new(StringComparer.Ordinal);
 
@@ -84,6 +85,9 @@ public partial class TranscriptionViewModel(
 
     [ObservableProperty]
     private int expectedSpeakerCount;
+
+    [ObservableProperty]
+    private double speakerMatchThreshold = TranscriptionRequest.DefaultSpeakerMatchThreshold;
 
     [ObservableProperty]
     private bool isSpeakerView = true;
@@ -405,12 +409,14 @@ public partial class TranscriptionViewModel(
                 ThreadCount,
                 UseFlashAttention,
                 IdentifySpeakers && !speakerModelsMissing,
-                ExpectedSpeakerCount);
+                ExpectedSpeakerCount,
+                SpeakerMatchThreshold);
             var progress = new Progress<TranscriptionProgress>(value =>
             {
                 IsProgressIndeterminate = value.Fraction is null;
                 ProgressValue = value.Fraction ?? 0;
                 StatusMessage = $"Track {value.TrackNumber} of {value.TrackCount} · {value.Source} · {value.Message}";
+                lastProgressWasSpeakerIdentification = value.Message.Contains("Identifying speakers", StringComparison.Ordinal);
             });
 
             var generated = await transcriptionEngine.TranscribeAsync(request, progress, transcriptionOperation.Token);
@@ -437,7 +443,9 @@ public partial class TranscriptionViewModel(
         {
             if (recording?.Metadata.Id == recordingId)
             {
-                StatusMessage = "Transcription canceled. The existing transcript was preserved.";
+                StatusMessage = lastProgressWasSpeakerIdentification
+                    ? "Transcription canceled. Speaker identification is finishing its current chunk in the background; its result is discarded."
+                    : "Transcription canceled. The existing transcript was preserved.";
             }
         }
         catch (Exception exception)
@@ -454,6 +462,7 @@ public partial class TranscriptionViewModel(
         {
             transcriptionOperation.Dispose();
             transcriptionOperation = null;
+            lastProgressWasSpeakerIdentification = false;
             IsTranscribing = false;
             IsProgressIndeterminate = false;
             NotifyDerivedProperties();
@@ -661,6 +670,15 @@ public partial class TranscriptionViewModel(
     {
         _ = value;
         OnPropertyChanged(nameof(IsBusy));
+    }
+
+    partial void OnSpeakerMatchThresholdChanged(double value)
+    {
+        var clamped = Math.Clamp(value, 0.3, 0.9);
+        if (clamped != value)
+        {
+            SpeakerMatchThreshold = clamped;
+        }
     }
 
     public void RefreshModelsForSettings() =>

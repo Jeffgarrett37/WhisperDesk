@@ -589,9 +589,10 @@
                                              AutomationProperties.Name="GPU device index" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="4">
-                                    <TextBlock Text="CPU threads (0 = auto)" Style="{StaticResource SectionLabel}" />
+                                    <TextBlock Text="Transcription / speaker-identification threads (0 = automatic)" Style="{StaticResource SectionLabel}" />
                                     <TextBox Text="{Binding Transcription.ThreadCount, UpdateSourceTrigger=PropertyChanged}"
-                                             AutomationProperties.Name="Transcription thread count" />
+                                             AutomationProperties.Name="Transcription thread count"
+                                             ToolTip="Also controls how many speaker-identification chunks run in parallel." />
                                 </StackPanel>
                             </Grid>
                             <CheckBox Content="Use Flash Attention" IsChecked="{Binding Transcription.UseFlashAttention}"
@@ -756,6 +757,12 @@
                             <CheckBox Content="Identify speakers by default" IsChecked="{Binding Transcription.IdentifySpeakers}"
                                       Margin="0,14,0,0"
                                       ToolTip="Runs local sherpa-onnx speaker clustering after Whisper when speaker models are installed." />
+                            <TextBlock Text="Speaker match sensitivity (0.3-0.9, lower = more speakers)"
+                                       Style="{StaticResource SectionLabel}" Margin="0,14,0,7" />
+                            <TextBox Text="{Binding Transcription.SpeakerMatchThreshold, UpdateSourceTrigger=PropertyChanged}"
+                                     MinWidth="120" HorizontalAlignment="Left"
+                                     AutomationProperties.Name="Speaker match sensitivity"
+                                     ToolTip="Only applies when the speaker count is Auto. Lower values merge more aggressively into fewer speakers." />
                         </StackPanel>
                     </Border>
 

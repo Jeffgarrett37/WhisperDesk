@@ -301,3 +301,101 @@ two-person recording produced an implausible 75 clusters on Auto but exactly 2 p
 spanning the whole file when the expected speaker count was set to 2, in about 8m56s of
 single-threaded wall-clock time. Not run: the UI-driven download/transcribe/rename/export flow
 (no UI-automation tool available), and the consolidated manual acceptance gate.
+
+## Checkpoint 8b — parallel, cancellable speaker identification
+
+Status: Implementation complete; consolidated manual gate NOT RUN (2026-09-11)
+
+The owner tested checkpoint 8's diarization against the real recording above and confirmed two
+defects from that session's log (`whisperdesk-20260911.jsonl`, 19:03-19:08): cancel was ignored for
+minutes while diarization ran, and diarization used effectively one core regardless of the
+configured thread count. Root cause (confirmed): `SherpaSpeakerDiarizer` called sherpa-onnx's
+`OfflineSpeakerDiarization.ProcessWithCallback` once on the whole utterance; the C API documents
+that the progress callback's return value is ignored, so the call cannot be aborted, and the
+configured thread count only ever set ONNX Runtime intra-op threads on the small models involved,
+never real parallelism.
+
+- Rewrote `SherpaSpeakerDiarizer` around chunk-parallel diarization with global re-clustering, per
+  the owner-approved plan: new `AudioChunker` (pure/testable) splits audio into 180 s windows (a
+  trailing remainder under 60 s joins the previous chunk); chunks are diarized concurrently via
+  `Parallel.ForEachAsync` with one native `OfflineSpeakerDiarization` + `SpeakerEmbeddingExtractor`
+  pair per worker (`NumThreads = 1` each, never shared across threads); one L2-normalized embedding
+  is computed per `(chunk, local speaker)` (concatenating that speaker's longest spans first, capped
+  at 30 s); new `SpeakerClusterer` (pure/testable) re-clusters all embeddings globally with
+  average-linkage agglomerative clustering on cosine distance (exact count, or Auto-mode merge while
+  the closest pair is under the configured threshold); adjacent same-speaker spans across a chunk
+  boundary within 0.5 s are healed into one. `SpeakerAssigner` and everything downstream is
+  unchanged.
+- The diarizer now checks cancellation before every chunk and every embedding, so a cancel takes
+  effect within roughly one chunk's time per worker (chunk-level parallelism bounds this to one
+  chunk, not the sum of all of them) instead of the whole file. New
+  `CancellableSpeakerDiarization.RunAsync` races the diarize call against the cancellation token via
+  `Task.WaitAsync`; `WhisperNetTranscriptionEngine` uses it so the caller returns as soon as the
+  token is canceled even while the last in-flight chunk per worker keeps running. The abandoned task
+  is still awaited by a background continuation (never left as an unobserved exception per AGENTS.md)
+  and its outcome is logged at Warning. `TranscriptionViewModel` now tracks whether the last progress
+  message was the diarization phase and shows "Transcription canceled. Speaker identification is
+  finishing its current chunk in the background; its result is discarded." when relevant.
+- Added Information logging for diarization start (duration, chunk count, worker count, Fixed/Auto
+  mode) and finish (elapsed, local-vs-global speaker counts); checkpoint 8's diarizer logged nothing
+  at all, which is why the owner's log looked like nothing was happening for four minutes.
+- Added `ApplicationSettings.SpeakerMatchThreshold` (0.3-0.9) and `TranscriptionRequest.SpeakerMatchThreshold`
+  (appended at the end, positional record), threaded through `ISpeakerDiarizer.DiarizeAsync`, a new
+  "Speaker match sensitivity" Settings `TextBox` (Auto mode only, clamped in the ViewModel), and
+  relabeled the existing thread-count setting to "Transcription / speaker-identification threads (0 =
+  automatic)" since it now drives both.
+- New tests: `AudioChunkerTests` (boundary/remainder rules), `SpeakerClustererTests` (exact-count,
+  Auto separation/merging, span-boundary healing), `CancellableSpeakerDiarizationTests` (prompt
+  return on cancel, background observation of the abandoned task, no false-positive on a
+  self-cancelling diarize call), and a `TranscriptionViewModel` test using a `StubSpeakerDiarizer`
+  that ignores cancellation for a simulated in-flight chunk, asserting the command returns in well
+  under 2 seconds with the diarization-phase wording. `WhisperNetTranscriptionEngine` itself still
+  cannot be unit-tested end to end (it needs a real Whisper model), so a small fake
+  `ITranscriptionEngine` in `Fakes.cs` reproduces just its diarization-phase/cancellation piece
+  against the real `CancellableSpeakerDiarization` production code.
+- Updated `docs/transcription.md` (parallel design, measured threshold table and `WindowShiftRatio`
+  comparison, cancellation contract, logging), `docs/architecture.md`, `docs/manual-test-plan.md`
+  (new blocking row T8), `docs/acceptance/{TEMPLATE.md,0.3.0-beta.1.md}`, and `CHANGELOG.md`.
+
+Real-file measurements (production classes, run directly against the owner's real ~30-minute
+two-person recording, 6 resolved worker threads on this 20-logical-core machine):
+
+- Fixed count 2 (the mode the owner should actually use): **3m27.2s** versus the checkpoint 8
+  single-threaded baseline of **8m56s** — about 2.6x faster — same correct 2-speaker result.
+- Auto-mode threshold sweep (100 local speakers before re-clustering, every run):
+
+  | Threshold | Speakers found | Wall-clock |
+  | --- | ---: | ---: |
+  | 0.4 | 37 | 3m19.7s |
+  | 0.5 | 23 | 3m19.9s |
+  | 0.6 | 17 | 3m20.3s |
+  | 0.7 | 11 | 3m20.4s |
+  | 0.8 | 4 | 3m20.3s |
+
+  None of the five tested thresholds produced the true 2 speakers. `0.8` (4 speakers) is closest and
+  is the new default — reported plainly as a real, unresolved limitation, not a fix. An explicit
+  speaker count remains the more reliable choice whenever it is known.
+- `WindowShiftRatio` 0.25 at threshold 0.8: 1m29.4s (about 2.2x faster than 0.1's 3m20.3s) but 5
+  speakers instead of 4, failing the "same speaker count" bar for adopting it; kept at sherpa's
+  default 0.1.
+- Cancel latency: canceling ~20s into a Fixed(2) run, `CancellableSpeakerDiarization.RunAsync`
+  returned control in about **3 ms** — down from the roughly 4-minute wait in the owner's original
+  report.
+
+Deviations from the plan, and why:
+- None of the five specified thresholds (0.4-0.8) produced exactly 2 speakers on the owner's file, so
+  the plan's "middle of the range that yields 2" instruction did not apply; per the plan's own
+  fallback, the closest value (0.8, 4 speakers) was kept as the default and the finding is reported
+  plainly rather than picked arbitrarily.
+- A harness run's own 30 s tail wait (added only to observe the abandoned chunk's background log
+  line for this report) was shorter than a single chunk's real processing time (roughly two minutes),
+  so that specific log line was not captured in the harness output; the underlying
+  observe-in-the-background contract is deterministically covered by
+  `CancellableSpeakerDiarizationTests` instead, and does not affect the measured ~3 ms cancel
+  latency, which was captured directly.
+
+Validation: Release x64 build 0 warnings / 0 errors; 225 tests passed, 0 failed, 0 skipped (17 new).
+Controlled WPF startup/shutdown smoke test on the Release exe: a live `WhisperDesk` window,
+`CloseMainWindow()` exited cleanly, and the day's log had zero Error/Fatal entries across the new
+lines the smoke test produced. Not run: the UI-driven cancel-during-diarization flow (manual row
+T8) and the consolidated manual acceptance gate.

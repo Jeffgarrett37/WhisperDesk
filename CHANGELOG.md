@@ -4,6 +4,11 @@ All notable user-visible changes to WhisperDesk are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Speaker identification now diarizes in parallel across chunks (using the same thread-count setting as Whisper) instead of one single-threaded native pass, and a cancel returns control within roughly one chunk's processing time instead of waiting for the whole file.
+- Added a "Speaker match sensitivity" setting (0.3-0.9) controlling the Auto-mode speaker-clustering threshold; the "Transcription threads" setting is relabeled to make clear it also controls speaker-identification parallelism.
+
 ## [0.3.0-beta.1] - 2026-09-11
 
 ### Added

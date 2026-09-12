@@ -173,11 +173,40 @@ public sealed class WhisperNetTranscriptionEngine(
                                 TimeSpan.FromMilliseconds(fraction * prepared.Duration.TotalMilliseconds),
                                 prepared.Duration,
                                 $"Identifying speakers in {GetSourceLabel(track.Source)} audio")));
-                            var spans = await speakerDiarizer.DiarizeAsync(
-                                prepared.FilePath,
-                                request.ExpectedSpeakerCount,
-                                resolvedThreadCount,
-                                diarizationProgress,
+
+                            // A cancel must return control promptly even though sherpa-onnx cannot abort a
+                            // chunk already in flight: CancellableSpeakerDiarization races the diarize call
+                            // against the token and returns as soon as either finishes, while still
+                            // observing the abandoned call's eventual outcome in the background so it can
+                            // never surface as an unobserved task exception.
+                            var recordingId = request.RecordingId;
+                            var trackSource = track.Source;
+                            var spans = await CancellableSpeakerDiarization.RunAsync(
+                                token => speakerDiarizer.DiarizeAsync(
+                                    prepared.FilePath,
+                                    request.ExpectedSpeakerCount,
+                                    resolvedThreadCount,
+                                    request.SpeakerMatchThreshold,
+                                    diarizationProgress,
+                                    token),
+                                exception =>
+                                {
+                                    if (exception is null)
+                                    {
+                                        logger.LogWarning(
+                                            "Speaker identification was canceled; an in-flight chunk finished in the background for recording {RecordingId} ({Source}) and its result was discarded",
+                                            recordingId,
+                                            trackSource);
+                                    }
+                                    else
+                                    {
+                                        logger.LogWarning(
+                                            exception,
+                                            "Speaker identification was canceled; an in-flight chunk faulted in the background for recording {RecordingId} ({Source}) and its result was discarded",
+                                            recordingId,
+                                            trackSource);
+                                    }
+                                },
                                 cancellationToken).ConfigureAwait(false);
 
                             var clusterPrefix = track.Source == TranscriptSource.Computer ? "computer" : "imported";

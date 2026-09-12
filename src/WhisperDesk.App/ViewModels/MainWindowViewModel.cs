@@ -356,6 +356,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             Transcription.UseFlashAttention = settings.UseFlashAttention;
             Transcription.IdentifySpeakers = settings.IdentifySpeakers;
             Transcription.ExpectedSpeakerCount = Math.Max(0, settings.ExpectedSpeakerCount);
+            Transcription.SpeakerMatchThreshold = Math.Clamp(settings.SpeakerMatchThreshold, 0.3, 0.9);
             Transcription.IsSpeakerView = !string.Equals(settings.TranscriptViewMode, "Segments", StringComparison.OrdinalIgnoreCase);
             IncludePrereleaseUpdates = settings.IncludePrereleaseUpdates;
             CheckForUpdatesOnStartup = settings.CheckForUpdatesOnStartup;
@@ -557,6 +558,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         settings.UseFlashAttention = Transcription.UseFlashAttention;
         settings.IdentifySpeakers = Transcription.IdentifySpeakers;
         settings.ExpectedSpeakerCount = Math.Max(0, Transcription.ExpectedSpeakerCount);
+        settings.SpeakerMatchThreshold = Math.Clamp(Transcription.SpeakerMatchThreshold, 0.3, 0.9);
         settings.TranscriptViewMode = Transcription.IsSpeakerView ? "Speakers" : "Segments";
         settings.IncludePrereleaseUpdates = IncludePrereleaseUpdates;
         settings.CheckForUpdatesOnStartup = CheckForUpdatesOnStartup;

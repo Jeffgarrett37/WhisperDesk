@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using WhisperDesk.App.Services;
 using WhisperDesk.App.ViewModels;
@@ -352,6 +353,56 @@ public sealed class TranscriptionViewModelTests
 
         Assert.Equal(TranscriptionModel.SmallEn, viewModel.SelectedModel?.Model);
         Assert.Equal("Recording is ready for optional local transcription.", viewModel.StatusMessage);
+        viewModel.Dispose();
+    }
+
+    /// <summary>
+    /// Reproduces the owner's report that cancel did nothing for minutes while speaker identification
+    /// ran: <see cref="DiarizationPhaseTranscriptionEngine"/> runs the real
+    /// <see cref="WhisperDesk.Transcription.Speakers.CancellableSpeakerDiarization"/> wrapper against a
+    /// <see cref="StubSpeakerDiarizer"/> that ignores cancellation for a while (modelling one in-flight,
+    /// uninterruptible native chunk). Cancel must return control long before that delay elapses, and the
+    /// status message must name the diarization phase, per the checkpoint 8b cancellation contract.
+    /// </summary>
+    [Fact]
+    public async Task TranscribeAsync_CancelDuringSpeakerIdentification_ReturnsPromptlyWithDiarizationWording()
+    {
+        using var temporary = new TemporaryDirectory();
+        var paths = new AppDataPaths(temporary.Path);
+        var storage = new RecordingStorage(paths);
+        var recording = await Fixture.CreateRecordingAsync(storage, "Cancel during diarization");
+
+        var diarizer = new StubSpeakerDiarizer { SimulateUncancellableDelay = TimeSpan.FromSeconds(5) };
+        var engine = new DiarizationPhaseTranscriptionEngine(diarizer);
+        var viewModel = new TranscriptionViewModel(
+            new StubModelManager(),
+            engine,
+            new TranscriptRepository(),
+            new TranscriptExporter(),
+            new FakePlaybackService(),
+            new FakeDesktopDialogService(),
+            new FakeClipboardService(),
+            new WhisperAccelerationManager(paths),
+            new StubSpeakerModelManager(),
+            NullLogger<TranscriptionViewModel>.Instance);
+
+        await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
+
+        var transcribeTask = viewModel.TranscribeCommand.ExecuteAsync(null);
+        // Let the command reach and report the diarization-phase progress message before cancelling.
+        await Task.Delay(TimeSpan.FromMilliseconds(50));
+
+        var stopwatch = Stopwatch.StartNew();
+        viewModel.CancelCommand.Execute(null);
+        await transcribeTask;
+        stopwatch.Stop();
+
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(2), $"Cancel took {stopwatch.Elapsed}, expected well under the stub's 5s uncancellable delay.");
+        Assert.Equal(1, diarizer.CallCount);
+        Assert.Equal(
+            "Transcription canceled. Speaker identification is finishing its current chunk in the background; its result is discarded.",
+            viewModel.StatusMessage);
+
         viewModel.Dispose();
     }
 

@@ -90,21 +90,88 @@ boundaries and 3D-Speaker ERes2Net embeddings plus fast clustering group them in
   nearest wins. **Known limitation**: a Whisper segment that spans a genuine speaker change gets a
   single dominant speaker — word-level timestamps would fix this and are a future improvement, not
   part of this checkpoint.
-- **Known limitation — prefer an explicit speaker count when it is known**: with the speaker count
-  left on Auto (`Clustering.NumClusters = -1`), sherpa-onnx's default similarity threshold (`0.5`)
-  can badly over-segment real recordings into far more clusters than there are actual speakers (a
-  real ~30-minute two-person recording produced 75 raw clusters on Auto, versus exactly 2 plausible
-  ones with the count set to `2`). Until this is tuned or made adaptive, set the expected speaker
-  count in the UI whenever it is known instead of relying on Auto.
+- **Chunk-parallel diarization with global re-clustering (checkpoint 8b)**: checkpoint 8's diarizer
+  called sherpa-onnx's `OfflineSpeakerDiarization.ProcessWithCallback` once on the whole utterance.
+  That call is effectively single-core (the configured thread count only sets ONNX Runtime intra-op
+  threads on small models) and, because the C API documents that the progress callback's return
+  value is ignored, it cannot be aborted once started — a cancel had to wait for the entire pass to
+  finish. `SherpaSpeakerDiarizer` now:
+  1. Splits the 16 kHz mono samples into fixed `AudioChunker` windows (180 s each; a trailing
+     remainder shorter than 60 s is appended to the previous chunk instead of forming its own).
+  2. Diarizes chunks **in parallel** with `Parallel.ForEachAsync`, `MaxDegreeOfParallelism = workers`
+     where `workers = clamp(resolvedThreadCount, 1, chunkCount)` — the same thread count the
+     "Transcription / speaker-identification threads" setting already resolves for Whisper. Each
+     worker owns its own `OfflineSpeakerDiarization` and `SpeakerEmbeddingExtractor` instance
+     (`NumThreads = 1` each; neither native type is documented thread-safe, so instances are never
+     shared across threads).
+  3. For each `(chunk, local speaker)`, builds one embedding via `SpeakerEmbeddingExtractor`
+     (concatenating that local speaker's longest spans first, capped at 30 s of audio) and
+     L2-normalizes it.
+  4. Re-clusters all embeddings **globally** with `SpeakerClusterer` (pure C#, average-linkage
+     agglomerative clustering on cosine distance): merges to an exact count when the speaker count is
+     fixed, or merges while the closest pair's distance is below `SpeakerMatchThreshold` in Auto mode.
+  5. Merges adjacent same-speaker spans across a chunk boundary when the gap is under 0.5 s, healing
+     cuts the chunking introduced.
+
+  `SpeakerAssigner` and everything downstream is unchanged: the diarizer still returns one
+  `IReadOnlyList<SpeakerSpan>` sorted by start.
+- **Known limitation — prefer an explicit speaker count when it is known**: sherpa-onnx's own
+  default clustering threshold badly over-segments real recordings (a real ~30-minute two-person
+  recording produced 75 raw clusters on the old single-pass Auto path). The measured default below
+  fixes the worst of this, but an explicit speaker count remains the more reliable choice whenever it
+  is known.
+- **Speaker match sensitivity setting**: `ApplicationSettings.SpeakerMatchThreshold` (0.3-0.9, default
+  `0.8`) controls the Auto-mode merge threshold and is editable in Settings ("Speaker match
+  sensitivity"); it only applies when the expected speaker count is Auto. Measured with 6 parallel
+  workers against the owner's real ~30-minute (30:12) two-person recording (the true speaker count is
+  2; every run found the same 100 local, pre-reclustering speakers):
+
+  | Threshold | Speakers found | Wall-clock |
+  | --- | ---: | ---: |
+  | 0.4 | 37 | 3m19.7s |
+  | 0.5 | 23 | 3m19.9s |
+  | 0.6 | 17 | 3m20.3s |
+  | 0.7 | 11 | 3m20.4s |
+  | 0.8 | 4 | 3m20.3s |
+
+  **None of these five thresholds produced the true 2 speakers** — Auto mode over-splits this
+  recording at every tested value, though far less severely than checkpoint 8's un-reclustered
+  single-pass result (75 raw clusters). `0.8` (4 speakers) is the closest to 2 among the tested
+  values, so it is the new default; this is reported plainly as a real, unresolved limitation, not a
+  fix — an explicit speaker count remains the more reliable choice whenever it is known. Wall-clock
+  is effectively flat across thresholds because only the fast final re-clustering step differs
+  between them; the chunk diarization/embedding work dominates and is identical.
+- **`WindowShiftRatio` measurement**: the pyannote segmentation window shift ratio stays at sherpa's
+  default `0.1` (90% overlap). At the chosen threshold (0.8), `0.25` finished in 1m29.4s versus
+  0.1's 3m20.3s (about 2.2x faster) but changed the result to 5 speakers instead of 4 — since the
+  plan's bar was "at least 2x faster **with the same speaker count**," and the speaker count changed,
+  `0.1` is kept. Not exposed in the UI.
 - **Failure handling**: a diarization failure is not a track failure. The Whisper text is kept, and
   `"{track} speaker identification failed: {message}"` is appended to the transcript's errors
   (reported as `Partial`, matching the existing partial-source contract).
-- **Cancellation**: checked before and immediately after the native `ProcessWithCallback` call; the
-  sherpa-onnx C API documents that the progress callback's return value is ignored, so cancellation
-  cannot abort a diarization pass already in progress.
-- **Memory**: sherpa-onnx's `Process`/`ProcessWithCallback` require the whole utterance as one
-  `float[]` (chunking would break clustering), which is bounded but linear: roughly 230 MB per hour
-  of audio (16,000 samples/s × 4 bytes/float × 3,600 s).
+- **Cancellation**: the diarizer checks the cancellation token before every chunk and before every
+  embedding computation, so a cancel takes effect within roughly one chunk's processing time per
+  worker instead of waiting for the whole file — chunk-level parallelism means that is bounded by one
+  chunk, not the sum of all of them. `WhisperNetTranscriptionEngine` wraps the diarize call in
+  `CancellableSpeakerDiarization.RunAsync`, which races it against the cancellation token via
+  `Task.WaitAsync` so the caller (and therefore the UI) returns as soon as the token is canceled, even
+  while the last in-flight chunk per worker is still finishing; the abandoned task is still awaited by
+  a background continuation (never left as an unobserved task exception) and its outcome is logged at
+  Warning. The transcription ViewModel shows "Transcription canceled. Speaker identification is
+  finishing its current chunk in the background; its result is discarded." when the cancel arrived
+  during this phase.
+- **Logging**: `SherpaSpeakerDiarizer` logs an Information line when a diarization pass starts
+  (duration, chunk count, worker count, and Fixed/Auto mode) and another when it finishes (elapsed
+  time, local speaker count before re-clustering, global speaker count after). A canceled pass whose
+  abandoned chunk later finishes in the background logs a Warning. Never logs transcript or audio
+  content.
+- **Memory**: reading the whole preprocessed track into one `float[]` up front is still bounded but
+  linear — roughly 230 MB per hour of audio (16,000 samples/s × 4 bytes/float × 3,600 s) — and chunks
+  are sliced from that array rather than re-reading the file (sherpa-onnx has no incremental-file
+  entry point). Each of up to `workers` concurrent workers additionally loads its own copy of both
+  ~43.5 MiB models (`OfflineSpeakerDiarization` and `SpeakerEmbeddingExtractor` each hold both), so
+  peak native-model memory scales with the worker count (acceptable up to the 8-worker cap the
+  existing thread-count resolution already applies).
 - **ANSI path requirement**: sherpa-onnx marshals model paths as ANSI (`LPStr`) strings. If
   `%LOCALAPPDATA%\WhisperDesk\Models` sits under a path with characters the system ANSI code page
   cannot represent, `SpeakerModelManager` fails fast with a clear `InvalidOperationException`

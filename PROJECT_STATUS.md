@@ -2,7 +2,7 @@
 
 Status date: 2026-09-11
 
-Checkpoint 8 implementation is complete for `0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view, on top of checkpoint 7 (`0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager). The owner explicitly authorized both checkpoints ahead of the unrun `0.1.0-beta.1` gate. The consolidated gate (`docs/acceptance/0.3.0-beta.1.md`, superseding `0.2.0-beta.1.md`) has not been run and no release tag exists. Use `git rev-parse HEAD` for the exact checked-out HEAD.
+Checkpoints 8 and 8b are implementation-complete for `0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view (checkpoint 8), now made chunk-parallel and promptly cancellable (checkpoint 8b), on top of checkpoint 7 (`0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager). The owner explicitly authorized all three checkpoints ahead of the unrun `0.1.0-beta.1` gate. The consolidated gate (`docs/acceptance/0.3.0-beta.1.md`, superseding `0.2.0-beta.1.md`) has not been run and no release tag exists. Use `git rev-parse HEAD` for the exact checked-out HEAD.
 
 Branch: `main`
 
@@ -187,6 +187,91 @@ and the owner should default to an explicit speaker count when it is known. The 
 exercised and is not claimed as passed; manual-test-plan rows M3/T5/T6/T7 remain NOT RUN and need a
 human operator using the real UI.
 
+### Checkpoint 8b — parallel, cancellable speaker identification
+
+Status: Implementation complete; consolidated manual gate NOT RUN (2026-09-11)
+
+The owner tested checkpoint 8 on the real recording above and found cancel did nothing for minutes
+while speaker identification ran single-threaded. Root cause: `SherpaSpeakerDiarizer` called
+sherpa-onnx's `OfflineSpeakerDiarization.ProcessWithCallback` once on the whole utterance; the C API
+documents that the callback's return value is ignored, so the call cannot be aborted, and the
+configured thread count only ever set ONNX Runtime intra-op threads on small models, not real
+parallelism.
+
+- Rewrote `SherpaSpeakerDiarizer` around chunk-parallel diarization with global re-clustering: new
+  `AudioChunker` (pure, testable) splits the audio into 180 s windows; chunks are diarized
+  concurrently via `Parallel.ForEachAsync` (one native `OfflineSpeakerDiarization` +
+  `SpeakerEmbeddingExtractor` pair per worker, `NumThreads = 1` each); one L2-normalized embedding is
+  computed per `(chunk, local speaker)`; new `SpeakerClusterer` (pure, testable) re-clusters all
+  embeddings globally with average-linkage agglomerative clustering (exact count or an Auto-mode
+  distance threshold), then heals spans across chunk boundaries.
+- The diarizer checks cancellation before every chunk and every embedding, so a cancel now takes
+  effect within roughly one chunk's time per worker instead of the whole file. New
+  `CancellableSpeakerDiarization.RunAsync` (used by `WhisperNetTranscriptionEngine`) races the
+  diarize call against the cancellation token via `Task.WaitAsync` so the engine returns
+  **immediately** even while the last in-flight chunk per worker keeps running; the abandoned task
+  is still awaited by a background continuation (never left unobserved) and its outcome is logged at
+  Warning. The ViewModel now shows a phase-aware cancel message when the cancel arrived during
+  speaker identification.
+- Added `ApplicationSettings.SpeakerMatchThreshold` (0.3-0.9, default `0.6`) and a "Speaker match
+  sensitivity" Settings control (Auto mode only); relabeled the existing thread-count setting to
+  "Transcription / speaker-identification threads (0 = automatic)" since it now drives both.
+- Added Information/Warning logging for diarization start/finish/abandoned-cancel (duration, chunk
+  count, worker count, mode, elapsed, local-vs-global speaker counts); previously the diarization
+  stage logged nothing at all.
+- New `AudioChunkerTests`, `SpeakerClustererTests` (including span-boundary healing), and
+  `CancellableSpeakerDiarizationTests` cover the new pure logic without native/model loading; a new
+  `TranscriptionViewModel` test drives a `StubSpeakerDiarizer` that ignores cancellation for a
+  simulated in-flight chunk and asserts the command returns in well under 2 seconds with the
+  diarization-phase wording.
+- Updated `docs/transcription.md` (parallel design, cancellation contract, logging, measured
+  threshold table and `WindowShiftRatio` comparison), `docs/architecture.md`, `docs/manual-test-plan.md`
+  (new blocking row T8), `docs/acceptance/{TEMPLATE.md,0.3.0-beta.1.md}`, and `CHANGELOG.md`.
+
+Real-file measurements (production classes — `SherpaSpeakerDiarizer`, `CancellableSpeakerDiarization`,
+`AudioTranscriptionPreprocessor` — run directly against the owner's real ~30-minute two-person
+recording, recording id `3cd872c6f21746e6bf0461a21812de41`, 30:12 of audio, 6 resolved worker
+threads on this 20-logical-core machine):
+
+- **Wall-clock, fixed count 2** (the mode the owner should actually use): **3m27.2s**, versus the
+  checkpoint 8 single-threaded baseline of **8m56s** for the same file — about **2.6x faster** — and
+  produced the correct 2 speakers, same as before.
+- **Workers used**: 6 (from `WhisperAccelerationManager.ResolveThreadCount(0, 20)`), across 10
+  chunks.
+- **Auto-mode threshold table** (100 local speakers before re-clustering, every run):
+
+  | Threshold | Speakers found | Wall-clock |
+  | --- | ---: | ---: |
+  | 0.4 | 37 | 3m19.7s |
+  | 0.5 | 23 | 3m19.9s |
+  | 0.6 | 17 | 3m20.3s |
+  | 0.7 | 11 | 3m20.4s |
+  | 0.8 | 4 | 3m20.3s |
+
+  None of the five tested thresholds produced the true 2 speakers; 0.8 (4 speakers) is the closest
+  and is the new default. This is reported as a real, unresolved limitation — Auto mode still
+  over-splits this recording, just far less than checkpoint 8's un-reclustered 75 raw clusters — and
+  an explicit speaker count remains the more reliable choice whenever it is known.
+- **`WindowShiftRatio`**: 0.25 finished in 1m29.4s at threshold 0.8 (about 2.2x faster than 0.1's
+  3m20.3s) but changed the result to 5 speakers instead of 4, failing the "same speaker count" bar
+  the plan set for adopting it; 0.1 (sherpa's default) is kept.
+- **Cancel latency**: canceling ~20 s into a Fixed(2) run, `CancellableSpeakerDiarization.RunAsync`
+  (the same code path `WhisperNetTranscriptionEngine` uses) returned control in about **3 ms** —
+  down from the roughly 4-minute wait the owner saw before (Whisper finished, then diarization ran
+  19:04:35-19:08:37 before "Transcription canceled" appeared). The abandoned in-flight chunk keeps
+  running in the background as designed; its bounded, observed-exception behavior is covered
+  directly by `CancellableSpeakerDiarizationTests` (a harness run's own short tail wait was too
+  short to also capture that specific chunk's background completion log line, since a single chunk
+  takes on the order of two minutes — this does not affect the correctness of the design or the
+  measured cancel latency itself).
+
+Validation: Release x64 build 0 warnings / 0 errors; 225 tests passed, 0 failed, 0 skipped (17 new:
+`AudioChunkerTests`, `SpeakerClustererTests` including span-boundary healing,
+`CancellableSpeakerDiarizationTests`, and a `TranscriptionViewModel` cancel-during-diarization test).
+Controlled WPF startup/shutdown smoke test on the Release exe: a live window titled "WhisperDesk"
+(confirmed via `MainWindowTitle`), `CloseMainWindow()` exited cleanly, and the new lines the smoke
+test added to `whisperdesk-20260911.jsonl` were all Information level (zero Error/Fatal).
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -205,7 +290,7 @@ human operator using the real UI.
 - Shell: application icon, PerMonitorV2 DPI, single-instance guard, keyboard shortcuts, remembered window placement.
 - Release automation: a `v*` tag builds and tests its exact commit, packages checksummed installer/portable assets, and auto-publishes through GitHub Releases; manual dispatch exercises the same path without publishing.
 - Acceptance-gate tooling: objective recording verification, privacy-limited evidence collection, and a commit-tied markdown record are ready for a human operator.
-- Local, offline speaker identification (sherpa-onnx) on the computer/imported track after Whisper, with editable speaker names, a speaker-grouped paragraph view alongside the existing segment view, per-segment reassignment, and speaker-aware exports/copy — all wired into the WPF UI.
+- Local, offline speaker identification (sherpa-onnx) on the computer/imported track after Whisper, chunk-parallel across the configured thread count and promptly cancellable, with editable speaker names, a speaker-grouped paragraph view alongside the existing segment view, per-segment reassignment, and speaker-aware exports/copy — all wired into the WPF UI.
 
 ## What has actually been tested
 
@@ -259,7 +344,7 @@ Not tested: the real tag-triggered publishing path, installer lifecycle or user-
 
 ## Exact next milestone
 
-Checkpoint 8 implementation is complete for `0.3.0-beta.1`. Run the consolidated human gate in `docs/manual-test-plan.md` and fill `docs/acceptance/0.3.0-beta.1.md` (which supersedes `0.2.0-beta.1.md` and covers both checkpoints 7 and 8). Do not create or push any tag until every blocking row passes and the owner explicitly authorizes the release tag.
+Checkpoints 8 and 8b are implementation-complete for `0.3.0-beta.1`. Run the consolidated human gate in `docs/manual-test-plan.md` (including the new T8 cancel-during-diarization row) and fill `docs/acceptance/0.3.0-beta.1.md` (which supersedes `0.2.0-beta.1.md` and covers checkpoints 7, 8, and 8b). Do not create or push any tag until every blocking row passes and the owner explicitly authorizes the release tag.
 
 ## Build, run, and test commands
 

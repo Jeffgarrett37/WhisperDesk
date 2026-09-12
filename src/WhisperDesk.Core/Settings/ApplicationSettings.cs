@@ -46,6 +46,13 @@ public sealed class ApplicationSettings
     /// <summary>0 = automatic clustering; otherwise a fixed expected speaker count.</summary>
     public int ExpectedSpeakerCount { get; set; }
 
+    /// <summary>
+    /// Auto-mode speaker-clustering distance threshold (0.3-0.9; lower merges more aggressively into
+    /// fewer speakers). Only applies when <see cref="ExpectedSpeakerCount"/> is 0 (Auto). Default
+    /// matches <c>TranscriptionRequest.DefaultSpeakerMatchThreshold</c> (measured; see docs/transcription.md).
+    /// </summary>
+    public double SpeakerMatchThreshold { get; set; } = 0.8;
+
     /// <summary>"Speakers" or "Segments"; the default transcript view.</summary>
     public string TranscriptViewMode { get; set; } = "Speakers";
 

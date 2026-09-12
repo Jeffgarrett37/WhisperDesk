@@ -304,6 +304,18 @@ Subjective check: nothing about the transcript's original text or timing appears
 
 Record: before/after schema version, default speaker names assigned, PASS/FAIL.
 
+### T8 — Cancel during speaker identification returns within seconds [BLOCKING]
+
+Preconditions: Install a Whisper model and the speaker models; obtain a real recording (at least several minutes) with at least two distinct speakers so speaker identification runs for a noticeable amount of time.
+
+Steps: Enable **Identify speakers** and transcribe. Watch the status message until it reads "Identifying speakers…", then select **Cancel**. Note the wall-clock time from clicking Cancel until the UI reports the transcription as canceled. Inspect the day's log file for a Warning about an abandoned in-flight chunk finishing in the background.
+
+Objective check: the UI returns control (progress stops, Cancel is no longer needed) within a few seconds of clicking it — not the minutes it took before checkpoint 8b — and the status message reads "Transcription canceled. Speaker identification is finishing its current chunk in the background; its result is discarded." The log shows the diarizer's start/finish Information lines (duration, chunk count, worker count, mode) for any diarization that did complete, and a Warning line if a chunk was abandoned.
+
+Subjective check: the app does not appear frozen or unresponsive at any point during or after the cancel.
+
+Record: time from Cancel click to UI reporting canceled, status message text, presence/absence of the abandoned-chunk warning log line, PASS/FAIL.
+
 ### T1 — Native inference and source merge [BLOCKING]
 
 Preconditions: Install `small.en`; choose a real microphone-plus-computer recording with overlapping speech.

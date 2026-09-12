@@ -359,16 +359,31 @@ internal sealed class StubSpeakerDiarizer : ISpeakerDiarizer
 
     public Exception? ThrowOnNextCall { get; set; }
 
+    /// <summary>
+    /// When set, <see cref="DiarizeAsync"/> ignores <c>cancellationToken</c> for this long before
+    /// returning (or throwing, if by then the token was cancelled) — modelling a native chunk that
+    /// cannot be interrupted mid-flight, the exact realistic window
+    /// <see cref="WhisperDesk.Transcription.Speakers.CancellableSpeakerDiarization"/> is built for.
+    /// </summary>
+    public TimeSpan? SimulateUncancellableDelay { get; set; }
+
     public void Enqueue(IReadOnlyList<SpeakerSpan> spans) => results.Enqueue(spans);
 
-    public Task<IReadOnlyList<SpeakerSpan>> DiarizeAsync(
+    public async Task<IReadOnlyList<SpeakerSpan>> DiarizeAsync(
         string wav16kMonoPath,
         int expectedSpeakerCount,
         int threadCount,
+        double matchThreshold,
         IProgress<double>? progress = null,
         CancellationToken cancellationToken = default)
     {
         CallCount++;
+        if (SimulateUncancellableDelay is { } delay)
+        {
+            await Task.Delay(delay, CancellationToken.None).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
         if (ThrowOnNextCall is { } exception)
         {
             ThrowOnNextCall = null;
@@ -376,7 +391,7 @@ internal sealed class StubSpeakerDiarizer : ISpeakerDiarizer
         }
 
         progress?.Report(1d);
-        return Task.FromResult(results.Count > 0 ? results.Dequeue() : (IReadOnlyList<SpeakerSpan>)[]);
+        return results.Count > 0 ? results.Dequeue() : (IReadOnlyList<SpeakerSpan>)[];
     }
 }
 
@@ -590,5 +605,47 @@ internal sealed class StubTranscriptionEngine : ITranscriptionEngine
         // need a bespoke fake for every scenario.
         TranscriptSpeakers.EnsureConsistent(transcript);
         return Task.FromResult(transcript);
+    }
+}
+
+/// <summary>
+/// Reproduces just the piece of <see cref="WhisperDesk.Transcription.WhisperNetTranscriptionEngine"/>'s
+/// diarization phase that the checkpoint 8b cancellation contract is about: report the diarization-phase
+/// progress message, then run a diarize call through the real
+/// <see cref="CancellableSpeakerDiarization"/> wrapper. The real engine cannot be unit-tested end to end
+/// (it needs an actual Whisper model), so this exercises the exact same production cancellation helper
+/// and progress wording a caller like <see cref="TranscriptionViewModel"/> depends on.
+/// </summary>
+internal sealed class DiarizationPhaseTranscriptionEngine(ISpeakerDiarizer speakerDiarizer) : ITranscriptionEngine
+{
+    public Exception? LastAbandonedException { get; private set; }
+
+    public bool WasAbandonedCallbackInvoked { get; private set; }
+
+    public async Task<Transcript> TranscribeAsync(
+        TranscriptionRequest request,
+        IProgress<TranscriptionProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        progress?.Report(new TranscriptionProgress(1, 1, request.SingleTrackSource, TimeSpan.Zero, request.Duration, "Identifying speakers in test audio"));
+
+        await CancellableSpeakerDiarization.RunAsync(
+            token => speakerDiarizer.DiarizeAsync("test.wav", request.ExpectedSpeakerCount, request.ThreadCount, request.SpeakerMatchThreshold, null, token),
+            exception =>
+            {
+                WasAbandonedCallbackInvoked = true;
+                LastAbandonedException = exception;
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        return new Transcript
+        {
+            RecordingId = request.RecordingId,
+            GeneratedAt = DateTimeOffset.Now,
+            Model = request.Model,
+            Language = request.Language,
+            DurationMs = (long)request.Duration.TotalMilliseconds,
+            Status = TranscriptStatus.Complete,
+        };
     }
 }
