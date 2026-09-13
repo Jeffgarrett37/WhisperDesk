@@ -113,7 +113,13 @@ public sealed class WhisperNetTranscriptionEngine(
                     }
 
                     var trackSegments = new List<TranscriptSegment>();
-                    using var processor = builder.Build();
+                    // A cancel makes ProcessAsync below throw while the native whisper_full call is
+                    // still running on its worker thread. Synchronous Dispose() would throw "Cannot
+                    // dispose while processing" (replacing the OperationCanceledException and yielding a
+                    // bogus Partial transcript), and the factory would then free a context still in use
+                    // and crash the process. DisposeAsync waits for the native call to observe the abort
+                    // first, so use it here.
+                    await using var processor = builder.Build();
                     await using var audio = File.OpenRead(prepared.FilePath);
                     await foreach (var segment in processor.ProcessAsync(audio, cancellationToken).ConfigureAwait(false))
                     {

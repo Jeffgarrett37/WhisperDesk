@@ -1,6 +1,6 @@
 # WhisperDesk Project Status
 
-Status date: 2026-09-11
+Status date: 2026-09-12
 
 Checkpoint 9 is implementation-complete for `0.4.0-beta.1`: recording tags and a universal library search across recording names and transcript text, on top of checkpoints 8 and 8b (`0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view, made chunk-parallel and promptly cancellable) and checkpoint 7 (`0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager). The owner explicitly authorized all four checkpoints ahead of the unrun `0.1.0-beta.1` gate. The consolidated gate (`docs/acceptance/0.4.0-beta.1.md`, superseding `0.3.0-beta.1.md`) has not been run and no release tag exists. Use `git rev-parse HEAD` for the exact checked-out HEAD.
 
@@ -323,6 +323,45 @@ and pressing Enter in the tag box through the live GUI were not exercised and ar
 passed; manual-test-plan rows L1-L3 (and the still-outstanding M3/T5/T6/T7/T8) remain NOT RUN and
 need a human operator using the real UI.
 
+### Post-checkpoint-9 fixes (2026-09-12)
+
+Three defects found after checkpoint 9 landed:
+
+- ComboBoxes across the app (model, language, sort order, speaker count, device/application
+  pickers, Settings pane) displayed the bound item's internal type/record text instead of its label
+  in the closed selection box. Root cause: the `ComboBox` `ControlTemplate` in `App.xaml` omitted
+  `ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"` on the selection-box content
+  presenter, so the closed box fell back to `ToString()` instead of `DisplayMemberPath`/item
+  template.
+- The Tags box on the completed-recording card went blank after picking a suggestion and rejected
+  typed text. Root cause: the same `ComboBox` template had no `PART_EditableTextBox` and no
+  `IsEditable` trigger wiring the text box into the template, so an editable ComboBox had nowhere
+  to show or accept text.
+- Cancelling a transcription while Whisper was actively running could crash the app and, in one
+  observed case, record a bogus partial transcript instead of preserving the prior one. Root cause:
+  `WhisperNetTranscriptionEngine.TranscribeCoreAsync` disposed the `WhisperProcessor` synchronously
+  (`using`) after a cancel, which threw "Cannot dispose while processing" while the native
+  `whisper_full` call was still in flight, replacing the `OperationCanceledException`; the enclosing
+  `WhisperFactory` then freed a native context still in use, crashing the process. The processor is
+  now disposed with `await using`, which waits for the native call to observe the abort first.
+
+No hardware-free unit test can cover the native `WhisperProcessor` cancel-during-inference lifecycle
+(it requires a loaded model and an in-flight native call), and none was added for it. The
+cancel-during-real-inference check and the ComboBox/tag-box UI checks require a human operator
+exercising the live GUI and are NOT claimed as passed.
+
+Validation: Release x64 restore/build/test rerun on 2026-09-12: build succeeded with 0 warnings
+and 0 errors; test run passed 267, failed 0, skipped 0 (same 267 total as the prior run). A
+controlled WPF startup/shutdown smoke test was run against the rebuilt Release exe because the
+XAML template changed: the process started, a live `WhisperDesk` main window was found by polling
+`MainWindowTitle`, `CloseMainWindow()` returned true and the process exited within the 15-second
+wait (no forced `Stop-Process` was needed), and the process was confirmed gone afterward. The
+day's log file gained 9 new lines during the run, none at `Error` or `Fatal` level. This pass did
+not exercise the cancel-during-real-inference path (it requires a loaded model and an in-flight
+native `whisper_full` call) or the ComboBox label/tag-box editable-text GUI behavior visually;
+both remain for a human operator using the real UI, alongside the other NOT RUN manual-acceptance
+rows noted above.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -348,7 +387,8 @@ need a human operator using the real UI.
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
 - Latest Release x64 solution build: 0 warnings, 0 errors (now also `-warnaserror` locally via `Directory.Build.props`).
-- Latest test run: 267 passed, 0 failed, 0 skipped.
+- Latest test run: 267 passed, 0 failed, 0 skipped (rerun 2026-09-12 after the post-checkpoint-9
+  fixes; same counts as before).
 - Tests cover state transitions; storage/settings; format conversion; a deterministic 60-second separated timeline; conservative mixing; transcript schema/serialization/corruption/status-probe; merge ordering/overlap/missing sources; model state/catalog/recommendations and download races; preprocessing/source preservation/cancellation; all transcript export formats; managed WAV and generated MP3 import; MP4 audio extraction without a managed video copy; recording rename/delete; interrupted-recording discovery and recovery; library search/sort; `TranscriptionViewModel`/`MainWindowViewModel`; acceleration backend order/thread selection/native-log filtering; CUDA pack hash/extraction/path safety/cleanup/version pin; SemVer parsing and §11 prerelease ordering; authenticated update selection/filtering/error handling; installer asset/hash verification and mismatch cleanup; DPAPI credential round-trip/overwrite/clear; settings/diagnostics credential exclusion; installer mutex/version safeguards; and the acceptance scripts against synthetic fixtures.
 - Checkpoint-6 script exercise against ignored synthetic recordings: healthy verifier exit 0, deliberately silent enabled-source verifier exit 1, evidence collector exit 0. These were synthetic fixtures only; no real recording or model was available.
 - Controlled WPF smoke test (checkpoint 3, Release exe): a live `WhisperDesk` main window, the settings pane opened and closed via UI Automation, a second launch exited immediately while the first stayed alive (single-instance guard), the first closed cleanly via `CloseMainWindow()` (exit code 0), and today's `whisperdesk-*.jsonl` had no `Error`/`Fatal` entries.

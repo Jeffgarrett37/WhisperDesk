@@ -4,6 +4,12 @@ All notable user-visible changes to WhisperDesk are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- ComboBoxes (model, language, sort order, speaker count, device/application pickers, Settings pane) showed the item's internal type/record text instead of its label in the closed selection box.
+- The Tags box on the completed-recording card now shows the selected tag and accepts typed text; previously selecting a suggestion left it blank and typing was impossible.
+- Cancelling a transcription while Whisper was running could crash the app (the native context was freed while inference was still in flight) and could record a bogus partial transcript instead of preserving the existing one; the processor is now disposed asynchronously after the native call has stopped.
+
 ## [0.4.0-beta.1] - 2026-09-11
 
 ### Added
