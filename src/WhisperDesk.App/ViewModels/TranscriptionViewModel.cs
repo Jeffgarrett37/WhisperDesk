@@ -443,6 +443,14 @@ public partial class TranscriptionViewModel(
                 {
                     StatusMessage += " · speaker identification skipped: speaker models are not installed.";
                 }
+                else if (IdentifySpeakers && ExpectedSpeakerCount > 0)
+                {
+                    var found = CountDiarizedSpeakers(generated);
+                    if (found > 0 && found < ExpectedSpeakerCount)
+                    {
+                        StatusMessage += $" · Only {found} of {ExpectedSpeakerCount} expected speakers could be told apart.";
+                    }
+                }
 
                 ErrorMessage = generated.Errors.Count == 0 ? null : string.Join(Environment.NewLine, generated.Errors);
             }
@@ -810,6 +818,18 @@ public partial class TranscriptionViewModel(
 
     private static string? ResolveSourcePath(string directory, string? fileName) =>
         string.IsNullOrWhiteSpace(fileName) ? null : Path.Combine(directory, fileName);
+
+    /// <summary>
+    /// Counts the distinct speakers the diarizer actually assigned on the diarized track (Computer or
+    /// Imported; the microphone track is always the single known speaker <c>You</c> and is excluded).
+    /// Used to tell the user honestly when fewer speakers were told apart than requested.
+    /// </summary>
+    private static int CountDiarizedSpeakers(Transcript transcript) =>
+        transcript.Segments
+            .Where(segment => segment.Source != TranscriptSource.You && segment.SpeakerId is not null)
+            .Select(segment => segment.SpeakerId)
+            .Distinct(StringComparer.Ordinal)
+            .Count();
 
     public static string FormatBytes(long bytes) => bytes switch
     {

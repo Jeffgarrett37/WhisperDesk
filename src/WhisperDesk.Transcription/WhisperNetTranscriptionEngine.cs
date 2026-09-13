@@ -217,6 +217,13 @@ public sealed class WhisperNetTranscriptionEngine(
 
                             var clusterPrefix = track.Source == TranscriptSource.Computer ? "computer" : "imported";
                             SpeakerAssigner.Assign(trackSegments, spans, track.Source, CreateClusterIdMapper(clusterPrefix));
+                            logger.LogInformation(
+                                "Speaker assignment for {Source} in recording {RecordingId}: {AssignedSpeakers} speaker(s) across {SegmentCount} segment(s); requested {Requested} (0 = automatic)",
+                                track.Source,
+                                request.RecordingId,
+                                trackSegments.Select(s => s.SpeakerId).Distinct().Count(),
+                                trackSegments.Count,
+                                request.ExpectedSpeakerCount);
                         }
                         catch (OperationCanceledException)
                         {

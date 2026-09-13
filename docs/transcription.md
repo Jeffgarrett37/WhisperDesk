@@ -107,14 +107,53 @@ boundaries and 3D-Speaker ERes2Net embeddings plus fast clustering group them in
   3. For each `(chunk, local speaker)`, builds one embedding via `SpeakerEmbeddingExtractor`
      (concatenating that local speaker's longest spans first, capped at 30 s of audio) and
      L2-normalizes it.
-  4. Re-clusters all embeddings **globally** with `SpeakerClusterer` (pure C#, average-linkage
-     agglomerative clustering on cosine distance): merges to an exact count when the speaker count is
-     fixed, or merges while the closest pair's distance is below `SpeakerMatchThreshold` in Auto mode.
+  4. Re-clusters all embeddings **globally** and **mass-aware** with `SpeakerClusterer` (pure C#,
+     average-linkage agglomerative clustering on cosine distance). Each embedding is weighted by its
+     seconds of speech, and a cluster is **substantive** iff its total weight is at least
+     `minClusterWeight = clamp(5% of total speech seconds, 1 s, 15 s)`. For a fixed requested count
+     `k`, the dendrogram is walked to the coarsest cut that has at least `k` substantive clusters;
+     every non-substantive cluster at that cut is absorbed into its nearest substantive cluster, and
+     any extra substantive clusters beyond `k` are merged down to `k`. Auto mode keeps its existing
+     distance-threshold stop and then applies the same non-substantive-cluster absorption afterward.
+     This replaces a plain average-linkage cut at `k`, which had no concept of how much audio a
+     cluster actually represented.
+
+     **Measured 2026-09-12** (owner's real ~30:12 two-person imported recording, 6 workers):
+     Fixed(2) at matchThreshold 0.8 finished in 4m13.4s with clusters of 799.4 s (91 spans) and
+     811.2 s (134 spans) of speech; assigning against the saved 507-segment transcript gave 211 and
+     296 segments per speaker. Auto at threshold 0.8 finished in 4m23.6s with 1 substantive cluster
+     of 1603.2 s (190 spans) — fewer than the pre-fix "4 speakers" measurement below, because that
+     measurement counted raw cluster labels rather than mass; absorption now merges the small
+     non-substantive clusters into the one cluster that already contained both real speakers merged
+     together at that threshold.
   5. Merges adjacent same-speaker spans across a chunk boundary when the gap is under 0.5 s, healing
      cuts the chunking introduced.
 
   `SpeakerAssigner` and everything downstream is unchanged: the diarizer still returns one
   `IReadOnlyList<SpeakerSpan>` sorted by start.
+- **Why the cut became mass-aware (2026-09-12)**: the owner requested exactly 2 speakers on a real
+  ~30-minute two-person imported recording. The diarizer's log line reported "100 local -> 2 global
+  speakers", but `transcript.json` attributed all 507 segments to a single speaker (`imported-1`).
+  Root cause: a plain average-linkage cut at `k=2` has no notion of how much speech each side
+  represents. One outlier embedding — a roughly 0.3 s noise "speaker" — formed its own cluster, so the
+  `k=2` cut was `{all real speech}` vs `{that outlier}`; no Whisper segment overlapped the outlier's
+  sliver best, so the second speaker id was never assigned to any segment. The earlier checkpoint 8b
+  claim that "Fixed(2) produced the correct 2 speakers" (see the wall-clock measurement above) counted
+  **distinct cluster labels**, not the **mass** (seconds of speech) behind each label, so it did not
+  catch this case.
+- **`SpeakerSeconds` logging and fewer-than-requested Warning**: the diarizer's "finished" Information
+  log line gains a `SpeakerSeconds` int array — one entry per output speaker, its seconds of speech —
+  so a support log shows the same mass imbalance without needing the transcript itself. When fewer
+  substantive speakers than requested were found, the diarizer logs a Warning. Separately,
+  `WhisperNetTranscriptionEngine` logs, after segment-to-speaker assignment, how many distinct
+  speakers actually received at least one segment versus the requested count, catching cases (like
+  this one) where clustering reports the right count but assignment still collapses onto fewer. Logs
+  never contain audio or transcript text.
+- **Status message**: when speaker identification is on, the speaker models are installed, and the
+  user requested a specific count, `TranscriptionViewModel` counts the distinct speaker ids actually
+  present on the diarized track's segments; if that count is greater than zero but less than the
+  requested count, it appends `"Only {found} of {expected} expected speakers could be told apart."` to
+  the completion status message, so the shortfall is visible without reading logs.
 - **Known limitation — prefer an explicit speaker count when it is known**: sherpa-onnx's own
   default clustering threshold badly over-segments real recordings (a real ~30-minute two-person
   recording produced 75 raw clusters on the old single-pass Auto path). The measured default below

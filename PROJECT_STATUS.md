@@ -362,6 +362,59 @@ native `whisper_full` call) or the ComboBox label/tag-box editable-text GUI beha
 both remain for a human operator using the real UI, alongside the other NOT RUN manual-acceptance
 rows noted above.
 
+### Post-checkpoint-9 fix: fixed speaker count collapsed to one speaker (2026-09-12)
+
+The owner ran a real transcription requesting exactly 2 speakers on a ~30-minute two-person
+imported recording. The diarizer's log line reported "100 local -> 2 global speakers", but
+`transcript.json` attributed all 507 segments to a single speaker (`imported-1`). Root cause:
+`SpeakerClusterer.Cluster`'s global re-clustering was a plain average-linkage agglomerative cut at
+`k=2` over the 100 chunk-local embeddings, with no notion of how much speech each side of the cut
+represented. One outlier embedding — a roughly 0.3-second noise "speaker" — formed its own cluster,
+so the `k=2` cut was `{all real speech}` versus `{that one outlier}`; no Whisper segment overlapped
+the outlier's sliver of audio best, so the second speaker id was never assigned to any segment. The
+earlier checkpoint 8b claim that "Fixed(2) produced the correct 2 speakers" counted distinct cluster
+labels, not the mass (seconds of speech) behind each label, so it did not catch this failure mode.
+
+The fix makes the global re-clustering mass-aware: each embedding is weighted by its seconds of
+speech, and a cluster is substantive only if its total weight is at least `minClusterWeight =
+clamp(5% of total speech seconds, 1 s, 15 s)`. For a fixed requested count, the dendrogram is cut at
+the coarsest level that yields at least that many substantive clusters, non-substantive clusters are
+absorbed into their nearest substantive cluster, and any extra substantive clusters are merged down
+to the requested count; Auto mode keeps its existing distance-threshold stop and then applies the
+same absorption step. The diarizer's "finished" log line gained a `SpeakerSeconds` array (seconds of
+speech per output speaker) and now logs a Warning when fewer substantive speakers than requested
+were found; `WhisperNetTranscriptionEngine` separately logs, after segment-to-speaker assignment,
+how many distinct speakers actually received a segment versus the requested count. In the UI,
+`TranscriptionViewModel` now counts the distinct diarized speaker ids actually present on the
+generated transcript and, when that count is greater than zero but less than the requested count,
+appends "Only {found} of {expected} expected speakers could be told apart." to the completion status
+message. Logs never contain audio or transcript text.
+
+Validation (2026-09-12): Release x64 solution build was 0 warnings, 0 errors; the full test suite was
+275 passed, 0 failed, 0 skipped (267 before this fix, +8 new tests). A throwaway console harness
+(outside the repo, referencing `WhisperDesk.Transcription` directly) ran the production
+`AudioTranscriptionPreprocessor` and `SherpaSpeakerDiarizer` against the owner's real ~30:12
+two-person imported recording (`mix.wav`), never modifying the recording folder. **Fixed(2)**
+(matchThreshold 0.8, 6 workers): finished in 4m13.4s, log line "100 local -> 2 global speakers,
+804, 815"; the harness's own post-merge span totals were cluster 0 = 91 spans / 799.4 s speech
+(00:00:18.07-00:30:06.33) and cluster 1 = 134 spans / 811.2 s speech (00:00:20.21-00:30:10.36) —
+both clusters clear the >=60 s pass bar. Re-running `SpeakerAssigner.Assign` against the saved
+507-segment `transcript.json` (read-only) with a first-appearance mapper produced 2 distinct
+speaker ids with a plausible split: `imported-1` 211 segments, `imported-2` 296 segments. This
+confirms the fix: the same recording previously collapsed to a single speaker end-to-end. **Auto**
+(threshold 0.8, expectedSpeakerCount 0): finished in 4m23.6s, log line "100 local -> 1 global
+speakers, 1619"; the harness saw 1 cluster of 190 spans / 1603.2 s speech. This is a *lower* count
+than the earlier pre-fix measurement of 4 speakers at the same threshold (see
+`docs/transcription.md`) — that earlier count was raw cluster labels, not mass, and mass-aware
+absorption now merges the small non-substantive clusters into the one large cluster that already
+contained both real speakers merged together; threshold 0.8 still does not achieve the true 2-speaker
+split in Auto mode, so the existing "prefer an explicit count" guidance is unchanged and, if
+anything, more clearly correct. WPF smoke test: two launch/close cycles, `WhisperDesk` main window
+title appeared within 20 s each time, `CloseMainWindow()` led to a clean exit (exit code 0) within
+15 s each time, and the 18 new `whisperdesk-20260912.jsonl` log lines were all Information (0
+Error/Fatal). The GUI-driven re-run (Transcribe with 2 speakers through the UI, Speaker view showing
+two speakers) was **not performed** and is left to the owner.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -387,8 +440,8 @@ rows noted above.
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
 - Latest Release x64 solution build: 0 warnings, 0 errors (now also `-warnaserror` locally via `Directory.Build.props`).
-- Latest test run: 267 passed, 0 failed, 0 skipped (rerun 2026-09-12 after the post-checkpoint-9
-  fixes; same counts as before).
+- Latest test run: 275 passed, 0 failed, 0 skipped (rerun 2026-09-12 after the mass-aware speaker
+  clustering fix; 267 before this fix, +8 new tests).
 - Tests cover state transitions; storage/settings; format conversion; a deterministic 60-second separated timeline; conservative mixing; transcript schema/serialization/corruption/status-probe; merge ordering/overlap/missing sources; model state/catalog/recommendations and download races; preprocessing/source preservation/cancellation; all transcript export formats; managed WAV and generated MP3 import; MP4 audio extraction without a managed video copy; recording rename/delete; interrupted-recording discovery and recovery; library search/sort; `TranscriptionViewModel`/`MainWindowViewModel`; acceleration backend order/thread selection/native-log filtering; CUDA pack hash/extraction/path safety/cleanup/version pin; SemVer parsing and §11 prerelease ordering; authenticated update selection/filtering/error handling; installer asset/hash verification and mismatch cleanup; DPAPI credential round-trip/overwrite/clear; settings/diagnostics credential exclusion; installer mutex/version safeguards; and the acceptance scripts against synthetic fixtures.
 - Checkpoint-6 script exercise against ignored synthetic recordings: healthy verifier exit 0, deliberately silent enabled-source verifier exit 1, evidence collector exit 0. These were synthetic fixtures only; no real recording or model was available.
 - Controlled WPF smoke test (checkpoint 3, Release exe): a live `WhisperDesk` main window, the settings pane opened and closed via UI Automation, a second launch exited immediately while the first stayed alive (single-instance guard), the first closed cleanly via `CloseMainWindow()` (exit code 0), and today's `whisperdesk-*.jsonl` had no `Error`/`Fatal` entries.

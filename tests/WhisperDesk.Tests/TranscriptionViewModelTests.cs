@@ -322,6 +322,186 @@ public sealed class TranscriptionViewModelTests
         viewModel.Dispose();
     }
 
+    /// <summary>
+    /// Reproduces the owner's 2026-09-12 finding: requesting a fixed speaker count on an imported
+    /// recording can come back with every diarized segment attributed to a single speaker id even
+    /// though the diarizer's log line claimed the requested count. The status line must say so
+    /// honestly instead of silently reporting a plain "Transcription complete".
+    /// </summary>
+    [Fact]
+    public async Task TranscribeAsync_FewerSpeakersFoundThanExpected_AppendsHonestHint()
+    {
+        using var temporary = new TemporaryDirectory();
+        var paths = new AppDataPaths(temporary.Path);
+        var storage = new RecordingStorage(paths);
+        var session = await storage.CreateSessionAsync(DateTimeOffset.Now);
+        var metadata = new RecordingMetadata
+        {
+            Id = session.Id,
+            CreatedAt = DateTimeOffset.Now,
+            State = RecordingState.Completed,
+            DurationMs = 60_000,
+            MixFile = "mix.wav",
+            Microphone = new MicrophoneMetadata(),
+            ComputerAudio = new ComputerAudioMetadata { Mode = ComputerAudioMode.None },
+            ImportedAudio = new ImportedAudioMetadata
+            {
+                OriginalFileName = "meeting.wav",
+                ManagedFile = "mix.wav",
+                Extension = ".wav",
+            },
+        };
+        await File.WriteAllBytesAsync(session.MixFile, [0]);
+        await storage.SaveMetadataAsync(session, metadata);
+        var recording = new RecordingCatalogItem(session.DirectoryPath, metadata);
+
+        var scriptedTranscript = new Transcript
+        {
+            RecordingId = session.Id,
+            GeneratedAt = DateTimeOffset.Now,
+            Model = TranscriptionModel.SmallEn,
+            Language = "auto",
+            DurationMs = 60_000,
+            Status = TranscriptStatus.Complete,
+            Segments =
+            [
+                new TranscriptSegment
+                {
+                    Id = "seg-1",
+                    Source = TranscriptSource.Imported,
+                    Start = TimeSpan.Zero,
+                    End = TimeSpan.FromSeconds(5),
+                    OriginalText = "Hello",
+                    Text = "Hello",
+                    SpeakerId = "imported-1",
+                },
+                new TranscriptSegment
+                {
+                    Id = "seg-2",
+                    Source = TranscriptSource.Imported,
+                    Start = TimeSpan.FromSeconds(5),
+                    End = TimeSpan.FromSeconds(10),
+                    OriginalText = "World",
+                    Text = "World",
+                    SpeakerId = "imported-1",
+                },
+            ],
+            Speakers = [new TranscriptSpeaker { Id = "imported-1", Name = "Speaker 1", Source = TranscriptSource.Imported }],
+        };
+        var engine = new ScriptedTranscriptionEngine(scriptedTranscript);
+        var viewModel = new TranscriptionViewModel(
+            new StubModelManager(),
+            engine,
+            new TranscriptRepository(),
+            new TranscriptExporter(),
+            new FakePlaybackService(),
+            new FakeDesktopDialogService(),
+            new FakeClipboardService(),
+            new WhisperAccelerationManager(paths),
+            new StubSpeakerModelManager(),
+            NullLogger<TranscriptionViewModel>.Instance);
+
+        await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
+        viewModel.IdentifySpeakers = true;
+        viewModel.ExpectedSpeakerCount = 2;
+
+        await viewModel.TranscribeCommand.ExecuteAsync(null);
+
+        Assert.Contains("Only 1 of 2 expected speakers could be told apart.", viewModel.StatusMessage, StringComparison.Ordinal);
+        viewModel.Dispose();
+    }
+
+    /// <summary>
+    /// The honest-hint text must not appear when the diarizer actually delivered the requested speaker
+    /// count, nor when the owner left the expected count on Auto (0) — there is no requested number to
+    /// fall short of.
+    /// </summary>
+    [Fact]
+    public async Task TranscribeAsync_ExpectedSpeakerCountMetOrAuto_DoesNotAppendHint()
+    {
+        using var temporary = new TemporaryDirectory();
+        var paths = new AppDataPaths(temporary.Path);
+        var storage = new RecordingStorage(paths);
+        var session = await storage.CreateSessionAsync(DateTimeOffset.Now);
+        var metadata = new RecordingMetadata
+        {
+            Id = session.Id,
+            CreatedAt = DateTimeOffset.Now,
+            State = RecordingState.Completed,
+            DurationMs = 60_000,
+            MixFile = "mix.wav",
+            Microphone = new MicrophoneMetadata(),
+            ComputerAudio = new ComputerAudioMetadata { Mode = ComputerAudioMode.None },
+            ImportedAudio = new ImportedAudioMetadata
+            {
+                OriginalFileName = "meeting.wav",
+                ManagedFile = "mix.wav",
+                Extension = ".wav",
+            },
+        };
+        await File.WriteAllBytesAsync(session.MixFile, [0]);
+        await storage.SaveMetadataAsync(session, metadata);
+        var recording = new RecordingCatalogItem(session.DirectoryPath, metadata);
+
+        Transcript BuildTranscript(params string[] speakerIds)
+        {
+            var segments = speakerIds.Select((speakerId, index) => new TranscriptSegment
+            {
+                Id = $"seg-{index}",
+                Source = TranscriptSource.Imported,
+                Start = TimeSpan.FromSeconds(index * 5),
+                End = TimeSpan.FromSeconds((index + 1) * 5),
+                OriginalText = $"Line {index}",
+                Text = $"Line {index}",
+                SpeakerId = speakerId,
+            }).ToList();
+            var speakers = speakerIds.Distinct(StringComparer.Ordinal)
+                .Select(speakerId => new TranscriptSpeaker { Id = speakerId, Name = speakerId, Source = TranscriptSource.Imported })
+                .ToList();
+            return new Transcript
+            {
+                RecordingId = session.Id,
+                GeneratedAt = DateTimeOffset.Now,
+                Model = TranscriptionModel.SmallEn,
+                Language = "auto",
+                DurationMs = 60_000,
+                Status = TranscriptStatus.Complete,
+                Segments = segments,
+                Speakers = speakers,
+            };
+        }
+
+        var engine = new ScriptedTranscriptionEngine(BuildTranscript("imported-1", "imported-2"));
+        var viewModel = new TranscriptionViewModel(
+            new StubModelManager(),
+            engine,
+            new TranscriptRepository(),
+            new TranscriptExporter(),
+            new FakePlaybackService(),
+            new FakeDesktopDialogService(),
+            new FakeClipboardService(),
+            new WhisperAccelerationManager(paths),
+            new StubSpeakerModelManager(),
+            NullLogger<TranscriptionViewModel>.Instance);
+
+        await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
+        viewModel.IdentifySpeakers = true;
+        viewModel.ExpectedSpeakerCount = 2;
+
+        await viewModel.TranscribeCommand.ExecuteAsync(null);
+
+        Assert.DoesNotContain("Only", viewModel.StatusMessage, StringComparison.Ordinal);
+
+        // Now Auto mode (0): even a single-speaker result has no requested count to fall short of.
+        engine.Result = BuildTranscript("imported-1");
+        viewModel.ExpectedSpeakerCount = 0;
+
+        await viewModel.TranscribeCommand.ExecuteAsync(null);
+
+        Assert.DoesNotContain("Only", viewModel.StatusMessage, StringComparison.Ordinal);
+        viewModel.Dispose();
+    }
+
     [Fact]
     public async Task DownloadAsync_RecordingSwitchedMidDownload_PreservesNewSelectionAndStatus()
     {

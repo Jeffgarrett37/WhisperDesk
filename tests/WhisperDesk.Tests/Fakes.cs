@@ -609,6 +609,31 @@ internal sealed class StubTranscriptionEngine : ITranscriptionEngine
 }
 
 /// <summary>
+/// A transcription engine that returns a caller-supplied <see cref="Transcript"/> verbatim (captured
+/// per call in <see cref="Request"/>), for tests that need a specific segment/speaker shape (e.g. a
+/// diarized track that came back with fewer distinct speakers than requested) that the fixed
+/// <see cref="StubTranscriptionEngine"/>/<see cref="CapturingTranscriptionEngine"/> doubles cannot
+/// produce. <see cref="Result"/> is settable so one instance can be reused across multiple
+/// <see cref="TranscribeAsync"/> calls on the same <see cref="WhisperDesk.App.ViewModels.TranscriptionViewModel"/>
+/// with a different scripted result each time.
+/// </summary>
+internal sealed class ScriptedTranscriptionEngine(Transcript result) : ITranscriptionEngine
+{
+    public Transcript Result { get; set; } = result;
+
+    public TranscriptionRequest? Request { get; private set; }
+
+    public Task<Transcript> TranscribeAsync(
+        TranscriptionRequest request,
+        IProgress<TranscriptionProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        Request = request;
+        return Task.FromResult(Result);
+    }
+}
+
+/// <summary>
 /// Reproduces just the piece of <see cref="WhisperDesk.Transcription.WhisperNetTranscriptionEngine"/>'s
 /// diarization phase that the checkpoint 8b cancellation contract is about: report the diarization-phase
 /// progress message, then run a diarize call through the real

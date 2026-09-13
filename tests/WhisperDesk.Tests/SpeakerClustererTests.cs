@@ -118,9 +118,154 @@ public sealed class SpeakerClustererTests
         Assert.Equal(2, merged.Count);
     }
 
-    private static List<float[]> Normalize(float[][] vectors) => vectors.Select(vector =>
+    [Fact]
+    public void Cluster_FixedCount_OutlierDoesNotConsumeARequestedSlot()
+    {
+        var (vectors, weights) = BuildTwoGroupsWithOutlier(outlierWeight: 0.3);
+
+        var labels = SpeakerClusterer.Cluster(vectors, weights, exactCount: 2, threshold: 0.8, minClusterWeight: 3);
+
+        Assert.Equal(2, labels.Distinct().Count());
+
+        var aLabel = labels[0];
+        for (var i = 0; i < 45; i++)
+        {
+            Assert.Equal(aLabel, labels[i]);
+        }
+
+        var bLabel = labels[45];
+        Assert.NotEqual(aLabel, bLabel);
+        for (var i = 45; i < 90; i++)
+        {
+            Assert.Equal(bLabel, labels[i]);
+        }
+
+        var outlierLabel = labels[90];
+        Assert.True(outlierLabel == aLabel || outlierLabel == bLabel);
+    }
+
+    [Fact]
+    public void Cluster_FixedCount_PlainCutWouldHaveIsolatedTheOutlier()
+    {
+        var (vectors, _) = BuildTwoGroupsWithOutlier(outlierWeight: 0.3);
+
+        var labels = SpeakerClusterer.Cluster(vectors, exactCount: 2, threshold: 0.8);
+
+        var outlierLabel = labels[90];
+        for (var i = 0; i < 90; i++)
+        {
+            Assert.NotEqual(outlierLabel, labels[i]);
+        }
+    }
+
+    [Fact]
+    public void Cluster_Auto_AbsorbsTinyOutlierIntoNearestSubstantiveCluster()
+    {
+        var (vectors, weights) = BuildTwoGroupsWithOutlier(outlierWeight: 0.3);
+
+        // The plain cut at this threshold separates A, B, and the outlier into 3 clusters.
+        var plainLabels = SpeakerClusterer.Cluster(vectors, exactCount: null, threshold: 0.8);
+        Assert.Equal(3, plainLabels.Distinct().Count());
+
+        var weightedLabels = SpeakerClusterer.Cluster(vectors, weights, exactCount: null, threshold: 0.8, minClusterWeight: 3);
+
+        Assert.Equal(2, weightedLabels.Distinct().Count());
+    }
+
+    [Fact]
+    public void Cluster_FixedCount_AllInputsTiny_FallsBackToPlainCut()
+    {
+        float[][] vectors =
+        [
+            [1f, 0.01f],
+            [0.99f, 0f],
+            [0.98f, 0.02f],
+            [0.01f, 1f],
+            [0f, 0.99f],
+            [0.02f, 0.98f],
+        ];
+        var normalized = Normalize(vectors);
+        var weights = Enumerable.Repeat(0.1, normalized.Count).ToList();
+
+        var plainLabels = SpeakerClusterer.Cluster(normalized, exactCount: 2, threshold: 0.5);
+        var weightedLabels = SpeakerClusterer.Cluster(normalized, weights, exactCount: 2, threshold: 0.5, minClusterWeight: 3);
+
+        Assert.Equal(2, weightedLabels.Distinct().Count());
+        Assert.Equal(plainLabels, weightedLabels);
+    }
+
+    [Fact]
+    public void Cluster_WeightedOverload_UnitWeightsZeroMinimum_MatchesPlainOverload()
+    {
+        var vectors = BuildDeterministicVectors(12);
+        var weights = Enumerable.Repeat(1d, vectors.Count).ToList();
+
+        var plainFixed = SpeakerClusterer.Cluster(vectors, exactCount: 3, threshold: 0.5);
+        var weightedFixed = SpeakerClusterer.Cluster(vectors, weights, exactCount: 3, threshold: 0.5, minClusterWeight: 0);
+        Assert.Equal(plainFixed, weightedFixed);
+
+        var plainAuto = SpeakerClusterer.Cluster(vectors, exactCount: null, threshold: 0.5);
+        var weightedAuto = SpeakerClusterer.Cluster(vectors, weights, exactCount: null, threshold: 0.5, minClusterWeight: 0);
+        Assert.Equal(plainAuto, weightedAuto);
+    }
+
+    [Fact]
+    public void Cluster_WeightedOverload_WeightCountMismatch_Throws()
+    {
+        var vectors = Normalize([[1f, 0f], [0f, 1f]]);
+        var weights = new List<double> { 1d };
+
+        Assert.Throws<ArgumentException>(() =>
+            SpeakerClusterer.Cluster(vectors, weights, exactCount: 2, threshold: 0.5, minClusterWeight: 0));
+    }
+
+    /// <summary>
+    /// 45 vectors near direction A, 45 near direction B, plus one far-away outlier (orthogonal to
+    /// both) with a small weight. Weights for the A/B groups are 10 each; the outlier's weight is
+    /// <paramref name="outlierWeight"/>.
+    /// </summary>
+    private static (List<float[]> Vectors, List<double> Weights) BuildTwoGroupsWithOutlier(double outlierWeight)
+    {
+        var vectors = new List<float[]>();
+        var weights = new List<double>();
+
+        for (var i = 0; i < 45; i++)
+        {
+            var jitter = (float)((i % 7) - 3) * 0.001f;
+            vectors.Add(NormalizeOne([1f + jitter, 0.001f * i, 0f]));
+            weights.Add(10);
+        }
+
+        for (var i = 0; i < 45; i++)
+        {
+            var jitter = (float)((i % 5) - 2) * 0.001f;
+            vectors.Add(NormalizeOne([0.001f * i, 1f + jitter, 0f]));
+            weights.Add(10);
+        }
+
+        vectors.Add(NormalizeOne([0f, 0f, 1f]));
+        weights.Add(outlierWeight);
+
+        return (vectors, weights);
+    }
+
+    private static List<float[]> BuildDeterministicVectors(int count)
+    {
+        var vectors = new List<float[]>();
+        for (var i = 0; i < count; i++)
+        {
+            var angle = i * 0.37 + (i % 3) * 1.9;
+            vectors.Add(NormalizeOne([(float)Math.Sin(angle), (float)Math.Cos(angle), (float)Math.Sin(angle * 0.5)]));
+        }
+
+        return vectors;
+    }
+
+    private static float[] NormalizeOne(float[] vector)
     {
         var norm = Math.Sqrt(vector.Sum(v => (double)v * v));
         return vector.Select(v => (float)(v / norm)).ToArray();
-    }).ToList();
+    }
+
+    private static List<float[]> Normalize(float[][] vectors) => vectors.Select(NormalizeOne).ToList();
 }

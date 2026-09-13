@@ -38,6 +38,15 @@ public sealed class SherpaSpeakerDiarizer(ISpeakerModelManager models, ILogger<S
     /// <summary>Same-speaker spans across a chunk boundary closer together than this are healed into one.</summary>
     private static readonly TimeSpan SpanMergeGap = TimeSpan.FromSeconds(0.5);
 
+    /// <summary>A cluster must hold at least this share of the recording's total speech to count as a real speaker.</summary>
+    private const double MinSpeakerShare = 0.05;
+
+    /// <summary>Lower bound on the mass-share floor above, regardless of how short the recording is.</summary>
+    private const double MinSpeakerSecondsFloor = 1d;
+
+    /// <summary>Upper bound on the mass-share floor above, regardless of how long the recording is.</summary>
+    private const double MinSpeakerSecondsCap = 15d;
+
     public Task<IReadOnlyList<SpeakerSpan>> DiarizeAsync(
         string wav16kMonoPath,
         int expectedSpeakerCount,
@@ -124,15 +133,21 @@ public sealed class SherpaSpeakerDiarizer(ISpeakerModelManager models, ILogger<S
         }
 
         var exactCount = expectedSpeakerCount > 0 ? expectedSpeakerCount : (int?)null;
+        var totalSpeechSeconds = chunkSpeakerRecords.Sum(record => record.SpeechSeconds);
+        var minClusterWeight = Math.Clamp(MinSpeakerShare * totalSpeechSeconds, MinSpeakerSecondsFloor, MinSpeakerSecondsCap);
         var labels = SpeakerClusterer.Cluster(
             chunkSpeakerRecords.Select(record => record.Embedding).ToList(),
+            chunkSpeakerRecords.Select(record => record.SpeechSeconds).ToList(),
             exactCount,
-            matchThreshold);
+            matchThreshold,
+            minClusterWeight);
 
         var allSpans = new List<SpeakerSpan>();
+        var speakerSecondsByLabel = new Dictionary<int, double>();
         for (var i = 0; i < chunkSpeakerRecords.Count; i++)
         {
             var globalSpeaker = labels[i];
+            speakerSecondsByLabel[globalSpeaker] = speakerSecondsByLabel.GetValueOrDefault(globalSpeaker) + chunkSpeakerRecords[i].SpeechSeconds;
             foreach (var span in chunkSpeakerRecords[i].Spans)
             {
                 allSpans.Add(span with { Cluster = globalSpeaker });
@@ -142,11 +157,24 @@ public sealed class SherpaSpeakerDiarizer(ISpeakerModelManager models, ILogger<S
         allSpans.Sort((a, b) => a.Start.CompareTo(b.Start));
         var healed = SpeakerClusterer.MergeAdjacentSameSpeakerSpans(allSpans, SpanMergeGap);
 
+        var distinctLabels = labels.Distinct().Count();
+        var speakerSeconds = speakerSecondsByLabel.OrderBy(pair => pair.Key).Select(pair => (int)Math.Round(pair.Value)).ToArray();
+
         logger.LogInformation(
-            "Speaker identification finished in {Elapsed} with {LocalSpeakers} local -> {GlobalSpeakers} global speakers",
+            "Speaker identification finished in {Elapsed} with {LocalSpeakers} local -> {GlobalSpeakers} global speakers, {SpeakerSeconds}",
             stopwatch.Elapsed,
             chunkSpeakerRecords.Count,
-            labels.Distinct().Count());
+            distinctLabels,
+            speakerSeconds);
+
+        if (exactCount is int requested &&
+            (distinctLabels < requested || speakerSecondsByLabel.Values.Any(seconds => seconds < minClusterWeight)))
+        {
+            logger.LogWarning(
+                "Speaker identification requested {Requested} speakers but only {Found} substantive speaker(s) were found",
+                requested,
+                speakerSecondsByLabel.Values.Count(seconds => seconds >= minClusterWeight));
+        }
 
         return healed.ToArray();
     }
@@ -185,9 +213,11 @@ public sealed class SherpaSpeakerDiarizer(ISpeakerModelManager models, ILogger<S
                     Cluster: 0))
                 .ToList();
 
+            var speechSeconds = orderedSpans.Sum(segment => (double)segment.End - segment.Start);
+
             lock (resultLock)
             {
-                chunkSpeakerRecords.Add(new ChunkSpeakerRecord(embedding, globalSpans));
+                chunkSpeakerRecords.Add(new ChunkSpeakerRecord(embedding, globalSpans, speechSeconds));
             }
         }
     }
@@ -328,5 +358,5 @@ public sealed class SherpaSpeakerDiarizer(ISpeakerModelManager models, ILogger<S
         return offset == samples.Length ? samples : samples[..offset];
     }
 
-    private sealed record ChunkSpeakerRecord(float[] Embedding, List<SpeakerSpan> Spans);
+    private sealed record ChunkSpeakerRecord(float[] Embedding, List<SpeakerSpan> Spans, double SpeechSeconds);
 }
