@@ -4,6 +4,10 @@ All notable user-visible changes to WhisperDesk are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Transcript tab: a completed recording now has **Recording** and **Transcript** tabs (`Ctrl+T` opens the Transcript tab directly). The transcript fills the window with a centred reading column, colour-coded speaker labels, a right-hand panel for Speakers/Segments display mode, show-timestamps, font size, and speaker renaming, and a compact playback bar. Search matches and seeks scroll the matching paragraph or segment into view. Two new settings persist across restarts: transcript reading font size (12-24, default 15) and whether timestamps are shown on each paragraph/segment (default on). Finishing a fresh transcription now jumps straight to the Transcript tab.
+
 ### Fixed
 
 - ComboBoxes (model, language, sort order, speaker count, device/application pickers, Settings pane) showed the item's internal type/record text instead of its label in the closed selection box.

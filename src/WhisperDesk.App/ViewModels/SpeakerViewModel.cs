@@ -21,6 +21,14 @@ public sealed partial class SpeakerViewModel : ObservableObject
 
     public string Id => Speaker.Id;
 
+    /// <summary>
+    /// This speaker's position in <see cref="TranscriptionViewModel.Speakers"/> at the time it was
+    /// added, used to pick a stable, consistent colour for its label (see
+    /// <c>SpeakerColorConverter</c>). The mic speaker <c>you</c> is always added first in a mic+computer
+    /// transcript, so it consistently gets index 0.
+    /// </summary>
+    public int ColorIndex { get; set; }
+
     [ObservableProperty]
     private string name;
 

@@ -17,7 +17,7 @@ It follows a record-first workflow: capture reliable, source-separated audio fir
 - Use bundled Vulkan acceleration (with CPU fallback), or optionally install the local CUDA 13 runtime pack.
 - Manage the expanded Whisper model catalog with download sizes, installed state, recommendations, Turbo, and curated quantized variants.
 - Check and install authenticated private-repository releases from inside Settings; startup checks are opt-in and off by default.
-- Review, search, edit, save, copy (with or without timestamps), and export transcripts (Text, Markdown, SRT, VTT, JSON).
+- Read a transcript in its own full-height **Transcript** tab (`Ctrl+T`) with a centred reading column, colour-coded speakers, adjustable font size, and optional timestamps; review, search, edit, save, copy (with or without timestamps), and export transcripts (Text, Markdown, SRT, VTT, JSON).
 - Automatically recover recordings interrupted by a crash on the next launch.
 - Configure defaults, optional auto-transcription, and view storage paths and diagnostics from an in-app **Settings** screen.
 
@@ -30,6 +30,7 @@ It follows a record-first workflow: capture reliable, source-separated audio fir
 | `Ctrl+P` | Play / pause playback |
 | `Ctrl+N` | New recording |
 | `Ctrl+I` | Import audio or video |
+| `Ctrl+T` | Open the Transcript tab |
 | `F1` | Open settings |
 
 ## Screenshots

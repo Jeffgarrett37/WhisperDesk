@@ -86,6 +86,8 @@ public sealed class SettingsTests
             ExpectedSpeakerCount = 3,
             SpeakerMatchThreshold = 0.45,
             TranscriptViewMode = "Segments",
+            TranscriptFontSize = 20,
+            ShowTranscriptTimestamps = false,
         });
         var actual = await store.LoadAsync();
 
@@ -93,6 +95,8 @@ public sealed class SettingsTests
         Assert.Equal(3, actual.ExpectedSpeakerCount);
         Assert.Equal(0.45, actual.SpeakerMatchThreshold);
         Assert.Equal("Segments", actual.TranscriptViewMode);
+        Assert.Equal(20, actual.TranscriptFontSize);
+        Assert.False(actual.ShowTranscriptTimestamps);
     }
 
     [Fact]
@@ -109,6 +113,8 @@ public sealed class SettingsTests
         Assert.Equal(0, actual.ExpectedSpeakerCount);
         Assert.Equal(0.8, actual.SpeakerMatchThreshold);
         Assert.Equal("Speakers", actual.TranscriptViewMode);
+        Assert.Equal(15, actual.TranscriptFontSize);
+        Assert.True(actual.ShowTranscriptTimestamps);
     }
 
     [Fact]

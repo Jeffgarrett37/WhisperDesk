@@ -316,6 +316,18 @@ Subjective check: the app does not appear frozen or unresponsive at any point du
 
 Record: time from Cancel click to UI reporting canceled, status message text, presence/absence of the abandoned-chunk warning log line, PASS/FAIL.
 
+### T9 — Transcript tab reading view [BLOCKING]
+
+Preconditions: Open a recording that already has a saved transcript with at least two speakers.
+
+Steps: Open the recording (it should open straight onto the Transcript tab) and maximise the window. Toggle between the Speakers and Segments display modes in the right-hand panel. Toggle "Show timestamps" off and on. Increase and decrease the font size a few steps, then restart WhisperDesk and reopen the recording to confirm the font size persisted. Rename a speaker by typing the new name character by character and confirm the coloured label updates in place without the window freezing. Type a search term that matches text later in the transcript and confirm Prev/Next scroll the highlighted match into view. Click a paragraph or segment timestamp and confirm playback seeks to it. Edit a segment's text in the Segments view and select **Save edits**. Finally, switch to the Recording tab and press `Ctrl+T` to confirm it returns to the Transcript tab.
+
+Objective check: the transcript pane fills the window with a centred reading column (not the old ~380px box); the display-mode toggle, timestamp visibility, and font size all update immediately and the font size survives a restart; the renamed speaker's coloured label updates everywhere it appears without a rebuild freeze; the search match scrolls into view via Prev/Next; the clicked timestamp seeks playback; the edited segment's text is persisted after Save; `Ctrl+T` opens the Transcript tab from the Recording tab.
+
+Subjective check: the reading column is comfortably wide and centred at full-screen width, speaker colours make the transcript easy to scan, and none of the above interactions feel sluggish or unresponsive.
+
+Record: font size before/after restart, rename responsiveness, search/seek behavior, save confirmation, PASS/FAIL.
+
 ### T1 — Native inference and source merge [BLOCKING]
 
 Preconditions: Install `small.en`; choose a real microphone-plus-computer recording with overlapping speech.

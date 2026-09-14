@@ -190,6 +190,95 @@ public sealed class TranscriptionViewModelTests
     }
 
     [Fact]
+    public async Task FontSize_ClampsAndSteps()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+
+        fixture.ViewModel.TranscriptFontSize = 12;
+        fixture.ViewModel.DecreaseFontSizeCommand.Execute(null);
+        Assert.Equal(12, fixture.ViewModel.TranscriptFontSize);
+        Assert.Equal("12", fixture.ViewModel.FontSizeLabel);
+
+        fixture.ViewModel.TranscriptFontSize = 24;
+        fixture.ViewModel.IncreaseFontSizeCommand.Execute(null);
+        Assert.Equal(24, fixture.ViewModel.TranscriptFontSize);
+        Assert.Equal("24", fixture.ViewModel.FontSizeLabel);
+    }
+
+    [Fact]
+    public async Task SelectedTurn_FollowsCurrentSearchMatch()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+        fixture.ViewModel.AddSpeakerCommand.Execute(null);
+        var newSpeaker = fixture.ViewModel.Speakers.Last();
+        fixture.ViewModel.Segments[1].SpeakerId = newSpeaker.Id; // "General Kenobi" segment
+        Assert.Equal(2, fixture.ViewModel.Turns.Count);
+
+        fixture.ViewModel.SearchText = "Kenobi";
+
+        Assert.NotNull(fixture.ViewModel.SelectedTurn);
+        Assert.Equal(newSpeaker.Id, fixture.ViewModel.SelectedTurn!.SpeakerId);
+
+        fixture.ViewModel.SearchText = string.Empty;
+
+        Assert.Null(fixture.ViewModel.SelectedTurn);
+    }
+
+    [Fact]
+    public async Task SpeakerColorIndex_IsStablePerSpeaker_AndFollowsReassignment()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+        var speaker0 = Assert.Single(fixture.ViewModel.Speakers);
+        Assert.Equal(0, speaker0.ColorIndex);
+        Assert.All(fixture.ViewModel.Segments, segment => Assert.Equal(0, segment.SpeakerColorIndex));
+
+        fixture.ViewModel.AddSpeakerCommand.Execute(null);
+        var speaker1 = fixture.ViewModel.Speakers.Last();
+        Assert.Equal(1, speaker1.ColorIndex);
+
+        fixture.ViewModel.Segments[1].SpeakerId = speaker1.Id;
+
+        Assert.Equal(1, fixture.ViewModel.Segments[1].SpeakerColorIndex);
+        Assert.Equal(0, fixture.ViewModel.Segments[0].SpeakerColorIndex);
+
+        fixture.ViewModel.AddSpeakerCommand.Execute(null);
+        var speaker2 = fixture.ViewModel.Speakers.Last();
+        Assert.Equal(2, speaker2.ColorIndex);
+    }
+
+    [Fact]
+    public async Task TranscriptionCompleted_RaisedOnlyForRealTranscription()
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var recording = await Fixture.CreateRecordingAsync(storage, "Completed event test");
+        var viewModel = new TranscriptionViewModel(
+            new StubModelManager(),
+            new StubTranscriptionEngine(),
+            new TranscriptRepository(),
+            new TranscriptExporter(),
+            new FakePlaybackService(),
+            new FakeDesktopDialogService(),
+            new FakeClipboardService(),
+            new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
+            new StubSpeakerModelManager(),
+            NullLogger<TranscriptionViewModel>.Instance);
+        var raisedCount = 0;
+        viewModel.TranscriptionCompleted += (_, _) => raisedCount++;
+
+        await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
+        await viewModel.TranscribeCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, raisedCount);
+
+        await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
+
+        Assert.Equal(1, raisedCount);
+
+        viewModel.Dispose();
+    }
+
+    [Fact]
     public async Task ReassigningSegmentSpeaker_RebuildsTurnsAndMarksEdited()
     {
         await using var fixture = await Fixture.CreateWithTranscriptAsync();

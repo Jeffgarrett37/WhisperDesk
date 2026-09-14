@@ -496,6 +496,124 @@ public sealed class MainWindowViewModelTests
     }
 
     [Fact]
+    public async Task OpeningRecordingWithTranscript_SelectsTranscriptTab()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Has Transcript");
+        await fixture.TranscriptRepository.SaveAsync(recording.DirectoryPath, BuildTranscript(recording.Metadata.Id, "hello world"));
+        await fixture.ViewModel.InitializeAsync();
+
+        await fixture.SelectRecordingAsync(recording);
+
+        Assert.True(fixture.ViewModel.IsTranscriptTabSelected);
+        Assert.True(fixture.ViewModel.IsTranscriptPaneVisible);
+        Assert.False(fixture.ViewModel.IsRecordingDetailsVisible);
+        Assert.False(fixture.ViewModel.IsScrollingContentVisible);
+    }
+
+    [Fact]
+    public async Task OpeningRecordingWithoutTranscript_SelectsRecordingTab()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("No Transcript");
+        await fixture.ViewModel.InitializeAsync();
+
+        await fixture.SelectRecordingAsync(recording);
+
+        Assert.False(fixture.ViewModel.IsTranscriptTabSelected);
+        Assert.False(fixture.ViewModel.IsTranscriptPaneVisible);
+        Assert.True(fixture.ViewModel.IsRecordingDetailsVisible);
+        Assert.True(fixture.ViewModel.IsScrollingContentVisible);
+    }
+
+    [Fact]
+    public async Task ShowRecordingTabCommand_ThenShowTranscriptTab_TogglesPanes()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Toggle Me");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+        Assert.False(fixture.ViewModel.IsTranscriptTabSelected);
+
+        fixture.ViewModel.ShowTranscriptTabCommand.Execute(null);
+
+        Assert.True(fixture.ViewModel.IsTranscriptTabSelected);
+        Assert.True(fixture.ViewModel.IsTranscriptPaneVisible);
+        Assert.False(fixture.ViewModel.IsRecordingDetailsVisible);
+
+        fixture.ViewModel.ShowRecordingTabCommand.Execute(null);
+
+        Assert.False(fixture.ViewModel.IsTranscriptTabSelected);
+        Assert.False(fixture.ViewModel.IsTranscriptPaneVisible);
+        Assert.True(fixture.ViewModel.IsRecordingDetailsVisible);
+    }
+
+    [Fact]
+    public async Task NewRecordingCommand_ClearsTranscriptTab()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Clear Tab");
+        await fixture.TranscriptRepository.SaveAsync(recording.DirectoryPath, BuildTranscript(recording.Metadata.Id, "hello world"));
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+        Assert.True(fixture.ViewModel.IsTranscriptTabSelected);
+
+        fixture.ViewModel.NewRecordingCommand.Execute(null);
+
+        Assert.False(fixture.ViewModel.IsTranscriptTabSelected);
+        Assert.False(fixture.ViewModel.IsTranscriptPaneVisible);
+    }
+
+    [Fact]
+    public async Task ShowSettings_HidesTranscriptPane_AndRestoresItOnClose()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Settings Toggle");
+        await fixture.TranscriptRepository.SaveAsync(recording.DirectoryPath, BuildTranscript(recording.Metadata.Id, "hello world"));
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+        Assert.True(fixture.ViewModel.IsTranscriptPaneVisible);
+
+        fixture.ViewModel.ShowSettingsCommand.Execute(null);
+
+        Assert.False(fixture.ViewModel.IsTranscriptPaneVisible);
+        Assert.False(fixture.ViewModel.IsRecordingDetailsVisible);
+
+        await fixture.ViewModel.CloseSettingsCommand.ExecuteAsync(null);
+
+        Assert.True(fixture.ViewModel.IsTranscriptPaneVisible);
+    }
+
+    [Fact]
+    public async Task TranscriptSettings_RoundTripThroughStore()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ViewModel.InitializeAsync();
+
+        fixture.ViewModel.Transcription.TranscriptFontSize = 30; // clamps to 24
+        fixture.ViewModel.Transcription.ShowTimestamps = false;
+
+        await fixture.ViewModel.CloseSettingsCommand.ExecuteAsync(null);
+
+        var saved = await fixture.SettingsStore.LoadAsync();
+        Assert.Equal(24, saved.TranscriptFontSize);
+        Assert.False(saved.ShowTranscriptTimestamps);
+
+        var reloaded = fixture.CreateAdditionalViewModel();
+        try
+        {
+            await reloaded.InitializeAsync();
+
+            Assert.Equal(24, reloaded.Transcription.TranscriptFontSize);
+            Assert.False(reloaded.Transcription.ShowTimestamps);
+        }
+        finally
+        {
+            reloaded.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task AddTagCommand_NormalizesPersistsAndRejectsBlankOrDuplicate()
     {
         await using var fixture = await Fixture.CreateAsync();
@@ -609,6 +727,7 @@ public sealed class MainWindowViewModelTests
             StubUpdateService updateService,
             TranscriptRepository transcriptRepository,
             ITranscriptSearchIndex searchIndex,
+            InMemorySettingsStore settingsStore,
             MainWindowViewModel viewModel)
         {
             Temporary = temporary;
@@ -623,6 +742,7 @@ public sealed class MainWindowViewModelTests
             UpdateService = updateService;
             TranscriptRepository = transcriptRepository;
             SearchIndex = searchIndex;
+            SettingsStore = settingsStore;
             ViewModel = viewModel;
         }
 
@@ -649,6 +769,8 @@ public sealed class MainWindowViewModelTests
         public TranscriptRepository TranscriptRepository { get; }
 
         public ITranscriptSearchIndex SearchIndex { get; }
+
+        public InMemorySettingsStore SettingsStore { get; }
 
         public MainWindowViewModel ViewModel { get; }
 
@@ -679,13 +801,14 @@ public sealed class MainWindowViewModelTests
             var recordingService = new StubRecordingService();
             var credentialStore = new InMemoryUpdateCredentialStore();
             var updateService = new StubUpdateService();
+            var settingsStore = new InMemorySettingsStore();
             var viewModel = new MainWindowViewModel(
                 new NoOpAudioDeviceService(),
                 new NoOpProcessApplicationService(),
                 recordingService,
                 recoveryService,
                 playback,
-                new InMemorySettingsStore(),
+                settingsStore,
                 storage,
                 importService,
                 dialogService,
@@ -713,7 +836,50 @@ public sealed class MainWindowViewModelTests
                 updateService,
                 transcriptRepository,
                 searchIndex,
+                settingsStore,
                 viewModel));
+        }
+
+        /// <summary>
+        /// Builds a second, independent <see cref="MainWindowViewModel"/> sharing this fixture's
+        /// <see cref="SettingsStore"/> (and storage/search index, so it sees the same recordings), for
+        /// tests that need to verify a setting persisted by one view model is picked up by another after
+        /// a restart. The caller is responsible for disposing the returned view model.
+        /// </summary>
+        public MainWindowViewModel CreateAdditionalViewModel()
+        {
+            var transcription = new TranscriptionViewModel(
+                new StubModelManager(),
+                new StubTranscriptionEngine(),
+                TranscriptRepository,
+                new TranscriptExporter(),
+                new FakePlaybackService(),
+                new FakeDesktopDialogService(),
+                new FakeClipboardService(),
+                new WhisperAccelerationManager(new AppDataPaths(Temporary.Path)),
+                new StubSpeakerModelManager(),
+                NullLogger<TranscriptionViewModel>.Instance);
+
+            return new MainWindowViewModel(
+                new NoOpAudioDeviceService(),
+                new NoOpProcessApplicationService(),
+                new StubRecordingService(),
+                new FakeRecordingRecoveryService(),
+                new FakePlaybackService(),
+                SettingsStore,
+                Storage,
+                ImportService,
+                new FakeDesktopDialogService(),
+                new FakeClipboardService(),
+                TranscriptRepository,
+                new WhisperAccelerationManager(new AppDataPaths(Temporary.Path)),
+                new StubAccelerationPackManager(),
+                new InMemoryUpdateCredentialStore(),
+                new StubUpdateService(),
+                SearchIndex,
+                AppVersionInfo.FromString("0.2.0-beta.1+test"),
+                transcription,
+                NullLogger<MainWindowViewModel>.Instance);
         }
 
         public async Task<RecordingCatalogItem> CreateCompletedRecordingAsync(string name, DateTimeOffset? createdAt = null)

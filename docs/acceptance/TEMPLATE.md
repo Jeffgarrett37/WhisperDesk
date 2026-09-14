@@ -51,6 +51,7 @@ Allowed status values: `PASS`, `FAIL`, `NOT RUN`, `N/A`.
 | T6 | Mic + computer recording keeps You and clusters the computer track | BLOCKING | NOT RUN | | |
 | T7 | v1 transcript from a pre-0.3 build still loads and gains default speakers | BLOCKING | NOT RUN | | |
 | T8 | Cancel during speaker identification returns within seconds | BLOCKING | NOT RUN | | |
+| T9 | Transcript tab reading view | BLOCKING | NOT RUN | | |
 | I1 | Real MP3 import | BLOCKING | NOT RUN | | |
 | U1 | Update token storage/diagnostics exclusion | BLOCKING | NOT RUN | | |
 | U2 | End-to-end authenticated update | BLOCKING | NOT RUN | | |

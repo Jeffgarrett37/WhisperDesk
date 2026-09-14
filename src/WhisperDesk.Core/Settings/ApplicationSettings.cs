@@ -56,6 +56,12 @@ public sealed class ApplicationSettings
     /// <summary>"Speakers" or "Segments"; the default transcript view.</summary>
     public string TranscriptViewMode { get; set; } = "Speakers";
 
+    /// <summary>Transcript reading font size in device-independent pixels (12–24).</summary>
+    public double TranscriptFontSize { get; set; } = 15;
+
+    /// <summary>Whether the transcript reading view shows a timestamp on each paragraph/segment.</summary>
+    public bool ShowTranscriptTimestamps { get; set; } = true;
+
     public double? WindowWidth { get; set; }
 
     public double? WindowHeight { get; set; }

@@ -40,6 +40,13 @@ public partial class TranscriptionViewModel(
     /// </summary>
     public event EventHandler? TranscriptSaved;
 
+    /// <summary>
+    /// Raised once a <see cref="TranscribeCommand"/> run finishes (not cancelled, not faulted) and
+    /// produces a transcript with at least one segment. A load or a save must not raise this; it is
+    /// how <see cref="MainWindowViewModel"/> knows to jump to the Transcript tab for a fresh result.
+    /// </summary>
+    public event EventHandler? TranscriptionCompleted;
+
     [ObservableProperty]
     private ModelOptionViewModel? selectedModel;
 
@@ -100,6 +107,16 @@ public partial class TranscriptionViewModel(
     [ObservableProperty]
     private bool isSpeakerView = true;
 
+    [ObservableProperty]
+    private double transcriptFontSize = 15;
+
+    [ObservableProperty]
+    private bool showTimestamps = true;
+
+    /// <summary>The turn that contains <see cref="SelectedTranscriptSegment"/>, kept in step with search/seek selection so the transcript reading view can highlight it.</summary>
+    [ObservableProperty]
+    private SpeakerTurnViewModel? selectedTurn;
+
     public ObservableCollection<ModelOptionViewModel> Models { get; } = [];
 
     public ObservableCollection<TranscriptSegmentViewModel> Segments { get; } = [];
@@ -133,6 +150,12 @@ public partial class TranscriptionViewModel(
     public bool HasTranscript => Transcript is not null;
 
     public bool HasSegments => Segments.Count > 0;
+
+    /// <summary>The transcript reading pane's empty-state visibility, the inverse of <see cref="HasSegments"/>.</summary>
+    public bool IsTranscriptEmpty => !HasSegments;
+
+    /// <summary><see cref="TranscriptFontSize"/> formatted for the "A− 15 A+" font-size control.</summary>
+    public string FontSizeLabel => $"{TranscriptFontSize:0}";
 
     public bool CanDownload => SelectedModel is { IsInstalled: false } && !IsBusy;
 
@@ -350,7 +373,7 @@ public partial class TranscriptionViewModel(
             Source = TranscriptSource.Computer,
         };
         Transcript.Speakers.Add(speaker);
-        var speakerViewModel = new SpeakerViewModel(speaker);
+        var speakerViewModel = new SpeakerViewModel(speaker) { ColorIndex = Speakers.Count };
         speakerViewModel.NameChanged += OnSpeakerNameChanged;
         Speakers.Add(speakerViewModel);
     }
@@ -365,6 +388,12 @@ public partial class TranscriptionViewModel(
 
         playbackService.Seek(turn.Start);
     }
+
+    [RelayCommand]
+    private void IncreaseFontSize() => TranscriptFontSize += 1;
+
+    [RelayCommand]
+    private void DecreaseFontSize() => TranscriptFontSize -= 1;
 
     [RelayCommand]
     private void UseRecommendedModel()
@@ -453,6 +482,11 @@ public partial class TranscriptionViewModel(
                 }
 
                 ErrorMessage = generated.Errors.Count == 0 ? null : string.Join(Environment.NewLine, generated.Errors);
+
+                if (generated.Segments.Count > 0)
+                {
+                    TranscriptionCompleted?.Invoke(this, EventArgs.Empty);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -643,7 +677,7 @@ public partial class TranscriptionViewModel(
         {
             foreach (var speaker in value.Speakers)
             {
-                var speakerViewModel = new SpeakerViewModel(speaker);
+                var speakerViewModel = new SpeakerViewModel(speaker) { ColorIndex = Speakers.Count };
                 speakerViewModel.NameChanged += OnSpeakerNameChanged;
                 Speakers.Add(speakerViewModel);
                 generatedSpeakerNamesById[speaker.Id] = speaker.Name;
@@ -651,7 +685,7 @@ public partial class TranscriptionViewModel(
 
             foreach (var segment in value.Segments)
             {
-                var segmentViewModel = new TranscriptSegmentViewModel(segment, ResolveSpeakerName, Speakers);
+                var segmentViewModel = new TranscriptSegmentViewModel(segment, ResolveSpeakerName, Speakers, ResolveSpeakerColorIndex);
                 segmentViewModel.SpeakerChanged += OnSegmentSpeakerChanged;
                 Segments.Add(segmentViewModel);
                 generatedSpeakerIdsBySegmentId[segment.Id] = segment.SpeakerId;
@@ -662,8 +696,26 @@ public partial class TranscriptionViewModel(
         ApplySearch();
         OnPropertyChanged(nameof(HasTranscript));
         OnPropertyChanged(nameof(HasSegments));
+        OnPropertyChanged(nameof(IsTranscriptEmpty));
         OnPropertyChanged(nameof(TranscriptSummary));
     }
+
+    partial void OnTranscriptFontSizeChanged(double value)
+    {
+        var clamped = Math.Clamp(value, 12, 24);
+        if (clamped != value)
+        {
+            TranscriptFontSize = clamped;
+            return;
+        }
+
+        OnPropertyChanged(nameof(FontSizeLabel));
+    }
+
+    partial void OnSelectedTranscriptSegmentChanged(TranscriptSegmentViewModel? value) =>
+        SelectedTurn = value is null
+            ? null
+            : Turns.FirstOrDefault(turn => turn.Turn.Segments.Any(segment => ReferenceEquals(segment, value.Segment) || segment.Id == value.Segment.Id));
 
     partial void OnSearchTextChanged(string value)
     {
@@ -740,18 +792,30 @@ public partial class TranscriptionViewModel(
     private string ResolveSpeakerName(string? speakerId) =>
         Transcript is null ? "Unknown" : TranscriptSpeakers.ResolveSpeakerName(Transcript, speakerId);
 
+    private int ResolveSpeakerColorIndex(string? speakerId) =>
+        Speakers.FirstOrDefault(speaker => string.Equals(speaker.Id, speakerId, StringComparison.Ordinal))?.ColorIndex ?? 0;
+
     private void RebuildTurns()
     {
         Turns.Clear();
         if (Transcript is null)
         {
+            SelectedTurn = null;
             return;
         }
 
         foreach (var turn in TranscriptSpeakers.GroupIntoTurns(Transcript))
         {
-            Turns.Add(new SpeakerTurnViewModel(turn, ResolveSpeakerName));
+            Turns.Add(new SpeakerTurnViewModel(turn, ResolveSpeakerName, ResolveSpeakerColorIndex));
         }
+
+        // Turn objects are recreated above, so a turn highlighted for the current search/seek
+        // selection must be re-resolved against the new instances (e.g. after a speaker reassignment)
+        // rather than left pointing at a now-discarded turn.
+        var selectedSegment = SelectedTranscriptSegment;
+        SelectedTurn = selectedSegment is null
+            ? null
+            : Turns.FirstOrDefault(candidate => candidate.Turn.Segments.Any(segment => ReferenceEquals(segment, selectedSegment.Segment) || segment.Id == selectedSegment.Segment.Id));
     }
 
     private void OnSpeakerNameChanged(object? sender, EventArgs e)
@@ -808,6 +872,13 @@ public partial class TranscriptionViewModel(
         {
             first.IsCurrentMatch = true;
             SelectedTranscriptSegment = first;
+        }
+        else if (query.Length == 0)
+        {
+            // Clearing the search box (as opposed to searching for something with no matches) should
+            // also drop the reading view's highlighted turn/segment rather than leave a stale match
+            // selected with no search text to justify it.
+            SelectedTranscriptSegment = null;
         }
 
         var count = Segments.Count(segment => segment.IsMatch);

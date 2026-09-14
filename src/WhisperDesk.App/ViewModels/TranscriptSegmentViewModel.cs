@@ -8,6 +8,7 @@ namespace WhisperDesk.App.ViewModels;
 public partial class TranscriptSegmentViewModel : ObservableObject
 {
     private readonly Func<string?, string> resolveSpeakerName;
+    private readonly Func<string?, int>? resolveSpeakerColorIndex;
 
     [ObservableProperty]
     private string text;
@@ -24,12 +25,14 @@ public partial class TranscriptSegmentViewModel : ObservableObject
     public TranscriptSegmentViewModel(
         TranscriptSegment segment,
         Func<string?, string> resolveSpeakerName,
-        ObservableCollection<SpeakerViewModel> speakers)
+        ObservableCollection<SpeakerViewModel> speakers,
+        Func<string?, int>? resolveSpeakerColorIndex = null)
     {
         Segment = segment;
         text = segment.Text;
         speakerId = segment.SpeakerId;
         this.resolveSpeakerName = resolveSpeakerName;
+        this.resolveSpeakerColorIndex = resolveSpeakerColorIndex;
         Speakers = speakers;
     }
 
@@ -44,6 +47,8 @@ public partial class TranscriptSegmentViewModel : ObservableObject
 
     public string SpeakerName => resolveSpeakerName(SpeakerId);
 
+    public int SpeakerColorIndex => resolveSpeakerColorIndex?.Invoke(SpeakerId) ?? 0;
+
     public static string FormatTimestamp(TimeSpan value) => value.TotalHours >= 1
         ? value.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture)
         : value.ToString(@"mm\:ss", CultureInfo.InvariantCulture);
@@ -55,8 +60,12 @@ public partial class TranscriptSegmentViewModel : ObservableObject
     /// <summary>Raised when this segment is reassigned to a different speaker, so the parent can rebuild <see cref="SpeakerTurnViewModel"/> grouping.</summary>
     public event EventHandler? SpeakerChanged;
 
-    /// <summary>Called by the parent when a speaker this segment references is renamed, since <see cref="SpeakerName"/> is not itself observable state.</summary>
-    public void RefreshSpeakerName() => OnPropertyChanged(nameof(SpeakerName));
+    /// <summary>Called by the parent when a speaker this segment references is renamed, since <see cref="SpeakerName"/> and <see cref="SpeakerColorIndex"/> are not themselves observable state.</summary>
+    public void RefreshSpeakerName()
+    {
+        OnPropertyChanged(nameof(SpeakerName));
+        OnPropertyChanged(nameof(SpeakerColorIndex));
+    }
 
     partial void OnTextChanged(string value)
     {
@@ -68,6 +77,7 @@ public partial class TranscriptSegmentViewModel : ObservableObject
     {
         Segment.SpeakerId = value;
         OnPropertyChanged(nameof(SpeakerName));
+        OnPropertyChanged(nameof(SpeakerColorIndex));
         SpeakerChanged?.Invoke(this, EventArgs.Empty);
     }
 }

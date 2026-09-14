@@ -1,6 +1,6 @@
 # WhisperDesk Project Status
 
-Status date: 2026-09-12
+Status date: 2026-09-14
 
 Checkpoint 9 is implementation-complete for `0.4.0-beta.1`: recording tags and a universal library search across recording names and transcript text, on top of checkpoints 8 and 8b (`0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view, made chunk-parallel and promptly cancellable) and checkpoint 7 (`0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager). The owner explicitly authorized all four checkpoints ahead of the unrun `0.1.0-beta.1` gate. The consolidated gate (`docs/acceptance/0.4.0-beta.1.md`, superseding `0.3.0-beta.1.md`) has not been run and no release tag exists. Use `git rev-parse HEAD` for the exact checked-out HEAD.
 
@@ -482,6 +482,65 @@ renaming a speaker by typing character by character, and confirming the window s
 was **not performed** by the assistant and is left to the owner; this pass changed only ViewModel
 code with no DI/XAML change, so per `AGENTS.md` a WPF smoke test was not separately run either.
 
+### Post-checkpoint-9 feature: transcript reading tab (2026-09-14)
+
+The owner asked for the transcript to be easier to read and sift through in full screen: a completed
+recording's transcript lived in a `MaxHeight="380"` scroll box near the bottom of a content column
+capped at `MaxWidth="780"`, a small box surrounded by empty space on a maximized window.
+
+- The completed-recording card is now two tabs sharing one header strip: **Recording** (playback,
+  rename, tags, model/language/speaker controls — everything the card already had) and **Transcript**,
+  a new full-height, full-width pane. `MainWindowViewModel.IsTranscriptTabSelected` (with derived
+  `IsRecordingDetailsVisible`/`IsTranscriptPaneVisible`/`IsScrollingContentVisible`) drives which is
+  shown; opening a recording that already has a transcript selects the Transcript tab automatically,
+  finishing a fresh transcription jumps there via a new `TranscriptionViewModel.TranscriptionCompleted`
+  event (raised only for a real, non-empty transcribe run — never a load or a save), starting a new
+  recording or deleting the current one returns to the Recording tab, and `Ctrl+T` or the header's
+  pill-style tab toggle switch between them at any time.
+- The reading column is a virtualized `ListBox` (deliberately not wrapped in a second `ScrollViewer`,
+  which would disable virtualization and reintroduce the non-virtualized-rebuild conditions behind the
+  speaker-rename hang fixed above) so search matches, seeks, and speaker reassignment can scroll the
+  affected paragraph or segment into view via a small code-behind `ScrollIntoView` handler (presentation
+  logic only). A right-hand options panel holds the existing Speakers/Segments display toggle, a new
+  show-timestamps checkbox, a font-size stepper ("A− 15 A+"), and the existing speaker list/rename rows.
+- Each speaker gets a stable `SpeakerViewModel.ColorIndex` (assigned in list order when speakers are
+  added, so the mic speaker `you` is always index 0) resolved to one of six frozen brushes by the new
+  `SpeakerColorConverter`, so speaker labels are colour-coded consistently across the Speakers view,
+  Segments view, and options panel.
+- Two new persisted `ApplicationSettings` fields, round-tripped the same way `TranscriptViewMode`
+  already was: `TranscriptFontSize` (12-24 double, default 15, clamped both when read from and written
+  to settings) and `ShowTranscriptTimestamps` (bool, default true).
+- One deliberate behavior change: clearing the transcript search box (as opposed to searching for a
+  term with no matches) now also clears `SelectedTranscriptSegment`, instead of leaving whatever was
+  the last search match selected indefinitely. This was necessary so the reading view's highlighted
+  turn/segment does not stay highlighted with no search text to justify it.
+
+Validation (2026-09-14, across the two implementation stages and this documentation stage): Release
+x64 solution build was 0 warnings, 0 errors at every stage. Test count went 280 (before this feature)
+to 290 (10 new: `OpeningRecordingWithTranscript_SelectsTranscriptTab`,
+`OpeningRecordingWithoutTranscript_SelectsRecordingTab`,
+`ShowRecordingTabCommand_ThenShowTranscriptTab_TogglesPanes`, `NewRecordingCommand_ClearsTranscriptTab`,
+`ShowSettings_HidesTranscriptPane_AndRestoresItOnClose`, and `TranscriptSettings_RoundTripThroughStore`
+in `MainWindowViewModelTests`; `FontSize_ClampsAndSteps`, `SelectedTurn_FollowsCurrentSearchMatch`,
+`SpeakerColorIndex_IsStablePerSpeaker_AndFollowsReassignment`, and
+`TranscriptionCompleted_RaisedOnlyForRealTranscription` in `TranscriptionViewModelTests`; the existing
+settings round-trip test in `SettingsTests` was additionally extended, not counted as new, to assert
+`TranscriptFontSize`/`ShowTranscriptTimestamps` round-trip and default correctly). A controlled WPF
+startup/shutdown smoke test on the built Release exe (XAML and DI-adjacent changes) found a live
+`WhisperDesk` main window by polling `MainWindowTitle`, `CloseMainWindow()` exited the process within
+15 s, and `whisperdesk-20260914.jsonl` gained 13 new lines, all Information level (0 Error/Fatal); it
+went from 57 to 70 lines.
+
+The GUI walk-through of the new pane — opening a real transcribed recording, maximizing the window,
+toggling Speakers/Segments and show-timestamps, stepping the font size and confirming it survives a
+restart, renaming a speaker character-by-character and watching for a freeze, searching and confirming
+Prev/Next scroll a match into view, clicking a timestamp to confirm seek, editing and saving a segment,
+and pressing `Ctrl+T` — was **not performed** by the assistant. A desktop-automation attempt to
+screenshot the running dev build failed because the tool cannot attach to an unpackaged (non-installed)
+executable; no other UI-automation tool was available. This is left to the owner as manual-test-plan
+row **T9 — Transcript tab reading view [BLOCKING]**, added to `docs/manual-test-plan.md` and to
+`docs/acceptance/0.4.0-beta.1.md`/`TEMPLATE.md` as `NOT RUN`.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -493,7 +552,7 @@ code with no DI/XAML change, so per `AGENTS.md` a WPF smoke test was not separat
 - Bundled Vulkan acceleration with CPU fallback, optional per-user CUDA 13 pack management, configurable GPU device index/thread count, and truthful loaded-runtime status.
 - Expanded model rows with sizes, install state, recommendations, Large v3 Turbo, and curated Q5_0 variants.
 - Authenticated private-repository update checks and installer downloads with DPAPI-protected credentials, SemVer ordering, SHA-256 verification, and opt-in startup checks.
-- Transcript viewer: click-to-seek, in-place editing with save, search/navigate, copy (timestamped/plain), and export to Text/Markdown/SRT/VTT/JSON — all wired into the WPF UI.
+- Transcript viewer: a dedicated full-height, full-width Transcript tab (`Ctrl+T`) alongside the Recording tab, with a centred reading column, colour-coded speaker labels, adjustable font size and timestamp visibility (both persisted), click-to-seek, in-place editing with save, search/navigate with scroll-into-view, copy (timestamped/plain), and export to Text/Markdown/SRT/VTT/JSON — all wired into the WPF UI.
 - Recording library: name search, newest/oldest sort, per-recording transcription-status label, rename, confirmed delete, and WAV/MP3/MP4/M4A/MOV/AAC/WMA/FLAC import — all wired into the WPF UI.
 - Startup crash recovery: interrupted recordings are header-repaired, re-mixed, finalized, and shown with a **Recovered** chip.
 - Settings screen: default model/language/sort/export-format, optional auto-transcription, storage-folder shortcuts, copy-diagnostics, and About.
@@ -507,9 +566,10 @@ code with no DI/XAML change, so per `AGENTS.md` a WPF smoke test was not separat
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
 - Latest Release x64 solution build: 0 warnings, 0 errors (now also `-warnaserror` locally via `Directory.Build.props`).
-- Latest test run: 280 passed, 0 failed, 0 skipped (rerun 2026-09-14 after the diarized-speaker-id
-  fix and the speaker-rename hang fix; 275 before these fixes, +4 `EnsureConsistent` tests, +1
-  rename-refreshes-in-place test).
+- Latest test run: 290 passed, 0 failed, 0 skipped (rerun 2026-09-14 after the transcript reading tab
+  feature; 280 before it, +10 — see that section above for names. Before that, 280 passed after the
+  diarized-speaker-id fix and the speaker-rename hang fix; 275 before those fixes, +4 `EnsureConsistent`
+  tests, +1 rename-refreshes-in-place test).
 - Tests cover state transitions; storage/settings; format conversion; a deterministic 60-second separated timeline; conservative mixing; transcript schema/serialization/corruption/status-probe; merge ordering/overlap/missing sources; model state/catalog/recommendations and download races; preprocessing/source preservation/cancellation; all transcript export formats; managed WAV and generated MP3 import; MP4 audio extraction without a managed video copy; recording rename/delete; interrupted-recording discovery and recovery; library search/sort; `TranscriptionViewModel`/`MainWindowViewModel`; acceleration backend order/thread selection/native-log filtering; CUDA pack hash/extraction/path safety/cleanup/version pin; SemVer parsing and §11 prerelease ordering; authenticated update selection/filtering/error handling; installer asset/hash verification and mismatch cleanup; DPAPI credential round-trip/overwrite/clear; settings/diagnostics credential exclusion; installer mutex/version safeguards; and the acceptance scripts against synthetic fixtures.
 - Checkpoint-6 script exercise against ignored synthetic recordings: healthy verifier exit 0, deliberately silent enabled-source verifier exit 1, evidence collector exit 0. These were synthetic fixtures only; no real recording or model was available.
 - Controlled WPF smoke test (checkpoint 3, Release exe): a live `WhisperDesk` main window, the settings pane opened and closed via UI Automation, a second launch exited immediately while the first stayed alive (single-instance guard), the first closed cleanly via `CloseMainWindow()` (exit code 0), and today's `whisperdesk-*.jsonl` had no `Error`/`Fatal` entries.

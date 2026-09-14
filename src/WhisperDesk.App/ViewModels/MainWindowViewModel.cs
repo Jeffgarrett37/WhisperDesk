@@ -154,6 +154,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool isSettingsVisible;
 
+    /// <summary>Whether the completed-recording card is showing the full-height Transcript tab instead of the Recording tab.</summary>
+    [ObservableProperty]
+    private bool isTranscriptTabSelected;
+
     [ObservableProperty]
     private bool autoTranscribeAfterRecording;
 
@@ -255,6 +259,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         Transcription = transcription;
         Transcription.PropertyChanged += OnTranscriptionPropertyChanged;
         Transcription.TranscriptSaved += OnTranscriptSaved;
+        Transcription.TranscriptionCompleted += OnTranscriptionCompleted;
         this.logger = logger;
 
         uiTimer = new DispatcherTimer(DispatcherPriority.Background)
@@ -309,6 +314,15 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         CurrentState is not (RecordingState.Preparing or RecordingState.Recording or RecordingState.Stopping);
 
     public bool IsMainViewVisible => !IsSettingsVisible;
+
+    /// <summary>The completed-recording card's Recording tab: playback, name, tags and transcription settings.</summary>
+    public bool IsRecordingDetailsVisible => IsCompletedVisible && !IsTranscriptTabSelected;
+
+    /// <summary>The completed-recording card's full-height Transcript tab.</summary>
+    public bool IsTranscriptPaneVisible => IsCompletedVisible && IsTranscriptTabSelected;
+
+    /// <summary>The existing scrolling recording-details column, hidden while the transcript pane fills the window.</summary>
+    public bool IsScrollingContentVisible => !IsTranscriptPaneVisible;
 
     public bool CanRecord =>
         IsSetupVisible &&
@@ -394,6 +408,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             Transcription.ExpectedSpeakerCount = Math.Max(0, settings.ExpectedSpeakerCount);
             Transcription.SpeakerMatchThreshold = Math.Clamp(settings.SpeakerMatchThreshold, 0.3, 0.9);
             Transcription.IsSpeakerView = !string.Equals(settings.TranscriptViewMode, "Segments", StringComparison.OrdinalIgnoreCase);
+            Transcription.TranscriptFontSize = Math.Clamp(settings.TranscriptFontSize, 12, 24);
+            Transcription.ShowTimestamps = settings.ShowTranscriptTimestamps;
             IncludePrereleaseUpdates = settings.IncludePrereleaseUpdates;
             CheckForUpdatesOnStartup = settings.CheckForUpdatesOnStartup;
             RefreshAccelerationStatus();
@@ -606,6 +622,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         settings.ExpectedSpeakerCount = Math.Max(0, Transcription.ExpectedSpeakerCount);
         settings.SpeakerMatchThreshold = Math.Clamp(Transcription.SpeakerMatchThreshold, 0.3, 0.9);
         settings.TranscriptViewMode = Transcription.IsSpeakerView ? "Speakers" : "Segments";
+        settings.TranscriptFontSize = Math.Clamp(Transcription.TranscriptFontSize, 12, 24);
+        settings.ShowTranscriptTimestamps = Transcription.ShowTimestamps;
         settings.IncludePrereleaseUpdates = IncludePrereleaseUpdates;
         settings.CheckForUpdatesOnStartup = CheckForUpdatesOnStartup;
     }
@@ -807,6 +825,18 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         IsSettingsVisible = false;
         PopulateSettingsFromState();
         await settingsStore.SaveAsync(settings);
+    }
+
+    [RelayCommand]
+    private void ShowRecordingTab() => IsTranscriptTabSelected = false;
+
+    [RelayCommand]
+    private void ShowTranscriptTab()
+    {
+        if (CurrentRecording is not null)
+        {
+            IsTranscriptTabSelected = true;
+        }
     }
 
     public void SetUpdateToken(string token) => pendingUpdateToken = token;
@@ -1341,6 +1371,12 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         NotifyDerivedProperties();
     }
 
+    partial void OnIsTranscriptTabSelectedChanged(bool value)
+    {
+        _ = value;
+        NotifyDerivedProperties();
+    }
+
     partial void OnSelectedComputeBackendChanged(ComputeBackend value)
     {
         _ = value;
@@ -1376,6 +1412,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         if (value is null)
         {
             CurrentRecordingTags.Clear();
+
+            // New recording / delete must return to the recorder, never leave a dangling transcript pane.
+            IsTranscriptTabSelected = false;
         }
 
         NotifyDerivedProperties();
@@ -1460,6 +1499,16 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         if (CurrentRecording is not null)
         {
             LibrarySearchCompletion = ReindexCurrentRecordingAsync(CurrentRecording);
+        }
+    }
+
+    private void OnTranscriptionCompleted(object? sender, EventArgs e)
+    {
+        _ = sender;
+        _ = e;
+        if (CurrentRecording is not null)
+        {
+            IsTranscriptTabSelected = true;
         }
     }
 
@@ -1835,6 +1884,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             Transcription.SearchText = LibrarySearchText.Trim();
         }
 
+        // A recording with a transcript opens straight onto its transcript; one without opens on the
+        // details tab so the Transcribe controls are in front of the user.
+        IsTranscriptTabSelected = Transcription.HasSegments;
+
         RefreshPlaybackValues();
     }
 
@@ -1896,6 +1949,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsRecordingVisible));
         OnPropertyChanged(nameof(IsCompletedVisible));
         OnPropertyChanged(nameof(IsMainViewVisible));
+        OnPropertyChanged(nameof(IsRecordingDetailsVisible));
+        OnPropertyChanged(nameof(IsTranscriptPaneVisible));
+        OnPropertyChanged(nameof(IsScrollingContentVisible));
         OnPropertyChanged(nameof(CanRecord));
         OnPropertyChanged(nameof(CanRenameRecording));
         OnPropertyChanged(nameof(CanDeleteRecording));
@@ -1917,6 +1973,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         librarySearchOperation = null;
         Transcription.PropertyChanged -= OnTranscriptionPropertyChanged;
         Transcription.TranscriptSaved -= OnTranscriptSaved;
+        Transcription.TranscriptionCompleted -= OnTranscriptionCompleted;
         uiTimer.Stop();
         GC.SuppressFinalize(this);
     }
