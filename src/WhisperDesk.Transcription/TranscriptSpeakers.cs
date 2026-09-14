@@ -26,10 +26,14 @@ public static partial class TranscriptSpeakers
     private static partial Regex SpeakerNamePattern();
 
     /// <summary>
-    /// Repairs a transcript in place: every segment whose <c>SpeakerId</c> is null or does not
-    /// match any entry in <see cref="Transcript.Speakers"/> is assigned a source-appropriate
-    /// default id, and a <see cref="TranscriptSpeaker"/> is created for any id newly introduced
-    /// this way. Idempotent: calling it again on an already-consistent transcript is a no-op.
+    /// Repairs a transcript in place: a segment whose <c>SpeakerId</c> is null, or whose id is
+    /// unknown to <see cref="Transcript.Speakers"/> AND conflicts with the segment's source, is
+    /// reset to a source-appropriate default id. An unknown id that fits its source (for example
+    /// a freshly generated transcript's diarized <c>imported-2</c>, handed to this method with an
+    /// empty <see cref="Transcript.Speakers"/> list) is left alone and gets a
+    /// <see cref="TranscriptSpeaker"/> entry created for it, named <c>Speaker N</c> in order of
+    /// first appearance. Ids already present in <see cref="Transcript.Speakers"/> are never
+    /// touched. Idempotent: calling it again on an already-consistent transcript is a no-op.
     /// </summary>
     public static void EnsureConsistent(Transcript transcript)
     {
@@ -38,7 +42,13 @@ public static partial class TranscriptSpeakers
         var knownIds = new HashSet<string>(transcript.Speakers.Select(speaker => speaker.Id), StringComparer.Ordinal);
         foreach (var segment in transcript.Segments)
         {
-            if (segment.SpeakerId is null || !knownIds.Contains(segment.SpeakerId))
+            if (segment.SpeakerId is null)
+            {
+                segment.SpeakerId = DefaultSpeakerId(segment.Source);
+                continue;
+            }
+
+            if (!knownIds.Contains(segment.SpeakerId) && !IsIdConsistentWithSource(segment.SpeakerId, segment.Source))
             {
                 segment.SpeakerId = DefaultSpeakerId(segment.Source);
             }
@@ -152,6 +162,20 @@ public static partial class TranscriptSpeakers
         TranscriptSource.You => "you",
         TranscriptSource.Computer => "computer-1",
         _ => "imported-1",
+    };
+
+    /// <summary>
+    /// Whether an unknown id is plausibly one this source would have produced, so it should be
+    /// kept (and turned into a named speaker) rather than reset to the source default. A
+    /// <c>manual-</c> id is a hand-split speaker the UI can create on any source, so it is always
+    /// consistent.
+    /// </summary>
+    private static bool IsIdConsistentWithSource(string id, TranscriptSource source) => source switch
+    {
+        TranscriptSource.You => string.Equals(id, "you", StringComparison.Ordinal) || id.StartsWith("manual-", StringComparison.Ordinal),
+        TranscriptSource.Computer => id.StartsWith("computer-", StringComparison.Ordinal) || id.StartsWith("manual-", StringComparison.Ordinal),
+        TranscriptSource.Imported => id.StartsWith("imported-", StringComparison.Ordinal) || id.StartsWith("manual-", StringComparison.Ordinal),
+        _ => id.StartsWith("manual-", StringComparison.Ordinal),
     };
 
     private static TranscriptSource SourceFromId(string id) => id switch

@@ -415,6 +415,30 @@ title appeared within 20 s each time, `CloseMainWindow()` led to a clean exit (e
 Error/Fatal). The GUI-driven re-run (Transcribe with 2 speakers through the UI, Speaker view showing
 two speakers) was **not performed** and is left to the owner.
 
+**Second root cause found the same evening.** The owner then ran the actual GUI end-to-end
+(Transcribe, speakers=2, the same 30:12 imported recording) instead of the read-only harness above.
+The 22:27 log showed the diarizer and assigner both working correctly — "100 local -> 2 global
+speakers, SpeakerSeconds [815, 804]" and "AssignedSpeakers 2 … SegmentCount 507, Requested 2" — but
+the saved `transcript.json` still had `speakers: [imported-1]` with all 507 segments on
+`imported-1`. Root cause: `WhisperNetTranscriptionEngine.TranscribeCoreAsync` builds the final
+`Transcript` object with `Speakers` left at its empty default and immediately calls
+`TranscriptSpeakers.EnsureConsistent`; `EnsureConsistent`'s first loop treated every segment id
+absent from the (empty) `Speakers` list as dangling and reset it to the source default
+(`imported-1`), erasing `imported-2` and every other diarized id before the method's own
+missing-speaker-creation step ever saw them. `TranscriptRepository`'s load path never showed this
+symptom because a saved v2 file already carries a populated `speakers` list. The fix narrows the
+reset condition: a segment id is now reset only when it is null, or unknown to `Speakers` *and*
+inconsistent with the segment's source (per a new `IsIdConsistentWithSource` helper — `you`/`You`,
+`computer-*`/`Computer`, `imported-*`/`Imported`, `manual-*`/any source); an unknown-but-consistent
+id is left alone and gets a `Speaker N` entry created, which is exactly the existing behavior a
+freshly generated transcript needs. This bug existed since checkpoint 8: the earlier real-file
+checks (above, and checkpoint 8b) measured `SherpaSpeakerDiarizer`/`SpeakerAssigner` directly or
+against previously loaded transcripts, and never exercised the engine's finalize step with a fresh,
+empty `Speakers` list, so diarization never actually reached a saved file with more than one
+speaker on the diarized track. The GUI-driven end-to-end run (Transcribe with 2 speakers through the
+UI, confirming the saved transcript and Speaker view both show two speakers) is still owed by the
+owner and is **not** claimed as passed here.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.

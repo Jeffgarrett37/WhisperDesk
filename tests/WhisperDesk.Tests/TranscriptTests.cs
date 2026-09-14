@@ -192,6 +192,125 @@ public sealed class TranscriptTests
     }
 
     [Fact]
+    public void EnsureConsistent_FreshlyGeneratedTranscript_KeepsDiarizedIdsAndCreatesSpeakers()
+    {
+        var transcript = new Transcript
+        {
+            RecordingId = "recording-1",
+            GeneratedAt = DateTimeOffset.Parse("2026-09-09T12:00:00Z", CultureInfo.InvariantCulture),
+            Model = TranscriptionModel.SmallEn,
+            Language = "auto",
+            DurationMs = 12_000,
+            Segments =
+            [
+                Segment("i1", TranscriptSource.Imported, 0, 1, "imported-1", "Hi"),
+                Segment("i2", TranscriptSource.Imported, 1, 2, "imported-2", "there"),
+                Segment("i3", TranscriptSource.Imported, 2, 3, "imported-1", "again"),
+            ],
+        };
+
+        TranscriptSpeakers.EnsureConsistent(transcript);
+
+        Assert.Equal(["imported-1", "imported-2", "imported-1"], transcript.Segments.Select(segment => segment.SpeakerId));
+        Assert.Equal(2, transcript.Speakers.Count);
+        Assert.Equal("imported-1", transcript.Speakers[0].Id);
+        Assert.Equal("Speaker 1", transcript.Speakers[0].Name);
+        Assert.Equal(TranscriptSource.Imported, transcript.Speakers[0].Source);
+        Assert.Equal("imported-2", transcript.Speakers[1].Id);
+        Assert.Equal("Speaker 2", transcript.Speakers[1].Name);
+        Assert.Equal(TranscriptSource.Imported, transcript.Speakers[1].Source);
+
+        // Idempotent: a second call changes nothing.
+        TranscriptSpeakers.EnsureConsistent(transcript);
+        Assert.Equal(["imported-1", "imported-2", "imported-1"], transcript.Segments.Select(segment => segment.SpeakerId));
+        Assert.Equal(2, transcript.Speakers.Count);
+    }
+
+    [Fact]
+    public void EnsureConsistent_FreshlyGeneratedTwoTrackTranscript_KeepsDiarizedIdsAndCreatesSpeakers()
+    {
+        var transcript = new Transcript
+        {
+            RecordingId = "recording-1",
+            GeneratedAt = DateTimeOffset.Parse("2026-09-09T12:00:00Z", CultureInfo.InvariantCulture),
+            Model = TranscriptionModel.SmallEn,
+            Language = "auto",
+            DurationMs = 12_000,
+            Segments =
+            [
+                Segment("m1", TranscriptSource.You, 0, 1, "you", "Hi"),
+                Segment("c1", TranscriptSource.Computer, 1, 2, "computer-1", "there"),
+                Segment("c2", TranscriptSource.Computer, 2, 3, "computer-2", "friend"),
+            ],
+        };
+
+        TranscriptSpeakers.EnsureConsistent(transcript);
+
+        Assert.Equal(["you", "computer-1", "computer-2"], transcript.Segments.Select(segment => segment.SpeakerId));
+        Assert.Equal(3, transcript.Speakers.Count);
+        Assert.Equal(("you", "You", TranscriptSource.You), (transcript.Speakers[0].Id, transcript.Speakers[0].Name, transcript.Speakers[0].Source));
+        Assert.Equal(("computer-1", "Speaker 1", TranscriptSource.Computer), (transcript.Speakers[1].Id, transcript.Speakers[1].Name, transcript.Speakers[1].Source));
+        Assert.Equal(("computer-2", "Speaker 2", TranscriptSource.Computer), (transcript.Speakers[2].Id, transcript.Speakers[2].Name, transcript.Speakers[2].Source));
+
+        TranscriptSpeakers.EnsureConsistent(transcript);
+        Assert.Equal(3, transcript.Speakers.Count);
+    }
+
+    [Fact]
+    public void EnsureConsistent_ManualIdOnAnySource_IsKept()
+    {
+        var transcript = new Transcript
+        {
+            RecordingId = "recording-1",
+            GeneratedAt = DateTimeOffset.Parse("2026-09-09T12:00:00Z", CultureInfo.InvariantCulture),
+            Model = TranscriptionModel.SmallEn,
+            Language = "auto",
+            DurationMs = 12_000,
+            Segments =
+            [
+                Segment("i1", TranscriptSource.Imported, 0, 1, "manual-1", "Hi"),
+            ],
+        };
+
+        TranscriptSpeakers.EnsureConsistent(transcript);
+
+        Assert.Equal("manual-1", transcript.Segments[0].SpeakerId);
+        Assert.Contains(transcript.Speakers, speaker => speaker.Id == "manual-1");
+    }
+
+    [Fact]
+    public void EnsureConsistent_EngineConstructionShape_SurvivesTwoDiarizedSpeakers()
+    {
+        // Mirrors WhisperNetTranscriptionEngine.TranscribeCoreAsync's finalize step exactly: a
+        // Transcript object-initialized with Segments/Errors and a default (empty) Speakers list,
+        // then passed straight to EnsureConsistent. This is the pre-fix regression: every id but
+        // the first used to be reset to the source default before this method's dangling-id check
+        // ever saw it.
+        var transcript = new Transcript
+        {
+            RecordingId = "recording-1",
+            GeneratedAt = DateTimeOffset.Now,
+            Model = TranscriptionModel.SmallEn,
+            Language = "auto",
+            DurationMs = 12_000,
+            Status = TranscriptStatus.Complete,
+            Segments = TranscriptMerger.Merge(
+                [
+                    Segment("i1", TranscriptSource.Imported, 0, 1, "imported-1", "Hi"),
+                    Segment("i2", TranscriptSource.Imported, 1, 2, "imported-2", "there"),
+                ],
+                null).ToList(),
+            Errors = [],
+        };
+
+        TranscriptSpeakers.EnsureConsistent(transcript);
+
+        var distinctSpeakerIds = transcript.Segments.Select(segment => segment.SpeakerId).Distinct().ToList();
+        Assert.Equal(2, distinctSpeakerIds.Count);
+        Assert.Equal(2, transcript.Speakers.Count);
+    }
+
+    [Fact]
     public void GroupIntoTurns_MergesConsecutiveSameSpeakerSegmentsAndSplitsOnChange()
     {
         var transcript = new Transcript

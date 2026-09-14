@@ -61,6 +61,13 @@ status, errors, segments, and speakers). Every segment keeps both `originalText`
 `TranscriptSpeakers.EnsureConsistent` assigns each segment a source-appropriate default speaker on
 load, and the file is upgraded to schema version 2 the next time it is saved.
 
+`TranscriptSpeakers.EnsureConsistent` resets a segment's `speakerId` to its source's default only
+when the id is null, or unknown to `Speakers` and inconsistent with the segment's source (a
+`computer-*` id on a `You` segment, for example). An unknown id that fits its source is left as-is
+and gets a new `Speaker N` entry created for it — this is how a freshly generated transcript's
+diarized ids (`imported-1`, `imported-2`, …), handed to this method with an empty `Speakers` list,
+become named speakers instead of collapsing onto the source default.
+
 ## Speaker identification
 
 Speaker identification is local sherpa-onnx clustering (`org.k2fsa.sherpa.onnx` 1.13.8, Apache-2.0)
