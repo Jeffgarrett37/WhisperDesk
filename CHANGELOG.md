@@ -11,6 +11,7 @@ All notable user-visible changes to WhisperDesk are documented here.
 - Cancelling a transcription while Whisper was running could crash the app (the native context was freed while inference was still in flight) and could record a bogus partial transcript instead of preserving the existing one; the processor is now disposed asynchronously after the native call has stopped.
 - Requesting a fixed speaker count could silently return a single speaker because the global re-clustering let a fraction-of-a-second outlier occupy one of the requested slots; clustering is now mass-aware, and the status line says when fewer speakers than requested could be told apart.
 - Speaker identification results were discarded when the transcript was finalized (every diarized id except the first was reset to the default speaker), so the diarized track always saved as a single speaker; ids are now preserved and named `Speaker N`.
+- Typing a speaker name on a long transcript no longer freezes the app; the Speaker view's turn and segment labels update in place instead of rebuilding the whole view on every keystroke.
 
 ## [0.4.0-beta.1] - 2026-09-11
 

@@ -4,13 +4,13 @@ using WhisperDesk.Transcription;
 namespace WhisperDesk.App.ViewModels;
 
 /// <summary>Read-only presentation of one <see cref="SpeakerTurn"/> for the Speaker view.</summary>
-public sealed partial class SpeakerTurnViewModel(SpeakerTurn turn) : ObservableObject
+public sealed partial class SpeakerTurnViewModel(SpeakerTurn turn, Func<string?, string> resolveSpeakerName) : ObservableObject
 {
     public SpeakerTurn Turn { get; private set; } = turn;
 
     public string SpeakerId => Turn.SpeakerId;
 
-    public string SpeakerName => Turn.SpeakerName;
+    public string SpeakerName => resolveSpeakerName(SpeakerId);
 
     public string Text => Turn.Text;
 
@@ -20,4 +20,7 @@ public sealed partial class SpeakerTurnViewModel(SpeakerTurn turn) : ObservableO
 
     [ObservableProperty]
     private bool isMatch;
+
+    /// <summary>Called by the parent when a speaker this turn references is renamed, since <see cref="SpeakerName"/> is not itself observable state.</summary>
+    public void RefreshSpeakerName() => OnPropertyChanged(nameof(SpeakerName));
 }

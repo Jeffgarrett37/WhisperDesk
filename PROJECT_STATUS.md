@@ -439,6 +439,49 @@ speaker on the diarized track. The GUI-driven end-to-end run (Transcribe with 2 
 UI, confirming the saved transcript and Speaker view both show two speakers) is still owed by the
 owner and is **not** claimed as passed here.
 
+### Post-checkpoint-9 fix: speaker rename hang (2026-09-14)
+
+The owner's `whisperdesk-20260914.jsonl` log showed a transcription of a real 31:50 imported
+recording (828 segments) finish at 09:06:19, then a fresh "Application started" line at 09:08:51
+with no "shutting down" line and no Error/Fatal in between — the process was killed, not an
+exception. The Windows Application event log recorded an `Application Hang` (event 1002) and a WER
+`AppHangB1` report for `WhisperDesk.App.exe` at 09:08:45: "stopped interacting with Windows and was
+closed," a UI-thread hang the owner had to force-close, not a crash (the WER report carries no
+stack). The saved `transcript.json` (`edited=false`) showed only two speakers, matching the
+already-diagnosed `EnsureConsistent` collapse bug fixed above, whose fix was sitting uncommitted and
+unbuilt in the working tree at the time; the "Speaker 2" being renamed was almost certainly one the
+owner created with **Add speaker**, but the rename hot path is identical either way.
+
+Root cause: `MainWindow.xaml`'s speaker-name `TextBox` binds with `UpdateSourceTrigger=PropertyChanged`,
+so every keystroke fired `TranscriptionViewModel.OnSpeakerNameChanged`, which called
+`RebuildTurns()` — `Turns.Clear()` followed by re-`Add`ing every turn (278 for this transcript).
+`Turns` feeds a non-virtualized `ItemsControl` (a `StackPanel` inside a `ScrollViewer`), so each
+keystroke discarded and re-templated 278 `Border`/`Grid`/`Button`/`TextBlock` containers holding
+~32 minutes of paragraph text and re-measured all of it synchronously on the UI thread, then
+`ApplySearch()` re-scanned every segment and turn on top of that. Per keystroke that is hundreds of
+milliseconds to seconds on a transcript this size; typing a name back-to-back stacked hangs until
+Windows ghosted the window and the owner closed it. The rebuild was also pointless for a rename:
+turn grouping never changes when only a name changes.
+
+The fix: `SpeakerTurnViewModel`'s `SpeakerName` now resolves the current name live through a
+`Func<string?, string>` (the same pattern `TranscriptSegmentViewModel` already used) instead of
+reading the frozen `SpeakerTurn.SpeakerName` record field, and gained a `RefreshSpeakerName()`
+method that raises `PropertyChanged` without touching the collection.
+`TranscriptionViewModel.OnSpeakerNameChanged` no longer calls `RebuildTurns()` or `ApplySearch()`;
+it reads the renamed speaker's id off the `SpeakerViewModel` sender and refreshes only the segments
+and turns whose `SpeakerId` matches, in place. Segment reassignment (`OnSegmentSpeakerChanged`) is
+unchanged — grouping genuinely changes there, and it fires once per action, not once per keystroke.
+
+Validation (2026-09-14): Release x64 solution build was 0 warnings, 0 errors, both before this fix
+(after committing the already-diagnosed `EnsureConsistent` fix above: 279 passed, 0 failed, 0
+skipped) and after it (280 passed, 0 failed, 0 skipped — the one new
+`RenamingSpeaker_RefreshesLabelsInPlace_WithoutRebuildingTurns` test, which asserts zero
+`Turns.CollectionChanged` events and the same turn-object reference across two simulated keystrokes).
+The GUI check called for in the plan — reopening the owner's real 31:50 recording, adding or
+renaming a speaker by typing character by character, and confirming the window stays responsive —
+was **not performed** by the assistant and is left to the owner; this pass changed only ViewModel
+code with no DI/XAML change, so per `AGENTS.md` a WPF smoke test was not separately run either.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -464,8 +507,9 @@ owner and is **not** claimed as passed here.
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
 - Latest Release x64 solution build: 0 warnings, 0 errors (now also `-warnaserror` locally via `Directory.Build.props`).
-- Latest test run: 275 passed, 0 failed, 0 skipped (rerun 2026-09-12 after the mass-aware speaker
-  clustering fix; 267 before this fix, +8 new tests).
+- Latest test run: 280 passed, 0 failed, 0 skipped (rerun 2026-09-14 after the diarized-speaker-id
+  fix and the speaker-rename hang fix; 275 before these fixes, +4 `EnsureConsistent` tests, +1
+  rename-refreshes-in-place test).
 - Tests cover state transitions; storage/settings; format conversion; a deterministic 60-second separated timeline; conservative mixing; transcript schema/serialization/corruption/status-probe; merge ordering/overlap/missing sources; model state/catalog/recommendations and download races; preprocessing/source preservation/cancellation; all transcript export formats; managed WAV and generated MP3 import; MP4 audio extraction without a managed video copy; recording rename/delete; interrupted-recording discovery and recovery; library search/sort; `TranscriptionViewModel`/`MainWindowViewModel`; acceleration backend order/thread selection/native-log filtering; CUDA pack hash/extraction/path safety/cleanup/version pin; SemVer parsing and §11 prerelease ordering; authenticated update selection/filtering/error handling; installer asset/hash verification and mismatch cleanup; DPAPI credential round-trip/overwrite/clear; settings/diagnostics credential exclusion; installer mutex/version safeguards; and the acceptance scripts against synthetic fixtures.
 - Checkpoint-6 script exercise against ignored synthetic recordings: healthy verifier exit 0, deliberately silent enabled-source verifier exit 1, evidence collector exit 0. These were synthetic fixtures only; no real recording or model was available.
 - Controlled WPF smoke test (checkpoint 3, Release exe): a live `WhisperDesk` main window, the settings pane opened and closed via UI Automation, a second launch exited immediately while the first stayed alive (single-instance guard), the first closed cleanly via `CloseMainWindow()` (exit code 0), and today's `whisperdesk-*.jsonl` had no `Error`/`Fatal` entries.

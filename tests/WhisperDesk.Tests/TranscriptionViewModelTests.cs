@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using WhisperDesk.App.Services;
@@ -157,6 +158,35 @@ public sealed class TranscriptionViewModelTests
         Assert.NotNull(reloaded);
         Assert.True(reloaded.Edited);
         Assert.Contains(reloaded.Speakers, candidate => candidate.Name == "Alice");
+    }
+
+    [Fact]
+    public async Task RenamingSpeaker_RefreshesLabelsInPlace_WithoutRebuildingTurns()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+        var speaker = Assert.Single(fixture.ViewModel.Speakers);
+        Assert.Equal("you", speaker.Id);
+
+        var capturedTurn = fixture.ViewModel.Turns[0];
+        var collectionChangedCount = 0;
+        NotifyCollectionChangedEventHandler handler = (_, _) => collectionChangedCount++;
+        fixture.ViewModel.Turns.CollectionChanged += handler;
+
+        try
+        {
+            speaker.Name = "Alice";
+            speaker.Name = "Alicia";
+        }
+        finally
+        {
+            fixture.ViewModel.Turns.CollectionChanged -= handler;
+        }
+
+        Assert.Equal(0, collectionChangedCount);
+        Assert.Same(capturedTurn, fixture.ViewModel.Turns[0]);
+        Assert.All(fixture.ViewModel.Segments, segment => Assert.Equal("Alicia", segment.SpeakerName));
+        Assert.All(fixture.ViewModel.Turns, turn => Assert.Equal("Alicia", turn.SpeakerName));
+        Assert.Contains(fixture.ViewModel.Transcript!.Speakers, candidate => candidate.Name == "Alicia");
     }
 
     [Fact]

@@ -750,19 +750,37 @@ public partial class TranscriptionViewModel(
 
         foreach (var turn in TranscriptSpeakers.GroupIntoTurns(Transcript))
         {
-            Turns.Add(new SpeakerTurnViewModel(turn));
+            Turns.Add(new SpeakerTurnViewModel(turn, ResolveSpeakerName));
         }
     }
 
     private void OnSpeakerNameChanged(object? sender, EventArgs e)
     {
-        foreach (var segment in Segments)
+        var speakerId = (sender as SpeakerViewModel)?.Id;
+        if (speakerId is null)
+        {
+            foreach (var segment in Segments)
+            {
+                segment.RefreshSpeakerName();
+            }
+
+            foreach (var turn in Turns)
+            {
+                turn.RefreshSpeakerName();
+            }
+
+            return;
+        }
+
+        foreach (var segment in Segments.Where(segment => string.Equals(segment.SpeakerId, speakerId, StringComparison.Ordinal)))
         {
             segment.RefreshSpeakerName();
         }
 
-        RebuildTurns();
-        ApplySearch();
+        foreach (var turn in Turns.Where(turn => string.Equals(turn.SpeakerId, speakerId, StringComparison.Ordinal)))
+        {
+            turn.RefreshSpeakerName();
+        }
     }
 
     private void OnSegmentSpeakerChanged(object? sender, EventArgs e)

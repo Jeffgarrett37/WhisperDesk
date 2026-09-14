@@ -272,9 +272,9 @@ Record: filenames/sizes/hashes, `.part` absence, removal result, PASS/FAIL.
 
 Preconditions: Install a Whisper model and the speaker models; obtain a real imported recording with at least two distinct speakers.
 
-Steps: Enable **Identify speakers**, leave speaker count on Auto, and transcribe. Rename one detected speaker, save, close, and reopen the recording. Export Text, Markdown, and SRT and inspect each. Switch to the Segments view and back to Speakers.
+Steps: Enable **Identify speakers**, leave speaker count on Auto, and transcribe. Rename one detected speaker by typing the new name character by character, save, close, and reopen the recording. Export Text, Markdown, and SRT and inspect each. Switch to the Segments view and back to Speakers.
 
-Objective check: at least 2 speakers are detected; the renamed speaker's new name appears in the reloaded transcript, in every export, and in both views; the Speaker view shows consecutive same-speaker segments collapsed into paragraphs.
+Objective check: at least 2 speakers are detected; the renamed speaker's new name appears in the reloaded transcript, in every export, and in both views; the Speaker view shows consecutive same-speaker segments collapsed into paragraphs; on a transcript of at least 30 minutes, the UI stays responsive while typing the new name (no beachball/ghosting, each keystroke shows immediately).
 
 Subjective check: speaker boundaries are plausible against the audio; the renamed label reads naturally throughout.
 
