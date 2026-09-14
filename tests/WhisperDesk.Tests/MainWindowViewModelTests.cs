@@ -742,10 +742,14 @@ public sealed class MainWindowViewModelTests
             await ViewModel.SelectRecordingCommand.ExecuteAsync(item);
         }
 
-        public ValueTask DisposeAsync()
+        public async ValueTask DisposeAsync()
         {
+            // A completed transcription or edit schedules a background transcript re-index that
+            // reads transcript.json; deleting the temp folder while it is still open fails on a
+            // slow CI disk. Wait for it (it catches its own exceptions) before cleaning up.
+            await ViewModel.LibrarySearchCompletion;
+            ViewModel.Dispose();
             Temporary.Dispose();
-            return ValueTask.CompletedTask;
         }
     }
 }
