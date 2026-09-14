@@ -904,12 +904,13 @@
                                             </Style.Triggers>
                                         </Style>
                                     </Border.Style>
-                                    <Grid MaxWidth="920" HorizontalAlignment="Center" Margin="32,0">
+                                    <Grid MaxWidth="920" HorizontalAlignment="Stretch" Margin="32,0">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="64" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <Button Grid.Column="0" Style="{StaticResource TranscriptTimestampButton}" Content="{Binding TimestampLabel}"
+                                                HorizontalAlignment="Left"
                                                 Command="{Binding DataContext.Transcription.SeekTurnCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                 CommandParameter="{Binding}" Margin="0,2,12,0"
                                                 Visibility="{Binding DataContext.Transcription.ShowTimestamps, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BooleanToVisibility}}" />
@@ -946,13 +947,14 @@
                                             </Style.Triggers>
                                         </Style>
                                     </Border.Style>
-                                    <Grid MaxWidth="920" HorizontalAlignment="Center" Margin="32,0">
+                                    <Grid MaxWidth="920" HorizontalAlignment="Stretch" Margin="32,0">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="64" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <Button Grid.Column="0" Style="{StaticResource TranscriptTimestampButton}" Content="{Binding TimestampLabel}"
+                                                HorizontalAlignment="Left"
                                                 Command="{Binding DataContext.Transcription.SeekSegmentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                 CommandParameter="{Binding}" Margin="0,2,12,0"
                                                 Visibility="{Binding DataContext.Transcription.ShowTimestamps, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BooleanToVisibility}}" />
