@@ -268,6 +268,18 @@ Subjective check: the state label and buttons clearly reflect installed/not-inst
 
 Record: filenames/sizes/hashes, `.part` absence, removal result, PASS/FAIL.
 
+### M4 — Silence-detection model download, hash verification, and removal [BLOCKING]
+
+Preconditions: Ensure the silence-detection (VAD) model is not installed.
+
+Steps: On the completed-recording transcription card, select **Download silence detection model**; observe progress. After completion, select **Remove silence detection model**. Repeat the download once more. Separately, start a download and cancel it mid-flight.
+
+Objective check: `ggml-silero-v5.1.2.bin` exists at `%LOCALAPPDATA%\WhisperDesk\Models\vad\ggml-silero-v5.1.2.bin` with size 885,098 bytes and the documented SHA-256 (see [transcription.md](transcription.md#silence-detection-and-cleanup)); no `.part` file remains after success; removal deletes the final file; a repeated download succeeds cleanly; cancelling mid-download leaves no `.part` file behind.
+
+Subjective check: the state label and buttons clearly reflect installed/not-installed at every step, and cancellation is understandable.
+
+Record: filename/size/hash, `.part` absence (including after cancel), removal result, PASS/FAIL.
+
 ### T5 — Speaker identification on a real two-person import [BLOCKING]
 
 Preconditions: Install a Whisper model and the speaker models; obtain a real imported recording with at least two distinct speakers.
@@ -327,6 +339,18 @@ Objective check: the transcript pane fills the window with a centred reading col
 Subjective check: the reading column is comfortably wide and centred at full-screen width, speaker colours make the transcript easy to scan, and none of the above interactions feel sluggish or unresponsive.
 
 Record: font size before/after restart, rename responsiveness, search/seek behavior, save confirmation, PASS/FAIL.
+
+### T10 — Silence gating and repetition cleanup [BLOCKING]
+
+Preconditions: Install the silence-detection model.
+
+Steps: Record at least 60 seconds with at least 20 seconds of silence at the start, then speak, saying "Thank you" once partway through. Transcribe. Inspect the day's log file for the speech-detection and cleanup lines. Separately, import a roughly 2-minute silent WAV file and transcribe it. Finally, remove the silence-detection model and re-transcribe the first recording.
+
+Objective check: with the model installed, no segments fall within the silent lead-in; the spoken "Thank you" is present in the transcript; no run of identical consecutive segments appears anywhere in the transcript; the log shows an Information line matching "Speech detection ... region(s)" and a "Transcript cleanup ..." line, both with numeric counts only, never transcript text. The imported ~2-minute silent WAV produces a `Complete` transcript with zero segments. After removing the model, the completion status line ends with "silence skipping unavailable: silence detection model is not installed."
+
+Subjective check: the kept "Thank you" reads naturally in context and the transcript no longer shows the repeated/silence-hallucination artefacts described in [transcription.md](transcription.md#silence-detection-and-cleanup).
+
+Record: segment count before/after the silent lead-in, confirmation "Thank you" was kept, longest run of identical consecutive segments, log line text (counts only), silent-import segment count, post-removal status line text, PASS/FAIL.
 
 ### T1 — Native inference and source merge [BLOCKING]
 

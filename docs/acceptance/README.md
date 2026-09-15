@@ -2,10 +2,10 @@
 
 This directory holds the committed, human-reviewed record for each release gate. It contains text and measurements only.
 
-The active consolidated gate is `0.4.0-beta.1.md`, which supersedes the unrun `0.3.0-beta.1.md`
-(checkpoint 9 is a strict addition to checkpoints 7, 8, and 8b's scope). The unrun `0.1.0-beta.1.md`
-and `0.2.0-beta.1.md` records are retained as superseded history; none of their results may be
-inferred or copied forward as passed.
+The active consolidated gate is `0.5.0-beta.1.md`, which supersedes the unrun `0.4.0-beta.1.md`
+(checkpoint 10 is a strict addition to checkpoints 7, 8, 8b, and 9's scope). The unrun
+`0.1.0-beta.1.md`, `0.2.0-beta.1.md`, `0.3.0-beta.1.md`, and `0.4.0-beta.1.md` records are retained
+as superseded history; none of their results may be inferred or copied forward as passed.
 
 1. Build, install, or extract the exact artifact under test and record its commit SHA and checksum.
 2. Copy `TEMPLATE.md` to a version-specific record.

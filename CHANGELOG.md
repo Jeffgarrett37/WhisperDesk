@@ -7,6 +7,12 @@ All notable user-visible changes to WhisperDesk are documented here.
 ### Added
 
 - Transcript tab: a completed recording now has **Recording** and **Transcript** tabs (`Ctrl+T` opens the Transcript tab directly). The transcript fills the window with a centred reading column, colour-coded speaker labels, a right-hand panel for Speakers/Segments display mode, show-timestamps, font size, and speaker renaming, and a compact playback bar. Search matches and seeks scroll the matching paragraph or segment into view. Two new settings persist across restarts: transcript reading font size (12-24, default 15) and whether timestamps are shown on each paragraph/segment (default on). Finishing a fresh transcription now jumps straight to the Transcript tab.
+- Silence-gated transcription: an optional, explicitly downloaded Silero VAD model (**Download silence detection model** / **Remove silence detection model** on the completed-recording transcription card, ~0.9 MB) detects speech regions before Whisper runs, so Whisper only transcribes audio the VAD actually heard speech in. When the model is not installed, transcription still runs, ungated, and the completion status says "silence skipping unavailable: silence detection model is not installed."
+- Transcript cleanup: after Whisper, every track's segments pass through a pure post-filter that drops sub-100ms timestamp-token stubs, exact-duplicate echoes, runs of 3+ identical consecutive segments (repetition loops), and a small set of silence-hallucination phrases (`thank you`, `you`, etc.) — the last only where the VAD confirmed no speech, so a genuinely spoken "Thank you" is never removed on text alone.
+
+### Changed
+
+- Whisper now runs with `.WithNoContext()`, so one window's hallucinated text can no longer condition (and poison) the next window's decoding — the direct fix for the 148-repeat loops the owner observed on a real recording.
 
 ### Fixed
 

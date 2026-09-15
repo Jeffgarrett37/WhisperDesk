@@ -5,6 +5,7 @@ using WhisperDesk.Core.Models;
 using WhisperDesk.Transcription.Acceleration;
 using WhisperDesk.Transcription.Models;
 using WhisperDesk.Transcription.Speakers;
+using WhisperDesk.Transcription.Speech;
 
 namespace WhisperDesk.Transcription;
 
@@ -15,8 +16,12 @@ public sealed class WhisperNetTranscriptionEngine(
     IAccelerationManager acceleration,
     INativeLogBridge nativeLogBridge,
     ISpeakerDiarizer speakerDiarizer,
+    ISpeechModelManager speechModelManager,
+    ISpeechDetector speechDetector,
     ILogger<WhisperNetTranscriptionEngine> logger) : ITranscriptionEngine
 {
+    private const int SpeechSampleRate = 16_000;
+
     public Task<Transcript> TranscribeAsync(
         TranscriptionRequest request,
         IProgress<TranscriptionProgress>? progress = null,
@@ -101,8 +106,59 @@ public sealed class WhisperNetTranscriptionEngine(
                         cancellationToken).ConfigureAwait(false);
 
                     var resolvedThreadCount = acceleration.ResolveThreadCount(request.ThreadCount);
+
+                    // Raw VAD spans (for the TranscriptCleaner blocklist below, which needs to know
+                    // exactly where the VAD heard speech) and the padded/merged/capped regions actually
+                    // fed to Whisper. Both stay null when the model is not installed or detection fails,
+                    // which is the ungated fallback: transcribe the whole track as before.
+                    IReadOnlyList<SpeechSpan>? rawSpeechSpans = null;
+                    IReadOnlyList<SpeechSpan>? speechRegions = null;
+                    if (speechModelManager.IsInstalled)
+                    {
+                        progress?.Report(new TranscriptionProgress(
+                            index + 1,
+                            tracks.Count,
+                            track.Source,
+                            TimeSpan.Zero,
+                            prepared.Duration,
+                            $"Detecting speech in {GetSourceLabel(track.Source)} audio"));
+
+                        try
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            var detected = await speechDetector.DetectAsync(prepared.FilePath, resolvedThreadCount, cancellationToken)
+                                .ConfigureAwait(false);
+                            var regions = SpeechRegions.Build(detected, prepared.Duration, SpeechRegionOptions.Default);
+                            var speechSeconds = detected.Sum(span => span.Duration.TotalSeconds);
+                            logger.LogInformation(
+                                "Speech detection for {Source} in recording {RecordingId}: {RegionCount} region(s), {SpeechSeconds:F1}/{TrackSeconds:F1} speech second(s)",
+                                track.Source,
+                                request.RecordingId,
+                                regions.Count,
+                                speechSeconds,
+                                prepared.Duration.TotalSeconds);
+                            rawSpeechSpans = detected;
+                            speechRegions = regions;
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            throw;
+                        }
+                        catch (Exception exception)
+                        {
+                            var error = $"{GetSourceLabel(track.Source)} speech detection failed: {exception.Message}";
+                            errors.Add(error);
+                            logger.LogWarning(
+                                exception,
+                                "Speech detection failed for source {Source} in recording {RecordingId}; transcribing ungated",
+                                track.Source,
+                                request.RecordingId);
+                        }
+                    }
+
                     var builder = factory.CreateBuilder()
-                        .WithThreads(resolvedThreadCount);
+                        .WithThreads(resolvedThreadCount)
+                        .WithNoContext();
                     if (string.Equals(request.Language, "auto", StringComparison.OrdinalIgnoreCase))
                     {
                         builder.WithLanguageDetection();
@@ -120,39 +176,109 @@ public sealed class WhisperNetTranscriptionEngine(
                     // and crash the process. DisposeAsync waits for the native call to observe the abort
                     // first, so use it here.
                     await using var processor = builder.Build();
-                    await using var audio = File.OpenRead(prepared.FilePath);
-                    await foreach (var segment in processor.ProcessAsync(audio, cancellationToken).ConfigureAwait(false))
+                    if (speechRegions is not null)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        var text = segment.Text.Trim();
-                        if (text.Length == 0)
+                        if (speechRegions.Count == 0)
                         {
-                            continue;
+                            logger.LogInformation(
+                                "No speech detected for {Source} in recording {RecordingId}; zero segments produced",
+                                track.Source,
+                                request.RecordingId);
                         }
-
-                        trackSegments.Add(new TranscriptSegment
+                        else
                         {
-                            Id = Guid.NewGuid().ToString("N"),
-                            Source = track.Source,
-                            Start = segment.Start,
-                            End = segment.End,
-                            OriginalText = text,
-                            Text = text,
-                            SpeakerId = track.Source == TranscriptSource.You ? "you" : null,
-                        });
-                        progress?.Report(new TranscriptionProgress(
-                            index + 1,
-                            tracks.Count,
-                            track.Source,
-                            segment.End,
-                            prepared.Duration,
-                            $"Transcribing {GetSourceLabel(track.Source)} audio"));
+                            // Loaded once per track and left to go out of scope (this `if` block) before
+                            // the diarization step below runs, so peak memory stays bounded to one track's
+                            // worth of 16 kHz mono float samples at a time.
+                            var samples = Mono16kSamples.Read(prepared.FilePath);
+                            foreach (var region in speechRegions)
+                            {
+                                cancellationToken.ThrowIfCancellationRequested();
+                                var startSample = Math.Clamp((int)Math.Round(region.Start.TotalSeconds * SpeechSampleRate), 0, samples.Length);
+                                var lengthSamples = Math.Clamp((int)Math.Round(region.Duration.TotalSeconds * SpeechSampleRate), 0, samples.Length - startSample);
+                                if (lengthSamples <= 0)
+                                {
+                                    continue;
+                                }
+
+                                await foreach (var segment in processor.ProcessAsync(samples.AsMemory(startSample, lengthSamples), cancellationToken).ConfigureAwait(false))
+                                {
+                                    cancellationToken.ThrowIfCancellationRequested();
+                                    var text = segment.Text.Trim();
+                                    if (text.Length == 0)
+                                    {
+                                        continue;
+                                    }
+
+                                    var absoluteEnd = region.Start + segment.End;
+                                    trackSegments.Add(new TranscriptSegment
+                                    {
+                                        Id = Guid.NewGuid().ToString("N"),
+                                        Source = track.Source,
+                                        Start = region.Start + segment.Start,
+                                        End = absoluteEnd,
+                                        OriginalText = text,
+                                        Text = text,
+                                        SpeakerId = track.Source == TranscriptSource.You ? "you" : null,
+                                    });
+                                    progress?.Report(new TranscriptionProgress(
+                                        index + 1,
+                                        tracks.Count,
+                                        track.Source,
+                                        absoluteEnd,
+                                        prepared.Duration,
+                                        $"Transcribing {GetSourceLabel(track.Source)} audio"));
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        await using var audio = File.OpenRead(prepared.FilePath);
+                        await foreach (var segment in processor.ProcessAsync(audio, cancellationToken).ConfigureAwait(false))
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            var text = segment.Text.Trim();
+                            if (text.Length == 0)
+                            {
+                                continue;
+                            }
+
+                            trackSegments.Add(new TranscriptSegment
+                            {
+                                Id = Guid.NewGuid().ToString("N"),
+                                Source = track.Source,
+                                Start = segment.Start,
+                                End = segment.End,
+                                OriginalText = text,
+                                Text = text,
+                                SpeakerId = track.Source == TranscriptSource.You ? "you" : null,
+                            });
+                            progress?.Report(new TranscriptionProgress(
+                                index + 1,
+                                tracks.Count,
+                                track.Source,
+                                segment.End,
+                                prepared.Duration,
+                                $"Transcribing {GetSourceLabel(track.Source)} audio"));
+                        }
                     }
 
                     logger.LogInformation(
                         "Transcription source {Source} completed for recording {RecordingId}",
                         track.Source,
                         request.RecordingId);
+
+                    trackSegments = TranscriptCleaner.Clean(trackSegments, rawSpeechSpans, out var cleanReport).ToList();
+                    logger.LogInformation(
+                        "Transcript cleanup for {Source} in recording {RecordingId}: {Stubs} stub(s), {Duplicates} duplicate(s), {Repeats} repeat(s), {SilencePhrases} silence phrase(s) dropped ({TotalDropped} total)",
+                        track.Source,
+                        request.RecordingId,
+                        cleanReport.Stubs,
+                        cleanReport.Duplicates,
+                        cleanReport.Repeats,
+                        cleanReport.SilencePhrases,
+                        cleanReport.Dropped);
 
                     // Speaker identification runs after Whisper for this track and before `prepared`
                     // (the shared 16 kHz mono preprocessed file) is disposed at the end of this scope.

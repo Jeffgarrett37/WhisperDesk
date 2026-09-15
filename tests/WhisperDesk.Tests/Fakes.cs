@@ -12,6 +12,7 @@ using WhisperDesk.Transcription;
 using WhisperDesk.Transcription.Acceleration;
 using WhisperDesk.Transcription.Models;
 using WhisperDesk.Transcription.Speakers;
+using WhisperDesk.Transcription.Speech;
 using WhisperDesk.Update;
 
 namespace WhisperDesk.Tests;
@@ -344,6 +345,102 @@ internal sealed class StubSpeakerModelManager : ISpeakerModelManager
         DeleteCalls++;
         IsInstalled = false;
         return Task.CompletedTask;
+    }
+}
+
+internal sealed class StubSpeechModelManager : ISpeechModelManager
+{
+    public bool IsInstalled { get; set; }
+
+    public long ApproximateSizeBytes => 885_098;
+
+    public string ModelPath => "stub-ggml-silero-v5.1.2.bin";
+
+    public int DownloadCalls { get; private set; }
+
+    public int DeleteCalls { get; private set; }
+
+    public Task DownloadAsync(IProgress<ModelDownloadProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        DownloadCalls++;
+        progress?.Report(new ModelDownloadProgress(ApproximateSizeBytes, ApproximateSizeBytes));
+        IsInstalled = true;
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteAsync(CancellationToken cancellationToken = default)
+    {
+        DeleteCalls++;
+        IsInstalled = false;
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>
+/// A speech model manager test double whose <see cref="DownloadAsync"/> blocks until the test calls
+/// <see cref="Release"/>, mirroring <see cref="GatedDownloadModelManager"/>. Lets a test observe
+/// <c>IsBusy</c>-gated UI state (e.g. <c>CanDownloadSpeechModel</c>/<c>CanRemoveSpeechModel</c>)
+/// while a download is in flight.
+/// </summary>
+internal sealed class GatedDownloadSpeechModelManager : ISpeechModelManager
+{
+    private readonly TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public Task Started => started.Task;
+
+    public void Release() => release.TrySetResult();
+
+    public bool IsInstalled { get; private set; }
+
+    public long ApproximateSizeBytes => 885_098;
+
+    public string ModelPath => "gated-ggml-silero-v5.1.2.bin";
+
+    public async Task DownloadAsync(IProgress<ModelDownloadProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        started.TrySetResult();
+        await release.Task;
+        IsInstalled = true;
+    }
+
+    public Task DeleteAsync(CancellationToken cancellationToken = default)
+    {
+        IsInstalled = false;
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>
+/// A speech detector test double whose result is scripted per call via <see cref="Enqueue"/>. Never
+/// touches Whisper.net's native VAD or a real model.
+/// </summary>
+internal sealed class StubSpeechDetector : ISpeechDetector
+{
+    private readonly Queue<IReadOnlyList<SpeechSpan>> results = new();
+
+    public int CallCount { get; private set; }
+
+    public List<string> RequestedPaths { get; } = [];
+
+    public Exception? ThrowOnNextCall { get; set; }
+
+    public void Enqueue(IReadOnlyList<SpeechSpan> spans) => results.Enqueue(spans);
+
+    public Task<IReadOnlyList<SpeechSpan>> DetectAsync(
+        string preprocessedWavPath,
+        int threadCount,
+        CancellationToken cancellationToken = default)
+    {
+        CallCount++;
+        RequestedPaths.Add(preprocessedWavPath);
+        if (ThrowOnNextCall is { } exception)
+        {
+            ThrowOnNextCall = null;
+            throw exception;
+        }
+
+        return Task.FromResult(results.Count > 0 ? results.Dequeue() : (IReadOnlyList<SpeechSpan>)[]);
     }
 }
 

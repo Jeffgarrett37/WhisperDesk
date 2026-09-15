@@ -47,13 +47,19 @@ visible as installed only after an atomic rename.
 2. Original `mic.wav`, `computer.wav`, and `mix.wav` remain untouched.
 3. Each available source is copied through an NAudio preprocessing path to a temporary 16 kHz, mono, 16-bit PCM WAV.
 4. Microphone and computer tracks are processed sequentially to limit CPU/GPU memory pressure.
-5. Microphone segments are labeled `You`; loopback segments are labeled `Computer`.
-6. If speaker identification is enabled, it runs on the computer/imported track's preprocessed
-   audio right after Whisper for that track and before the temporary file is deleted (see "Speaker
-   identification" below).
-7. Segments are merged by their original shared timestamps. Overlap is preserved.
-8. `transcript.json` is saved atomically beside the recording metadata.
-9. Successful temporary files are removed. A process crash may leave `.transcription-work`; it is safe to remove when WhisperDesk is not transcribing.
+5. If the silence-detection model is installed, the track is scanned for speech regions and Whisper
+   runs once per region; otherwise Whisper runs over the whole track as before (see "Silence
+   detection and cleanup" below).
+6. Microphone segments are labeled `You`; loopback segments are labeled `Computer`.
+7. Each track's segments are passed through `TranscriptCleaner` to drop stub/duplicate/repeated/
+   silence-hallucination artefacts before speaker identification ever sees them (see "Silence
+   detection and cleanup" below).
+8. If speaker identification is enabled, it runs on the computer/imported track's cleaned segments
+   and preprocessed audio right after cleanup for that track and before the temporary file is
+   deleted (see "Speaker identification" below).
+9. Segments are merged by their original shared timestamps. Overlap is preserved.
+10. `transcript.json` is saved atomically beside the recording metadata.
+11. Successful temporary files are removed. A process crash may leave `.transcription-work`; it is safe to remove when WhisperDesk is not transcribing.
 
 Each transcript stores schema version 2 (recording ID, generation time, model, language, duration,
 status, errors, segments, and speakers). Every segment keeps both `originalText` and editable
@@ -67,6 +73,116 @@ when the id is null, or unknown to `Speakers` and inconsistent with the segment'
 and gets a new `Speaker N` entry created for it — this is how a freshly generated transcript's
 diarized ids (`imported-1`, `imported-2`, …), handed to this method with an empty `Speakers` list,
 become named speakers instead of collapsing onto the source default.
+
+## Silence detection and cleanup
+
+**Motivation**: Whisper hallucinates on non-speech audio. The owner's 2026-09-14 recording (32
+minutes, Large v3 Turbo) produced 828 segments, including 148 consecutive repeats of one sentence
+(`I'm happy to answer any questions.`) and roughly one `Thank you.` per 30-second silent window —
+whisper.cpp's own built-in no-speech skip (`no_speech_prob > 0.6 && avg_logprob < -1.0`) does not
+reliably catch this, because Whisper decodes `Thank you.` with high confidence. Checkpoint 10 adds a
+voice-activity-detection gate ahead of Whisper and a pure post-filter behind it. The feature is
+always on; there is no setting to disable it.
+
+### Silence-detection (VAD) model
+
+WhisperDesk uses the Silero VAD model that ships with Whisper.net 1.9.1
+(`WhisperVadFactory`/`ggml-silero-v5.1.2.bin`), managed by `SileroVadModelManager`
+(`src/WhisperDesk.Transcription/Speech/SileroVadModelManager.cs`), which mirrors
+`SpeakerModelManager`'s explicit/cancellable/`.part`-staged/SHA-256-verified download pattern.
+
+- **Path**: `%LOCALAPPDATA%\WhisperDesk\Models\vad\ggml-silero-v5.1.2.bin`.
+- **Source**: Hugging Face `ggml-org/whisper-vad`, pinned to commit
+  `9ffd54a1e1ee413ddf265af9913beaf518d1639b` (not `resolve/main`).
+- **Size**: 885,098 bytes.
+- **SHA-256**: `29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf` (verified 2026-09-15).
+- The model is optional and downloaded only after an explicit action: **Download silence detection
+  model** / **Remove silence detection model** buttons sit under the speaker-model buttons on the
+  completed-recording transcription card.
+- Whisper.net loads the model path through whisper.cpp's own UTF-8-aware marshalling, so (unlike
+  `SpeakerModelManager`'s sherpa-onnx models) no ANSI-path guard is needed.
+
+### Ungated fallback
+
+When the model is not installed, transcription runs exactly as before checkpoint 10: Whisper
+processes the whole track with no VAD gate, and the completion status line ends with "silence
+skipping unavailable: silence detection model is not installed." A VAD detection failure (for
+example, a corrupt model file) is treated as a track warning, not a track failure: it is logged, is
+added to the transcript's `errors`, and transcription falls back to the ungated path for that track,
+exactly like a diarization failure.
+
+### VAD parameters
+
+`SileroSpeechDetector` (`src/WhisperDesk.Transcription/Speech/SileroSpeechDetector.cs`) runs the
+model CPU-only (it is tiny, so this is kept independent of the Vulkan/CUDA acceleration state) with:
+
+| Parameter | Value |
+| --- | --- |
+| Threshold | 0.5 |
+| Minimum speech duration | 250 ms |
+| Minimum silence duration | 300 ms |
+| Speech padding | 200 ms |
+
+### Region building
+
+Raw VAD spans are turned into the regions actually fed to Whisper by the pure, unit-tested
+`SpeechRegions.Build` (`src/WhisperDesk.Transcription/Speech/SpeechRegions.cs`), using
+`SpeechRegionOptions.Default`:
+
+1. Each span is padded by **0.4 s** on both sides (clamped to the track's `[0, duration]` range).
+2. Padded spans whose gap is **less than 1.0 s** are merged into one region.
+3. Regions shorter than **0.5 s** are dropped.
+4. A region longer than **60 s** is split at its largest internal VAD gap (falling back to a hard
+   cut at 60 s when the contributing spans leave no internal gap), recursively, so progress stays
+   granular and a single runaway hallucination cannot span an entire track.
+
+These thresholds are constants, documented here so they can be tuned later without touching the
+call sites.
+
+### Whisper per region
+
+When the model is installed and detection succeeds, the engine loads the track's 16 kHz mono
+samples once (`Mono16kSamples.Read`, shared with `SherpaSpeakerDiarizer`) and calls
+`processor.ProcessAsync` once per region on the same `WhisperProcessor`, with `.WithNoContext()` set
+unconditionally on the builder. Because each region is a fresh call and no_context is set, no text
+context leaks from one region into the next — this is what stops the repetition loops, since each
+30-second-scale hallucination could previously condition the next window into repeating it. Segment
+timestamps are offset by the region's start so they stay absolute. A track with zero speech regions
+legitimately produces zero segments and the track is still reported `Complete`. When the model is
+not installed or detection fails, Whisper still gets `.WithNoContext()`, but runs over the whole
+track via the original `ProcessAsync(Stream)` path.
+
+The Serilog line `Speech detection for {Source} in recording {RecordingId}: {RegionCount} region(s),
+{SpeechSeconds}/{TrackSeconds} speech second(s)` is logged once per track when detection runs;
+numbers only, never transcript text.
+
+### Cleanup rules
+
+After Whisper produces a track's segments (gated or not), the pure, unit-tested
+`TranscriptCleaner.Clean` (`src/WhisperDesk.Transcription/Speech/TranscriptCleaner.cs`) applies four
+rules in order, each seeing only what the earlier rules kept, before `SpeakerAssigner.Assign` runs —
+so a hallucinated segment never receives a speaker id or shifts `computer-N`/`imported-N` numbering:
+
+1. **Stub removal** — drop segments shorter than **100 ms** (timestamp-token artefacts, e.g. a
+   duplicate `4.5 and 8.` a few milliseconds after the real one).
+2. **Exact-duplicate removal** — drop a segment whose normalized text equals the previous kept
+   segment's and whose `Start` is within **250 ms** of that segment's `End`.
+3. **Repetition collapse** — for a run of **3 or more** consecutive segments with identical
+   normalized text (case/punctuation/whitespace-insensitive), keep the first and drop the rest. Real
+   speech essentially never repeats the same sentence three-plus times back-to-back with nothing in
+   between; the observed loops were 39-148 segments long.
+4. **Silence-phrase blocklist** — drop a segment whose normalized text is one of a small fixed set
+   (`thank you`, `thanks`, `you`, `thanks for watching`, `subtitles by the amara.org community`,
+   `bye`, or empty text) **only when** VAD spans are available for the track **and** no VAD span
+   overlaps that segment — i.e. the VAD heard no speech there. This is the load-bearing invariant: a
+   real "Thank you." spoken during a VAD-confirmed speech region is never removed on text alone, and
+   with no VAD available at all (model not installed, or detection failed) the blocklist does not
+   apply.
+
+Drop counts (never the text) are logged once per track:
+`Transcript cleanup for {Source} in recording {RecordingId}: {Stubs} stub(s), {Duplicates}
+duplicate(s), {Repeats} repeat(s), {SilencePhrases} silence phrase(s) dropped ({TotalDropped}
+total)`.
 
 ## Speaker identification
 

@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
-using NAudio.Wave;
 using SherpaOnnx;
 
 namespace WhisperDesk.Transcription.Speakers;
@@ -74,7 +73,7 @@ public sealed class SherpaSpeakerDiarizer(ISpeakerModelManager models, ILogger<S
         IProgress<double>? progress,
         CancellationToken cancellationToken)
     {
-        var samples = ReadMono16kSamples(wav16kMonoPath);
+        var samples = Speech.Mono16kSamples.Read(wav16kMonoPath);
         cancellationToken.ThrowIfCancellationRequested();
 
         var chunks = AudioChunker.Build(samples.Length, SampleRate);
@@ -328,35 +327,6 @@ public sealed class SherpaSpeakerDiarizer(ISpeakerModelManager models, ILogger<S
         NumThreads = 1,
         Provider = "cpu",
     };
-
-    /// <summary>
-    /// Reads an entire 16 kHz mono PCM16 WAV file into one float array. Bounded but linear: roughly
-    /// 230 MB per hour of audio (16,000 samples/s x 4 bytes/float x 3,600 s), documented in
-    /// docs/transcription.md. Chunking happens after this read; sherpa-onnx itself has no
-    /// incremental-file entry point.
-    /// </summary>
-    private static float[] ReadMono16kSamples(string wavPath)
-    {
-        using var reader = new WaveFileReader(wavPath);
-        if (reader.WaveFormat.SampleRate != 16_000 || reader.WaveFormat.Channels != 1)
-        {
-            throw new InvalidOperationException(
-                $"Speaker diarization requires 16 kHz mono audio; got {reader.WaveFormat.SampleRate} Hz, {reader.WaveFormat.Channels} channel(s).");
-        }
-
-        var sampleProvider = reader.ToSampleProvider();
-        var bytesPerSample = reader.WaveFormat.BitsPerSample / 8;
-        var totalSamples = checked((int)(reader.Length / bytesPerSample));
-        var samples = new float[totalSamples];
-        var offset = 0;
-        int read;
-        while (offset < samples.Length && (read = sampleProvider.Read(samples.AsSpan(offset))) > 0)
-        {
-            offset += read;
-        }
-
-        return offset == samples.Length ? samples : samples[..offset];
-    }
 
     private sealed record ChunkSpeakerRecord(float[] Embedding, List<SpeakerSpan> Spans, double SpeechSeconds);
 }

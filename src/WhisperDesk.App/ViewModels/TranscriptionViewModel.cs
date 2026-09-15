@@ -10,6 +10,7 @@ using WhisperDesk.Transcription;
 using WhisperDesk.Transcription.Acceleration;
 using WhisperDesk.Transcription.Models;
 using WhisperDesk.Transcription.Speakers;
+using WhisperDesk.Transcription.Speech;
 
 namespace WhisperDesk.App.ViewModels;
 
@@ -23,6 +24,7 @@ public partial class TranscriptionViewModel(
     IClipboardService clipboardService,
     IAccelerationManager accelerationManager,
     ISpeakerModelManager speakerModelManager,
+    ISpeechModelManager speechModelManager,
     ILogger<TranscriptionViewModel> logger) : ObservableObject, IDisposable
 {
     private CancellationTokenSource? transcriptionOperation;
@@ -180,6 +182,16 @@ public partial class TranscriptionViewModel(
     public bool CanDownloadSpeakerModels => !AreSpeakerModelsInstalled && !IsBusy;
 
     public bool CanRemoveSpeakerModels => AreSpeakerModelsInstalled && !IsBusy;
+
+    public bool IsSpeechModelInstalled => speechModelManager.IsInstalled;
+
+    public string SpeechModelStateLabel => IsSpeechModelInstalled
+        ? "Silence detection model installed"
+        : $"Silence detection model not installed · {FormatBytes(speechModelManager.ApproximateSizeBytes)}";
+
+    public bool CanDownloadSpeechModel => !IsSpeechModelInstalled && !IsBusy;
+
+    public bool CanRemoveSpeechModel => IsSpeechModelInstalled && !IsBusy;
 
     /// <summary>The inverse of <see cref="IsSpeakerView"/>, for the Segments panel's Visibility binding.</summary>
     public bool IsSegmentsView => !IsSpeakerView;
@@ -353,6 +365,61 @@ public partial class TranscriptionViewModel(
     }
 
     [RelayCommand]
+    private async Task DownloadSpeechModelAsync()
+    {
+        if (!CanDownloadSpeechModel)
+        {
+            return;
+        }
+
+        downloadOperation = new CancellationTokenSource();
+        IsDownloading = true;
+        IsProgressIndeterminate = true;
+        ProgressValue = 0;
+        ErrorMessage = null;
+        StatusMessage = "Downloading silence detection model…";
+        NotifyDerivedProperties();
+
+        try
+        {
+            var progress = new Progress<ModelDownloadProgress>(CreateDownloadProgressHandler("silence detection model"));
+            await speechModelManager.DownloadAsync(progress, downloadOperation.Token);
+            StatusMessage = "Silence detection model installed.";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusMessage = "Silence detection model download canceled.";
+        }
+        catch (Exception exception)
+        {
+            ErrorMessage = $"Silence detection model download failed: {exception.Message}";
+            StatusMessage = "Silence detection model download failed. You can retry.";
+            logger.LogError(exception, "Silence detection model download failed");
+        }
+        finally
+        {
+            downloadOperation.Dispose();
+            downloadOperation = null;
+            IsDownloading = false;
+            IsProgressIndeterminate = false;
+            NotifyDerivedProperties();
+        }
+    }
+
+    [RelayCommand]
+    private async Task RemoveSpeechModelAsync()
+    {
+        if (!CanRemoveSpeechModel)
+        {
+            return;
+        }
+
+        await speechModelManager.DeleteAsync();
+        StatusMessage = "Silence detection model removed.";
+        NotifyDerivedProperties();
+    }
+
+    [RelayCommand]
     private void AddSpeaker()
     {
         if (Transcript is null)
@@ -433,6 +500,7 @@ public partial class TranscriptionViewModel(
                 ? ResolveSourcePath(recording.DirectoryPath, metadata.ComputerAudio.File)
                 : null;
             var speakerModelsMissing = IdentifySpeakers && !speakerModelManager.IsInstalled;
+            var speechModelMissing = !speechModelManager.IsInstalled;
             var request = new TranscriptionRequest(
                 recordingId,
                 recordingDirectory,
@@ -479,6 +547,11 @@ public partial class TranscriptionViewModel(
                     {
                         StatusMessage += $" · Only {found} of {ExpectedSpeakerCount} expected speakers could be told apart.";
                     }
+                }
+
+                if (speechModelMissing)
+                {
+                    StatusMessage += " · silence skipping unavailable: silence detection model is not installed.";
                 }
 
                 ErrorMessage = generated.Errors.Count == 0 ? null : string.Join(Environment.NewLine, generated.Errors);
@@ -778,6 +851,10 @@ public partial class TranscriptionViewModel(
         OnPropertyChanged(nameof(SpeakerModelsStateLabel));
         OnPropertyChanged(nameof(CanDownloadSpeakerModels));
         OnPropertyChanged(nameof(CanRemoveSpeakerModels));
+        OnPropertyChanged(nameof(IsSpeechModelInstalled));
+        OnPropertyChanged(nameof(SpeechModelStateLabel));
+        OnPropertyChanged(nameof(CanDownloadSpeechModel));
+        OnPropertyChanged(nameof(CanRemoveSpeechModel));
     }
 
     private Action<ModelDownloadProgress> CreateDownloadProgressHandler(string displayName) => value =>

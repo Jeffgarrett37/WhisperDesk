@@ -130,6 +130,7 @@ public sealed class TranscriptionViewModelTests
             new ThrowingClipboardService(),
             new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
             new StubSpeakerModelManager(),
+            new StubSpeechModelManager(),
             NullLogger<TranscriptionViewModel>.Instance);
         await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
         await viewModel.TranscribeCommand.ExecuteAsync(null);
@@ -262,6 +263,7 @@ public sealed class TranscriptionViewModelTests
             new FakeClipboardService(),
             new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
             new StubSpeakerModelManager(),
+            new StubSpeechModelManager(),
             NullLogger<TranscriptionViewModel>.Instance);
         var raisedCount = 0;
         viewModel.TranscriptionCompleted += (_, _) => raisedCount++;
@@ -305,6 +307,7 @@ public sealed class TranscriptionViewModelTests
         var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
         var recording = await Fixture.CreateRecordingAsync(storage, "No speaker models");
         var speakerModels = new StubSpeakerModelManager { IsInstalled = false };
+        var speechModel = new StubSpeechModelManager { IsInstalled = true };
         var engine = new CapturingTranscriptionEngine();
         var viewModel = new TranscriptionViewModel(
             new StubModelManager(),
@@ -316,6 +319,7 @@ public sealed class TranscriptionViewModelTests
             new FakeClipboardService(),
             new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
             speakerModels,
+            speechModel,
             NullLogger<TranscriptionViewModel>.Instance);
         await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
         viewModel.IdentifySpeakers = true;
@@ -372,6 +376,7 @@ public sealed class TranscriptionViewModelTests
             new FakeClipboardService(),
             new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
             new StubSpeakerModelManager(),
+            new StubSpeechModelManager(),
             NullLogger<TranscriptionViewModel>.Instance);
 
         await viewModel.LoadRecordingAsync(recordingA, TranscriptionModel.SmallEn, "auto");
@@ -429,6 +434,7 @@ public sealed class TranscriptionViewModelTests
             new FakeClipboardService(),
             new WhisperAccelerationManager(paths),
             new StubSpeakerModelManager(),
+            new StubSpeechModelManager(),
             NullLogger<TranscriptionViewModel>.Instance);
 
         await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
@@ -518,6 +524,7 @@ public sealed class TranscriptionViewModelTests
             new FakeClipboardService(),
             new WhisperAccelerationManager(paths),
             new StubSpeakerModelManager(),
+            new StubSpeechModelManager(),
             NullLogger<TranscriptionViewModel>.Instance);
 
         await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
@@ -601,6 +608,7 @@ public sealed class TranscriptionViewModelTests
             new FakeClipboardService(),
             new WhisperAccelerationManager(paths),
             new StubSpeakerModelManager(),
+            new StubSpeechModelManager(),
             NullLogger<TranscriptionViewModel>.Instance);
 
         await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
@@ -640,6 +648,7 @@ public sealed class TranscriptionViewModelTests
             new FakeClipboardService(),
             new WhisperAccelerationManager(paths),
             new StubSpeakerModelManager(),
+            new StubSpeechModelManager(),
             NullLogger<TranscriptionViewModel>.Instance);
 
         await viewModel.LoadRecordingAsync(recordingA, TranscriptionModel.TinyEn, "auto");
@@ -683,6 +692,7 @@ public sealed class TranscriptionViewModelTests
             new FakeClipboardService(),
             new WhisperAccelerationManager(paths),
             new StubSpeakerModelManager(),
+            new StubSpeechModelManager(),
             NullLogger<TranscriptionViewModel>.Instance);
 
         await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
@@ -702,6 +712,135 @@ public sealed class TranscriptionViewModelTests
             "Transcription canceled. Speaker identification is finishing its current chunk in the background; its result is discarded.",
             viewModel.StatusMessage);
 
+        viewModel.Dispose();
+    }
+
+    [Fact]
+    public async Task DownloadSpeechModel_WhileInFlight_DisablesDownloadAndRemove_ThenInstalls()
+    {
+        using var temporary = new TemporaryDirectory();
+        var speechModel = new GatedDownloadSpeechModelManager();
+        var viewModel = new TranscriptionViewModel(
+            new StubModelManager(),
+            new StubTranscriptionEngine(),
+            new TranscriptRepository(),
+            new TranscriptExporter(),
+            new FakePlaybackService(),
+            new FakeDesktopDialogService(),
+            new FakeClipboardService(),
+            new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
+            new StubSpeakerModelManager(),
+            speechModel,
+            NullLogger<TranscriptionViewModel>.Instance);
+
+        Assert.True(viewModel.CanDownloadSpeechModel);
+        Assert.False(viewModel.CanRemoveSpeechModel);
+        Assert.Contains("not installed", viewModel.SpeechModelStateLabel, StringComparison.Ordinal);
+
+        var download = viewModel.DownloadSpeechModelCommand.ExecuteAsync(null);
+        await speechModel.Started;
+
+        Assert.True(viewModel.IsBusy);
+        Assert.False(viewModel.CanDownloadSpeechModel);
+        Assert.False(viewModel.CanRemoveSpeechModel);
+
+        speechModel.Release();
+        await download;
+
+        Assert.True(viewModel.IsSpeechModelInstalled);
+        Assert.False(viewModel.CanDownloadSpeechModel);
+        Assert.True(viewModel.CanRemoveSpeechModel);
+        Assert.Equal("Silence detection model installed.", viewModel.StatusMessage);
+        Assert.Equal("Silence detection model installed", viewModel.SpeechModelStateLabel);
+        viewModel.Dispose();
+    }
+
+    [Fact]
+    public async Task RemoveSpeechModelCommand_CallsDeleteAsync_AndUpdatesState()
+    {
+        using var temporary = new TemporaryDirectory();
+        var speechModel = new StubSpeechModelManager { IsInstalled = true };
+        var viewModel = new TranscriptionViewModel(
+            new StubModelManager(),
+            new StubTranscriptionEngine(),
+            new TranscriptRepository(),
+            new TranscriptExporter(),
+            new FakePlaybackService(),
+            new FakeDesktopDialogService(),
+            new FakeClipboardService(),
+            new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
+            new StubSpeakerModelManager(),
+            speechModel,
+            NullLogger<TranscriptionViewModel>.Instance);
+
+        Assert.True(viewModel.CanRemoveSpeechModel);
+        Assert.False(viewModel.CanDownloadSpeechModel);
+
+        await viewModel.RemoveSpeechModelCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, speechModel.DeleteCalls);
+        Assert.False(viewModel.IsSpeechModelInstalled);
+        Assert.True(viewModel.CanDownloadSpeechModel);
+        Assert.False(viewModel.CanRemoveSpeechModel);
+        Assert.Equal("Silence detection model removed.", viewModel.StatusMessage);
+        viewModel.Dispose();
+    }
+
+    [Fact]
+    public async Task TranscribeAsync_SpeechModelMissing_AppendsSilenceSkippingSuffix()
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var recording = await Fixture.CreateRecordingAsync(storage, "No speech model");
+        var speechModel = new StubSpeechModelManager { IsInstalled = false };
+        var viewModel = new TranscriptionViewModel(
+            new StubModelManager(),
+            new StubTranscriptionEngine(),
+            new TranscriptRepository(),
+            new TranscriptExporter(),
+            new FakePlaybackService(),
+            new FakeDesktopDialogService(),
+            new FakeClipboardService(),
+            new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
+            new StubSpeakerModelManager(),
+            speechModel,
+            NullLogger<TranscriptionViewModel>.Instance);
+        await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
+
+        await viewModel.TranscribeCommand.ExecuteAsync(null);
+
+        Assert.EndsWith(
+            " · silence skipping unavailable: silence detection model is not installed.",
+            viewModel.StatusMessage,
+            StringComparison.Ordinal);
+        viewModel.Dispose();
+    }
+
+    [Fact]
+    public async Task TranscribeAsync_SpeechModelInstalled_DoesNotAppendSilenceSkippingSuffix()
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var recording = await Fixture.CreateRecordingAsync(storage, "Has speech model");
+        var speechModel = new StubSpeechModelManager { IsInstalled = true };
+        var viewModel = new TranscriptionViewModel(
+            new StubModelManager(),
+            new StubTranscriptionEngine(),
+            new TranscriptRepository(),
+            new TranscriptExporter(),
+            new FakePlaybackService(),
+            new FakeDesktopDialogService(),
+            new FakeClipboardService(),
+            new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
+            new StubSpeakerModelManager(),
+            speechModel,
+            NullLogger<TranscriptionViewModel>.Instance);
+        await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
+
+        await viewModel.TranscribeCommand.ExecuteAsync(null);
+
+        Assert.DoesNotContain("silence skipping unavailable", viewModel.StatusMessage, StringComparison.Ordinal);
+        Assert.Equal("Transcription complete", viewModel.StatusMessage);
         viewModel.Dispose();
     }
 
@@ -779,6 +918,7 @@ public sealed class TranscriptionViewModelTests
                 clipboard,
                 new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
                 new StubSpeakerModelManager(),
+                new StubSpeechModelManager(),
                 NullLogger<TranscriptionViewModel>.Instance);
 
             await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");

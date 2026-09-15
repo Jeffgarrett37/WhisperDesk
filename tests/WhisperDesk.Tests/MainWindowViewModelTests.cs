@@ -796,6 +796,7 @@ public sealed class MainWindowViewModelTests
                 clipboard,
                 new WhisperAccelerationManager(appDataPaths),
                 new StubSpeakerModelManager(),
+                new StubSpeechModelManager(),
                 NullLogger<TranscriptionViewModel>.Instance);
 
             var recordingService = new StubRecordingService();
@@ -858,6 +859,7 @@ public sealed class MainWindowViewModelTests
                 new FakeClipboardService(),
                 new WhisperAccelerationManager(new AppDataPaths(Temporary.Path)),
                 new StubSpeakerModelManager(),
+                new StubSpeechModelManager(),
                 NullLogger<TranscriptionViewModel>.Instance);
 
             return new MainWindowViewModel(

@@ -1,8 +1,8 @@
 # WhisperDesk Project Status
 
-Status date: 2026-09-14
+Status date: 2026-09-15
 
-Checkpoint 9 is implementation-complete for `0.4.0-beta.1`: recording tags and a universal library search across recording names and transcript text, on top of checkpoints 8 and 8b (`0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view, made chunk-parallel and promptly cancellable) and checkpoint 7 (`0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager). The owner explicitly authorized all four checkpoints ahead of the unrun `0.1.0-beta.1` gate. The consolidated gate (`docs/acceptance/0.4.0-beta.1.md`, superseding `0.3.0-beta.1.md`) has not been run and no release tag exists. Use `git rev-parse HEAD` for the exact checked-out HEAD.
+Checkpoint 10 is implementation-complete for `0.5.0-beta.1`: silence-gated transcription and hallucination cleanup, on top of checkpoint 9 (`0.4.0-beta.1`: recording tags and a universal library search across recording names and transcript text), checkpoints 8 and 8b (`0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view, made chunk-parallel and promptly cancellable), and checkpoint 7 (`0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager). The owner explicitly authorized all five checkpoints ahead of the unrun `0.1.0-beta.1` gate. The consolidated gate (`docs/acceptance/0.5.0-beta.1.md`, superseding `0.4.0-beta.1.md`) has not been run and no release tag exists. Use `git rev-parse HEAD` for the exact checked-out HEAD.
 
 Branch: `main`
 
@@ -541,6 +541,104 @@ executable; no other UI-automation tool was available. This is left to the owner
 row **T9 — Transcript tab reading view [BLOCKING]**, added to `docs/manual-test-plan.md` and to
 `docs/acceptance/0.4.0-beta.1.md`/`TEMPLATE.md` as `NOT RUN`.
 
+### Checkpoint 10 — silence-gated transcription and hallucination cleanup (0.5.0-beta.1)
+
+Status: Implementation complete; consolidated manual gate NOT RUN (2026-09-15)
+
+The owner's 2026-09-14 recording (32 minutes, Large v3 Turbo, 828 segments) showed Whisper
+hallucinating on non-speech audio in three ways, all present in its `transcript.json`: roughly one
+`Thank you.` per 30-second silent window on each track (44x on the microphone track, plus dozens more
+on the computer track), a 148-segment run of `I'm happy to answer any questions.` and a 99-segment
+run of `I think it's a little bit more.` (each window's decoding was conditioned on the previous
+window's text, so one bad window poisoned the next), and 49 sub-100ms stub duplicates immediately
+after real segments (timestamp-token artefacts). None of this is a new bug in this codebase; it is
+whisper.cpp's own built-in no-speech skip (`no_speech_prob > 0.6 && avg_logprob < -1.0`) failing to
+fire because Whisper decodes phrases like "Thank you." with high confidence.
+
+- Added an optional, explicitly downloaded Silero VAD model
+  (`src/WhisperDesk.Transcription/Speech/SileroVadModelManager.cs`, implementing the new
+  `ISpeechModelManager`) at `%LOCALAPPDATA%\WhisperDesk\Models\vad\ggml-silero-v5.1.2.bin` (885,098
+  bytes, Hugging Face `ggml-org/whisper-vad` pinned to commit
+  `9ffd54a1e1ee413ddf265af9913beaf518d1639b`, SHA-256 verified 2026-09-15), mirroring
+  `SpeakerModelManager`'s explicit/cancellable/`.part`-staged/atomic-rename pattern. The behavior is
+  always on when the model is installed, with no setting to disable it; when it is not installed,
+  transcription runs ungated exactly as before and the completion status line ends with "silence
+  skipping unavailable: silence detection model is not installed."
+- Added `ISpeechDetector`/`SileroSpeechDetector.cs`, which runs the bundled Whisper.net 1.9.1 Silero
+  VAD (`WhisperVadFactory`) CPU-only (threshold 0.5, minimum speech 250 ms, minimum silence 300 ms,
+  200 ms padding) over each track's preprocessed 16 kHz mono audio, and the pure, unit-tested
+  `SpeechRegions.Build` (`SpeechRegions.cs`), which pads (0.4 s), merges (gap < 1.0 s), drops
+  short regions (< 0.5 s), and splits long regions (> 60 s, at the largest internal VAD gap) to turn
+  raw VAD spans into the regions actually fed to Whisper. `Mono16kSamples.cs` extracts the
+  whole-track float-array loader shared by `SileroSpeechDetector` and `SherpaSpeakerDiarizer` (the
+  latter's own copy was removed in favor of the shared helper).
+- `WhisperNetTranscriptionEngine`'s per-track loop now detects speech first (when the model is
+  installed), builds `.WithNoContext()` unconditionally into the Whisper builder (stopping one
+  window's hallucinated text from conditioning the next — the direct fix for the 148/99-segment
+  repetition loops), and processes each speech region as its own `ProcessAsync` call on the same
+  processor with segment timestamps offset back to the track's absolute time. A VAD detection
+  failure (e.g. a corrupt model file) is a track warning, not a track failure: it is logged, added to
+  the transcript's `errors`, and the track falls back to the original whole-track ungated path,
+  exactly like a diarization failure. A track with zero speech regions legitimately produces zero
+  segments and is still reported `Complete`.
+- Added the pure, unit-tested `TranscriptCleaner.Clean` (`TranscriptCleaner.cs`), applied to every
+  track's segments (gated or not) before `SpeakerAssigner.Assign` so a hallucination can never
+  receive a speaker id or shift `computer-N`/`imported-N` numbering. Four rules run in order: drop
+  sub-100ms stubs; drop an exact-duplicate segment within 250 ms of the prior kept segment; collapse
+  a run of 3+ consecutive identical-text segments to its first member; and drop a segment whose
+  normalized text is in a small fixed silence-phrase set (`thank you`, `thanks`, `you`, `thanks for
+  watching`, `subtitles by the amara.org community`, `bye`, empty) but **only** where VAD spans are
+  available for the track and none overlap the segment — the load-bearing invariant that a real
+  "Thank you." spoken during a VAD-confirmed speech region, or on a track with no VAD data at all, is
+  never removed on text alone. Both the speech-detection line
+  (`Speech detection for {Source} in recording {RecordingId}: {RegionCount} region(s),
+  {SpeechSeconds}/{TrackSeconds} speech second(s)`) and the cleanup line (`Transcript cleanup for
+  {Source} in recording {RecordingId}: {Stubs} stub(s), {Duplicates} duplicate(s), {Repeats}
+  repeat(s), {SilencePhrases} silence phrase(s) dropped ({TotalDropped} total)`) log numeric counts
+  only, never transcript text.
+- Added `TranscriptionViewModel` members mirroring the existing speaker-model UI shape
+  (`IsSpeechModelInstalled`, `SpeechModelStateLabel`, `CanDownloadSpeechModel`,
+  `CanRemoveSpeechModel`, `DownloadSpeechModelCommand`, `RemoveSpeechModelCommand`, sharing the
+  existing download-cancellation token) and appended the "silence skipping unavailable" suffix to the
+  completion status when the model is missing. `MainWindow.xaml` gained a state label plus
+  **Download silence detection model** / **Remove silence detection model** buttons under the
+  speaker-model buttons on the completed-recording transcription card, with
+  `AutomationProperties.Name` set and no code-behind logic. `App.xaml.cs` registered
+  `ISpeechModelManager`/`ISpeechDetector` next to the existing `ISpeakerModelManager`.
+- Bumped the canonical version in `Directory.Build.props` to `0.5.0-beta.1` (the sole version
+  source); updated `docs/transcription.md` (new "Silence detection and cleanup" section and revised
+  pipeline-overview steps: preprocess → speech detection → Whisper per region → cleanup → speaker
+  identification → merge), `docs/manual-test-plan.md` (new blocking rows **M4 — Silence-detection
+  model download, hash verification, and removal** and **T10 — Silence gating and repetition
+  cleanup**), `docs/acceptance/0.5.0-beta.1.md` (new consolidated record, superseding
+  `0.4.0-beta.1.md`, carrying every prior row forward as `NOT RUN` plus M4/T10), `docs/acceptance/README.md`,
+  `CHANGELOG.md`, `AGENTS.md`, `CLAUDE.md`, and `README.md`'s feature list.
+
+Validation (2026-09-15): Release x64 solution build was 0 warnings, 0 errors. Full test suite: 320
+passed, 0 failed, 0 skipped (30 new: 6 in `SileroVadModelManagerTests` — hash-mismatch cleanup,
+cancel-leaves-no-`.part`, delete removes stray `.part`, `IsInstalled`/`ApproximateSizeBytes`/
+`ModelPath` — using the same fake-`HttpMessageHandler` approach as `SpeakerModelManagerTests`; 8 in
+`SpeechRegionsTests` — empty input, padding clamps at 0/duration, gap merge threshold, minimum-region
+drop, maximum-region split at the largest internal gap and its hard-cut fallback, unsorted input,
+invalid spans ignored; 12 in `TranscriptCleanerTests` — each rule in isolation, rule ordering (stub
+removal changes what the duplicate check compares against), a genuine "Thank you." inside VAD-detected
+speech surviving, a "Thank you." outside speech being dropped, the blocklist being skipped entirely
+with no VAD spans, report counts, order preservation, and non-mutation of surviving segments; 4 in
+`TranscriptionViewModelTests` — download/remove command enablement during `IsBusy`, and the
+completion-status suffix appearing only when the stub speech model manager reports not installed).
+`git diff --check` reported no whitespace errors.
+
+Not yet done and explicitly not claimed as passed: the real-model check the plan calls for (download
+the silence-detection model in-app, re-transcribe the owner's real 2026-09-14 recording, and compare
+segment/repeat counts against the existing `transcript.json`) has **not** been run in this pass — it
+requires the actual model download and native Whisper inference, which this documentation/version
+pass did not perform. No controlled WPF startup/shutdown smoke test was run for this pass either,
+even though `App.xaml.cs`/`MainWindow.xaml` changed, because that check belongs to whichever pass
+last touches the DI/XAML code; it is still owed before this checkpoint can be considered
+smoke-tested. Manual-test-plan rows **M4** and **T10** (and every previously NOT RUN row, including
+M3/T5/T6/T7/T8/T9/L1-L3) remain `NOT RUN` in `docs/acceptance/0.5.0-beta.1.md` and need a human
+operator using the real UI and real hardware.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -561,13 +659,15 @@ row **T9 — Transcript tab reading view [BLOCKING]**, added to `docs/manual-tes
 - Acceptance-gate tooling: objective recording verification, privacy-limited evidence collection, and a commit-tied markdown record are ready for a human operator.
 - Local, offline speaker identification (sherpa-onnx) on the computer/imported track after Whisper, chunk-parallel across the configured thread count and promptly cancellable, with editable speaker names, a speaker-grouped paragraph view alongside the existing segment view, per-segment reassignment, and speaker-aware exports/copy — all wired into the WPF UI.
 - Free-form recording tags (add/remove chips on the completed-recording card, persisted in `recording.json`) and any-of tag filter chips in the library sidebar; a universal library search that matches recording names or transcript text, showing a match count and snippet per row and carrying the query into the transcript view's highlight/Prev/Next/seek when a hit is opened, backed by an in-memory, fingerprint-invalidated transcript search index that is never persisted.
+- Silence-gated transcription: an optional, explicitly downloaded Silero VAD model (download/remove buttons on the completed-recording transcription card) detects speech regions ahead of Whisper, which then processes only those regions with `.WithNoContext()`; a pure post-filter afterward drops stub/duplicate/repeated/silence-hallucination segments (the last only where the VAD confirmed no speech). Ungated whole-track transcription remains the fallback, with a status message, when the model is not installed.
 
 ## What has actually been tested
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
 - Latest Release x64 solution build: 0 warnings, 0 errors (now also `-warnaserror` locally via `Directory.Build.props`).
-- Latest test run: 290 passed, 0 failed, 0 skipped (rerun 2026-09-14 after the transcript reading tab
-  feature; 280 before it, +10 — see that section above for names. Before that, 280 passed after the
+- Latest test run: 320 passed, 0 failed, 0 skipped (rerun 2026-09-15 after checkpoint 10's silence
+  detection/cleanup; 290 before it, +30 — see that section above for names. Before that, 290 passed
+  after the transcript reading tab feature; 280 before it, +10. Before that, 280 passed after the
   diarized-speaker-id fix and the speaker-rename hang fix; 275 before those fixes, +4 `EnsureConsistent`
   tests, +1 rename-refreshes-in-place test).
 - Tests cover state transitions; storage/settings; format conversion; a deterministic 60-second separated timeline; conservative mixing; transcript schema/serialization/corruption/status-probe; merge ordering/overlap/missing sources; model state/catalog/recommendations and download races; preprocessing/source preservation/cancellation; all transcript export formats; managed WAV and generated MP3 import; MP4 audio extraction without a managed video copy; recording rename/delete; interrupted-recording discovery and recovery; library search/sort; `TranscriptionViewModel`/`MainWindowViewModel`; acceleration backend order/thread selection/native-log filtering; CUDA pack hash/extraction/path safety/cleanup/version pin; SemVer parsing and §11 prerelease ordering; authenticated update selection/filtering/error handling; installer asset/hash verification and mismatch cleanup; DPAPI credential round-trip/overwrite/clear; settings/diagnostics credential exclusion; installer mutex/version safeguards; and the acceptance scripts against synthetic fixtures.
@@ -576,7 +676,7 @@ row **T9 — Transcript tab reading view [BLOCKING]**, added to `docs/manual-tes
 - Checkpoint-4 packaging: self-contained publish 210,589,835 bytes (200.83 MiB), portable ZIP 85,003,706 bytes (81.07 MiB), and unsigned Setup executable 58,661,099 bytes (55.94 MiB). The publish-time native Whisper loader probe succeeded, and the published executable opened a live `WhisperDesk` window and closed cleanly with no current Error/Fatal log entries. Native computer-use support was unavailable, so the Settings-pane click was not repeated against the published layout.
 - Earlier packaging validation (pre-review): Release x64 build completed with 0 warnings and 0 errors; all tests passed. An empirical NAudio 3.1.0 probe on the application TFM successfully started Media Foundation, encoded and decoded MP3, and encoded and decoded an audio-only MP4. The publish-time packaged-app probe loaded `Vulkan`. The self-contained publish measured 270,675,618 bytes (258.14 MiB), the portable ZIP 103,278,576 bytes (98.49 MiB), and the unsigned Setup executable 64,305,197 bytes (61.33 MiB). Controlled published-app startup/shutdown tests opened a live `WhisperDesk` window, closed with exit code 0, and produced 0 new Error/Fatal log entries.
 
-Not tested: the real tag-triggered publishing path, installer lifecycle or user-data survival, portable launch on a clean machine without the .NET Desktop Runtime, actual recording packets, microphone capture, system/process audio capture, long synchronization, playback through speakers, a real kill-mid-recording recovery run, real-world MP3/MP4 import, visual confirmation/screenshots of open dropdowns and live keyboard navigation (native app automation was unavailable in the validation environment), native CPU/GPU inference, transcription cancellation during real inference, a real CUDA-pack download/install/remove cycle, Vulkan adapter switching, or the authenticated update round-trip/silent upgrade. See the checkpoint 8 section above for what the real speaker-model download and diarization check against a real recording actually covered.
+Not tested: the real tag-triggered publishing path, installer lifecycle or user-data survival, portable launch on a clean machine without the .NET Desktop Runtime, actual recording packets, microphone capture, system/process audio capture, long synchronization, playback through speakers, a real kill-mid-recording recovery run, real-world MP3/MP4 import, visual confirmation/screenshots of open dropdowns and live keyboard navigation (native app automation was unavailable in the validation environment), native CPU/GPU inference, transcription cancellation during real inference, a real CUDA-pack download/install/remove cycle, Vulkan adapter switching, the authenticated update round-trip/silent upgrade, or the silence-detection model download/re-transcription check against the owner's real 2026-09-14 recording. See the checkpoint 8 section above for what the real speaker-model download and diarization check against a real recording actually covered.
 
 ## Known bugs and limitations
 
@@ -591,6 +691,7 @@ Not tested: the real tag-triggered publishing path, installer lifecycle or user-
 - Startup logging uses `AssemblyInformationalVersion`, so prerelease text and source revision are retained.
 - Current Whisper.net documentation should be rechecked for Windows 10 CPU-runtime support during release validation; recording itself targets Windows 10 build 19041+.
 - Source builds remain framework-dependent, while checkpoint-4 release artifacts are self-contained. A clean-machine launch without an installed .NET Desktop Runtime is still a required manual test.
+- No silence-detection model was downloaded and no real recording was re-transcribed through it in this environment; the VAD gating, region building, and cleanup rules are covered by unit tests against synthetic data only. Whether the gating and cleanup actually eliminate the owner's observed hallucination patterns on the real 2026-09-14 recording is unvalidated.
 
 ## Important technical decisions and rationale
 
@@ -617,10 +718,14 @@ Not tested: the real tag-triggered publishing path, installer lifecycle or user-
 - Tags live directly on `RecordingMetadata`/`recording.json` rather than a separate tag registry file or database, so tagging needs no new persistence mechanism, deleting a recording deletes its tags for free, and the tag vocabulary (union of existing tags plus seeded suggestions) is derived, not synchronized.
 - The transcript search index is in-memory and fingerprint-invalidated instead of a persisted engine like SQLite FTS: at personal-library scale (a home user's recordings, not a shared archive) an embedded full-text database is a native dependency and an extra file to keep consistent for no measurable benefit, while re-reading only changed `transcript.json` files on each refresh is cheap and trivially never goes stale. SQLite FTS is the documented upgrade path if a library ever exceeds a few thousand recordings.
 - Tag filtering is any-of (OR) rather than all-of (AND) because tags describe independent facets of a recording (kind, project, person) that a user is more likely to want to browse by any matching facet than to require every selected facet simultaneously; `RecordingLibraryQuery`'s tag parameter is a single line away from AND semantics if the owner later prefers that.
+- The silence-detection model is a separate optional download from the speaker models, matching the plan's "same pattern as speaker models" guidance, rather than folded into the Whisper model catalog, because it gates transcription itself (a pipeline behavior) rather than selecting a transcription engine variant; `ISpeechModelManager`/`ISpeechDetector` depend only on `WhisperDesk.Transcription.Models`, keeping the engine's speech-detection dependency as narrow as its speaker-diarization one.
+- The VAD gate always runs the whole preprocessed track through `WhisperVadFactory` up front (not incrementally per chunk) because the model and its native call are inexpensive relative to Whisper itself, and a single pass keeps `SpeechRegions.Build` a pure function over one complete span list instead of a streaming/stateful one.
+- `TranscriptCleaner.Clean` runs before `SpeakerAssigner.Assign`, not after, so a hallucinated segment can never receive a speaker id or shift `computer-N`/`imported-N` numbering for real segments that follow it — the same reasoning that already governs where stub/duplicate filtering happens relative to diarization.
+- The silence-phrase blocklist only fires where VAD spans exist and none overlap the segment, rather than by text pattern alone, specifically because the owner's own evidence includes a recording where "Thank you" needed to be both removed (during 3 minutes of digital silence) and kept (spoken once mid-recording); text alone cannot distinguish these, but VAD-confirmed silence can.
 
 ## Exact next milestone
 
-Checkpoint 9 is implementation-complete for `0.4.0-beta.1`. Run the consolidated human gate in `docs/manual-test-plan.md` (including the new L1–L3 tag/search rows) and fill `docs/acceptance/0.4.0-beta.1.md` (which supersedes `0.3.0-beta.1.md` and covers checkpoints 7, 8, 8b, and 9). Do not create or push any tag until every blocking row passes and the owner explicitly authorizes the release tag.
+Checkpoint 10 is implementation-complete for `0.5.0-beta.1`. Run the consolidated human gate in `docs/manual-test-plan.md` (including the new M4/T10 silence-detection rows) and fill `docs/acceptance/0.5.0-beta.1.md` (which supersedes `0.4.0-beta.1.md` and covers checkpoints 7, 8, 8b, 9, and 10). The real-model check called for in the checkpoint 10 plan — download the silence-detection model in-app, re-transcribe the owner's real 2026-09-14 recording, and compare segment/repeat counts against the existing `transcript.json` — is also still owed and is not a substitute for the full manual gate. Do not create or push any tag until every blocking row passes and the owner explicitly authorizes the release tag.
 
 ## Build, run, and test commands
 

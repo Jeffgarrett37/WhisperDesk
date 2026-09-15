@@ -13,7 +13,7 @@ It follows a record-first workflow: capture reliable, source-separated audio fir
 - Rename a recording, or delete it after a confirmation prompt.
 - Import WAV, MP3, MP4, M4A, MOV, AAC, WMA, or FLAC media into the managed recording library; video imports extract audio only.
 - Play completed recordings, click a transcript timestamp to seek playback.
-- Run local post-recording transcription with separately labeled `You` and `Computer` segments.
+- Run local post-recording transcription with separately labeled `You` and `Computer` segments; an optional, explicitly downloaded silence-detection model gates transcription to detected speech and a built-in cleanup pass removes hallucinated stubs, duplicates, repetition loops, and silence-window phrases.
 - Use bundled Vulkan acceleration (with CPU fallback), or optionally install the local CUDA 13 runtime pack.
 - Manage the expanded Whisper model catalog with download sizes, installed state, recommendations, Turbo, and curated quantized variants.
 - Check and install authenticated private-repository releases from inside Settings; startup checks are opt-in and off by default.
