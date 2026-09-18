@@ -37,29 +37,3 @@ jobs:
           name: test-results
           path: TestResults
           retention-days: 7
-
-  package:
-    needs: build-test
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-
-      - name: Install Inno Setup when needed
-        shell: pwsh
-        run: ./scripts/ensure-inno-setup.ps1
-
-      - name: Build distribution artifacts
-        shell: pwsh
-        run: ./scripts/build-installer.ps1
-
-      - name: Upload distribution artifacts
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
-        with:
-          name: WhisperDesk-win-x64
-          path: artifacts/dist/*
-          retention-days: 7
