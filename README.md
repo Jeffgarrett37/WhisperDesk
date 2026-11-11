@@ -39,10 +39,10 @@ It follows a record-first workflow: capture reliable, source-separated audio fir
 
 ## Installation
 
-The current installable target is `0.3.0-beta.1` because the consolidated physical-hardware and manual acceptance gate has not yet run. When the release is published, choose one of these self-contained x64 assets:
+The current release is `0.5.0-beta.1`, published as a prerelease on this private repository's Releases page. Choose one of these self-contained x64 assets:
 
-- `WhisperDesk-Setup-0.3.0-beta.1.exe` — per-user installer with a Start Menu shortcut and optional desktop shortcut. It requires no administrator elevation.
-- `WhisperDesk-0.3.0-beta.1-win-x64-portable.zip` — extract the entire folder and run `WhisperDesk.App.exe`; no separate .NET runtime is required.
+- `WhisperDesk-Setup-0.5.0-beta.1.exe` — per-user installer with a Start Menu shortcut and optional desktop shortcut. It requires no administrator elevation.
+- `WhisperDesk-0.5.0-beta.1-win-x64-portable.zip` — extract the entire folder and run `WhisperDesk.App.exe`; no separate .NET runtime is required.
 
 The beta is unsigned and may show a Windows SmartScreen warning. Uninstalling the application deliberately preserves recordings, transcripts, downloaded models, settings, and logs under `%LOCALAPPDATA%\WhisperDesk`.
 

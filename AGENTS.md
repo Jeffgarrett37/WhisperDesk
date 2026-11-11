@@ -10,7 +10,7 @@ WhisperDesk is a native x64 Windows recorder with optional local, post-recording
 - Do not add cloud transcription, accounts, telemetry, analytics, a local web server, Electron, or a WebView-based primary UI.
 - Do not replace the working WASAPI recording pipeline merely for style or architectural preference.
 - Preserve microphone and computer source separation and their shared real-world timeline.
-- The current release target is `0.5.0-beta.1` until the consolidated real-hardware/manual acceptance gate succeeds.
+- `0.5.0-beta.1` is released. The consolidated real-hardware/manual acceptance gate remains unrun; the owner waived it on 2026-11-11.
 - Do not add an open-source license without explicit owner authorization.
 
 ## Architecture
