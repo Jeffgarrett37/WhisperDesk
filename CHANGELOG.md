@@ -4,6 +4,10 @@ All notable user-visible changes to WhisperDesk are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Recording failed to start with **No channel conversion from 4 to 2 channels** on machines whose microphone or output device reports more than two capture channels (a four-channel laptop microphone array, or a surround endpoint captured through loopback). Such a source is now folded down to the stereo working format — using the device's speaker layout where it declares one (dropping the LFE), and averaging the channels where it does not. A device whose sample container still cannot be decoded now disables just that one source, with the reason recorded, instead of failing the whole recording.
+
 ## [0.5.0-beta.1] - 2026-11-11
 
 ### Added

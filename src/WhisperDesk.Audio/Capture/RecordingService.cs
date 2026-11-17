@@ -273,6 +273,7 @@ public sealed class RecordingService(
                     request.Microphone.FriendlyName,
                     request.Microphone.Id,
                     recorder.WaveFormat);
+                LogChannelFoldDown("Microphone", recorder.WaveFormat, writer);
                 return new CaptureSource(
                     CaptureSourceKind.Microphone,
                     "Microphone",
@@ -288,7 +289,7 @@ public sealed class RecordingService(
                 throw;
             }
         }
-        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or System.Runtime.InteropServices.COMException)
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or NotSupportedException or System.Runtime.InteropServices.COMException)
         {
             var message = $"Microphone unavailable: {exception.Message}";
             metadata.Errors.Add(message);
@@ -349,6 +350,7 @@ public sealed class RecordingService(
                 var writer = new RealtimeSourceWriter(recorder.WaveFormat, paths.ComputerFile);
                 metadata.ComputerAudio.File = Path.GetFileName(paths.ComputerFile);
                 metadata.ComputerAudio.RecordedFormat = ToMetadata(RealtimeSourceWriter.WorkingFormat);
+                LogChannelFoldDown("Computer audio", recorder.WaveFormat, writer);
                 return new CaptureSource(
                     CaptureSourceKind.Computer,
                     "Computer audio",
@@ -366,7 +368,7 @@ public sealed class RecordingService(
                 throw;
             }
         }
-        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or System.Runtime.InteropServices.COMException)
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or NotSupportedException or System.Runtime.InteropServices.COMException)
         {
             device?.Dispose();
             var message = $"Computer audio unavailable: {exception.Message}";
@@ -375,6 +377,20 @@ public sealed class RecordingService(
             Volatile.Write(ref status, message);
             return null;
         }
+    }
+
+    private void LogChannelFoldDown(string sourceName, WaveFormat captureFormat, RealtimeSourceWriter writer)
+    {
+        if (captureFormat.Channels <= RealtimeSourceWriter.Channels)
+        {
+            return;
+        }
+
+        logger.LogInformation(
+            "{SourceName} reports {ChannelCount} capture channels; folding down to {MixerInputFormat} before the stereo working format",
+            sourceName,
+            captureFormat.Channels,
+            writer.MixerInputFormat);
     }
 
     private void ReportSourceIssue(string message, Exception? exception)

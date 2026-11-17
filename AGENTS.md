@@ -29,6 +29,7 @@ Dependency injection uses `Microsoft.Extensions.Hosting`. Local structured logs 
 - Do not reintroduce obsolete `WasapiLoopbackCapture` or record-all-then-filter process capture.
 - Persisted working format is 48 kHz, stereo, 32-bit IEEE float.
 - Each enabled source owns an NAudio.Extras `RealtimeCaptureMixer`/`CaptureMixerInput` with bounded buffering.
+- `CaptureMixerInput` adapts only a matching channel count or mono-to-stereo, so a source wider than stereo (four-channel microphone arrays, surround loopback endpoints) must be folded down by `CaptureChannelDownmixer` before it reaches the mixer. Keep the mask-based surround weights unnormalised and the unmasked fallback averaged; see `PROJECT_STATUS.md` for why.
 - A shared `Stopwatch` paces both writers. Missing loopback packets become silence, so a 60-second session produces approximately 60-second source tracks.
 - Do not base synchronization solely on WASAPI QPC timestamps; real drivers can report inconsistent packet timestamps.
 - Capture callbacks must never wait on WPF. UI metering polls immutable progress at about 25 FPS.

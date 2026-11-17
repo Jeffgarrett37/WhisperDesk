@@ -639,6 +639,48 @@ smoke-tested. Manual-test-plan rows **M4** and **T10** (and every previously NOT
 M3/T5/T6/T7/T8/T9/L1-L3) remain `NOT RUN` in `docs/acceptance/0.5.0-beta.1.md` and need a human
 operator using the real UI and real hardware.
 
+### Post-checkpoint-10 fix: multi-channel capture devices (2026-11-17)
+
+Status: Fixed in code and covered by unit tests; NOT verified against a real four-channel device.
+
+The owner's work laptop failed the moment **Record** was pressed, with `No channel conversion from 4
+to 2 channels`. That message comes from NAudio.Extras itself (confirmed by inspecting the shipped
+`NAudio.Extras.dll` strings and reproduced in a unit test): `CaptureMixerInput` adapts only a
+matching channel count or mono-to-stereo, so handing it the raw capture format of anything wider
+threw a `NotSupportedException` inside `RealtimeSourceWriter`'s constructor. A four-channel WASAPI
+mix format is normal for a laptop microphone array, and a surround render endpoint captured through
+loopback would have failed the same way. Because `NotSupportedException` was not in the per-source
+`catch` filters of `TryCreateMicrophone`/`TryCreateComputerAudioAsync`, the whole start aborted
+instead of degrading to the one source that could still open.
+
+- Added `src/WhisperDesk.Audio/Capture/CaptureChannelDownmixer.cs`: a per-source fold-down of any
+  capture format wider than stereo into 32-bit IEEE float stereo at the source's own sample rate,
+  leaving the mixer with nothing but its usual resampling. It decodes 32-bit IEEE float and
+  16/24/32-bit integer PCM containers, carries a packet that ends mid-frame over to the next packet
+  rather than skewing every later channel, and clamps the result to +/-1.
+- Fold-down weights: when the format is a `WaveFormatExtensible` whose channel mask is non-zero and
+  whose set-bit count matches the channel count (and which has a front pair), each speaker position
+  folds onto the front pair at conventional coefficients (front 1.0, centre and surrounds -3 dB, LFE
+  dropped so it cannot become rumble on both sides) and the weights are deliberately **not**
+  normalised — stereo content through a surround endpoint leaves the back channels silent, and
+  normalising would make that recording several dB quieter than the same material on a stereo
+  endpoint. Without a usable mask the channels are unlabelled (a microphone array's raw capsules,
+  typically all carrying the same voice), so they are averaged, which holds unity gain where summing
+  four correlated capsules would clip.
+- `RealtimeSourceWriter` now adds its mixer input in the folded-down format and exposes
+  `MixerInputFormat`; `RecordingService` logs the fold-down once per source and now also treats
+  `NotSupportedException` as a per-source failure, so one unusable device leaves the other source
+  recording and writes the reason into `recording.json`.
+- 19 new tests in `tests/WhisperDesk.Tests/CaptureChannelDownmixerTests.cs` cover the quad and 5.1
+  layouts, the unmasked averaging fallback, a mask that disagrees with the channel count, 16- and
+  24-bit PCM scaling and sign extension, mid-frame packet splits, sub-frame packets, clamping,
+  non-finite samples, the unsupported-container error, and - as a regression record - that
+  `CaptureMixerInput` rejects a four-channel source while accepting this fold-down of it.
+
+Not verified: no four-channel or surround capture device was available here, so the fix has not been
+exercised against real hardware. The owner's work laptop pressing **Record** successfully is the
+real check.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -665,7 +707,8 @@ operator using the real UI and real hardware.
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
 - Latest Release x64 solution build: 0 warnings, 0 errors (now also `-warnaserror` locally via `Directory.Build.props`).
-- Latest test run: 320 passed, 0 failed, 0 skipped (rerun 2026-09-15 after checkpoint 10's silence
+- Latest test run: 339 passed, 0 failed, 0 skipped (rerun 2026-11-17 after the multi-channel capture
+  fold-down fix; 320 before it, +19 - see that section above. Before that, 320 after checkpoint 10's silence
   detection/cleanup; 290 before it, +30 — see that section above for names. Before that, 290 passed
   after the transcript reading tab feature; 280 before it, +10. Before that, 280 passed after the
   diarized-speaker-id fix and the speaker-rename hang fix; 275 before those fixes, +4 `EnsureConsistent`
@@ -676,7 +719,7 @@ operator using the real UI and real hardware.
 - Checkpoint-4 packaging: self-contained publish 210,589,835 bytes (200.83 MiB), portable ZIP 85,003,706 bytes (81.07 MiB), and unsigned Setup executable 58,661,099 bytes (55.94 MiB). The publish-time native Whisper loader probe succeeded, and the published executable opened a live `WhisperDesk` window and closed cleanly with no current Error/Fatal log entries. Native computer-use support was unavailable, so the Settings-pane click was not repeated against the published layout.
 - Earlier packaging validation (pre-review): Release x64 build completed with 0 warnings and 0 errors; all tests passed. An empirical NAudio 3.1.0 probe on the application TFM successfully started Media Foundation, encoded and decoded MP3, and encoded and decoded an audio-only MP4. The publish-time packaged-app probe loaded `Vulkan`. The self-contained publish measured 270,675,618 bytes (258.14 MiB), the portable ZIP 103,278,576 bytes (98.49 MiB), and the unsigned Setup executable 64,305,197 bytes (61.33 MiB). Controlled published-app startup/shutdown tests opened a live `WhisperDesk` window, closed with exit code 0, and produced 0 new Error/Fatal log entries.
 
-Not tested: the real tag-triggered publishing path, installer lifecycle or user-data survival, portable launch on a clean machine without the .NET Desktop Runtime, actual recording packets, microphone capture, system/process audio capture, long synchronization, playback through speakers, a real kill-mid-recording recovery run, real-world MP3/MP4 import, visual confirmation/screenshots of open dropdowns and live keyboard navigation (native app automation was unavailable in the validation environment), native CPU/GPU inference, transcription cancellation during real inference, a real CUDA-pack download/install/remove cycle, Vulkan adapter switching, the authenticated update round-trip/silent upgrade, or the silence-detection model download/re-transcription check against the owner's real 2026-09-14 recording. See the checkpoint 8 section above for what the real speaker-model download and diarization check against a real recording actually covered.
+Not tested: the real tag-triggered publishing path, installer lifecycle or user-data survival, portable launch on a clean machine without the .NET Desktop Runtime, actual recording packets, microphone capture, system/process audio capture, long synchronization, playback through speakers, a real kill-mid-recording recovery run, real-world MP3/MP4 import, visual confirmation/screenshots of open dropdowns and live keyboard navigation (native app automation was unavailable in the validation environment), native CPU/GPU inference, transcription cancellation during real inference, a real CUDA-pack download/install/remove cycle, Vulkan adapter switching, the authenticated update round-trip/silent upgrade, or the silence-detection model download/re-transcription check against the owner's real 2026-09-14 recording, or capture from a four-channel/surround device (the stereo fold-down added on 2026-11-17 is covered by unit tests only). See the checkpoint 8 section above for what the real speaker-model download and diarization check against a real recording actually covered.
 
 ## Known bugs and limitations
 
@@ -685,6 +728,7 @@ Not tested: the real tag-triggered publishing path, installer lifecycle or user-
 - The packaged native probe loaded Vulkan on this machine, but no real audio was transcribed. GPU device-index switching and CUDA operation remain unvalidated; the CUDA Toolkit is not installed on this machine.
 - The updater is covered against deterministic fake HTTP responses only. No real GitHub token was saved and no private release check, asset download, or installer handoff was performed.
 - Real hardware capture and long-duration synchronization are not tested in this environment. Do not claim they pass.
+- No device reporting more than two capture channels was available here, so `CaptureChannelDownmixer` is validated against synthetic packets only. Whether the owner's four-channel work-laptop microphone array now records successfully is unverified.
 - Crash recovery (`WavHeaderRepair` + `RecordingRecoveryService`) is covered by automated tests but has not been exercised against a real process kill mid-capture in this environment.
 - The single-instance guard and window-placement restore are exercised only by the automated smoke test, not across a reboot or a physically disconnected monitor.
 - Release automation exists and its manual dry-run path completed successfully. The real release tag and permanent release assets do not exist yet; the tag-triggered publishing path remains unexercised until acceptance testing passes.

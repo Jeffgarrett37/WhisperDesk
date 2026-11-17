@@ -12,6 +12,10 @@ Select **Refresh** after reconnecting the device. WhisperDesk does not silently 
 
 Per-process loopback requires Windows 10 build 19041 or later. Refresh the application list and choose a visible top-level application. Some applications split work across processes; WhisperDesk includes the chosen process tree.
 
+## Recording fails with a channel-conversion error
+
+Older builds could not start on a device that reports more than two capture channels (a four-channel laptop microphone array, or a surround output captured through loopback) and showed `No channel conversion from 4 to 2 channels`. Current builds fold such a source down to the stereo working format automatically; the fold-down is noted in the log. If a channel or format error still appears, the log line for that source names its capture format, and the source can be forced to stereo in **Windows Settings -> System -> Sound**: open the device's properties, then under **Format** (or **Advanced -> Default format**) choose a 2-channel, 48000 Hz option.
+
 ## A recording completed with warnings
 
 Open **Settings → Storage & diagnostics → Logs → Open folder** and inspect the newest JSON log (or browse to `%LOCALAPPDATA%\WhisperDesk\Logs`). Source failures are isolated where possible so already-written audio is preserved.

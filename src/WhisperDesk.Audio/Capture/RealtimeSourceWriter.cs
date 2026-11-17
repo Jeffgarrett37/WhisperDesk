@@ -17,15 +17,21 @@ internal sealed class RealtimeSourceWriter : IDisposable
     private readonly float[] silence = new float[SampleRate * Channels / 10];
     private readonly PeakTrackingSampleProvider meter;
     private readonly int bufferPressureThresholdFrames;
+    private readonly CaptureChannelDownmixer? downmixer;
     private bool disposed;
     private int bufferPressureDetected;
 
     public RealtimeSourceWriter(WaveFormat sourceFormat, string filePath)
     {
+        // A source wider than the stereo working format (a four-channel microphone array, a
+        // surround endpoint captured through loopback) is folded down here: the mixer input
+        // only adapts a matching channel count or mono-to-stereo.
+        downmixer = CaptureChannelDownmixer.IsRequired(sourceFormat) ? new CaptureChannelDownmixer(sourceFormat) : null;
+        MixerInputFormat = downmixer?.OutputFormat ?? sourceFormat;
         timelineAnchor = mixer.AddInput(TargetFormat, bufferDuration: TimeSpan.FromSeconds(1));
         PeakTrackingSampleProvider? createdMeter = null;
         sourceInput = mixer.AddInput(
-            sourceFormat,
+            MixerInputFormat,
             provider => createdMeter = new PeakTrackingSampleProvider(provider),
             TimeSpan.FromSeconds(4));
         meter = createdMeter ?? throw new InvalidOperationException("The source meter could not be created.");
@@ -34,6 +40,12 @@ internal sealed class RealtimeSourceWriter : IDisposable
     }
 
     public static WaveFormat WorkingFormat => TargetFormat;
+
+    /// <summary>
+    /// The format actually fed to the mixer input: the capture format itself, or the stereo
+    /// fold-down of it when the source is wider than the working format.
+    /// </summary>
+    public WaveFormat MixerInputFormat { get; }
 
     public long FramesWritten { get; private set; }
 
@@ -48,6 +60,16 @@ internal sealed class RealtimeSourceWriter : IDisposable
 
     public void AddSamples(ReadOnlySpan<byte> samples)
     {
+        if (downmixer is not null)
+        {
+            samples = downmixer.Convert(samples);
+            if (samples.IsEmpty)
+            {
+                // A packet that did not even hold one whole frame is carried over, not dropped.
+                return;
+            }
+        }
+
         sourceInput.AddSamples(samples);
         if (sourceInput.BufferedFrames >= bufferPressureThresholdFrames)
         {
