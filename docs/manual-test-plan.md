@@ -164,6 +164,18 @@ Subjective check: The unavailable state prevents an accidental wrong-device reco
 
 Record: saved/displayed IDs and names, PASS/FAIL.
 
+### S6 — Capture device wider than stereo [BLOCKING]
+
+Preconditions: A microphone or output endpoint whose Windows format reports more than two channels (a four-channel laptop microphone array, or a surround render endpoint). Confirm the channel count in **Windows Settings -> System -> Sound** before starting.
+
+Steps: Select that device, record about 30 seconds of speech, and stop.
+
+Objective check: recording starts with no channel-conversion error; the newest log records the fold-down line and the device's capture channel count; `.\scripts\verify-recording.ps1` reports the expected duration and a non-silent enabled source; the source WAV is 48 kHz stereo float.
+
+Subjective check: Speech is intelligible, at a sane level, and not obviously phase-cancelled or one-sided.
+
+Record: device name and reported channel count, logged capture format, verifier numbers, PASS/FAIL.
+
 ## Transcription acceleration
 
 ### X1 — Automatic GPU backend selection [BLOCKING]

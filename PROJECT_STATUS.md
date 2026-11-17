@@ -1,8 +1,8 @@
 # WhisperDesk Project Status
 
-Status date: 2026-09-15
+Status date: 2026-11-17
 
-Checkpoint 10 is implementation-complete for `0.5.0-beta.1`: silence-gated transcription and hallucination cleanup, on top of checkpoint 9 (`0.4.0-beta.1`: recording tags and a universal library search across recording names and transcript text), checkpoints 8 and 8b (`0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view, made chunk-parallel and promptly cancellable), and checkpoint 7 (`0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager). The owner explicitly authorized all five checkpoints ahead of the unrun `0.1.0-beta.1` gate. The consolidated gate (`docs/acceptance/0.5.0-beta.1.md`, superseding `0.4.0-beta.1.md`) has not been run and no release tag exists. Use `git rev-parse HEAD` for the exact checked-out HEAD.
+Checkpoint 10 is implementation-complete for `0.5.0-beta.1`: silence-gated transcription and hallucination cleanup, on top of checkpoint 9 (`0.4.0-beta.1`: recording tags and a universal library search across recording names and transcript text), checkpoints 8 and 8b (`0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view, made chunk-parallel and promptly cancellable), and checkpoint 7 (`0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager). The owner explicitly authorized all five checkpoints ahead of the unrun `0.1.0-beta.1` gate. `0.5.1-beta.1` adds the capture fold-down for devices wider than stereo (see the post-checkpoint-10 fix section below). The consolidated gate (`docs/acceptance/0.5.1-beta.1.md`, superseding `0.5.0-beta.1.md`, adding row S6) has not been run; the owner waived it on 2026-11-11 and authorized the `v0.5.0-beta.1` and `v0.5.1-beta.1` tags on those terms, so both tags exist with the gate unrun. Use `git rev-parse HEAD` for the exact checked-out HEAD.
 
 Branch: `main`
 
@@ -679,7 +679,10 @@ instead of degrading to the one source that could still open.
 
 Not verified: no four-channel or surround capture device was available here, so the fix has not been
 exercised against real hardware. The owner's work laptop pressing **Record** successfully is the
-real check.
+real check, recorded as manual-test-plan row **S6**.
+
+Released as `0.5.1-beta.1` (tag `v0.5.1-beta.1`) on 2026-11-17 at the owner's explicit request, with
+the consolidated gate still waived and unrun.
 
 ## What currently works
 
@@ -769,7 +772,7 @@ Not tested: the real tag-triggered publishing path, installer lifecycle or user-
 
 ## Exact next milestone
 
-Checkpoint 10 is implementation-complete for `0.5.0-beta.1`. Run the consolidated human gate in `docs/manual-test-plan.md` (including the new M4/T10 silence-detection rows) and fill `docs/acceptance/0.5.0-beta.1.md` (which supersedes `0.4.0-beta.1.md` and covers checkpoints 7, 8, 8b, 9, and 10). The real-model check called for in the checkpoint 10 plan — download the silence-detection model in-app, re-transcribe the owner's real 2026-09-14 recording, and compare segment/repeat counts against the existing `transcript.json` — is also still owed and is not a substitute for the full manual gate. Do not create or push any tag until every blocking row passes and the owner explicitly authorizes the release tag.
+`0.5.1-beta.1` is released (tag `v0.5.1-beta.1`), so the next milestone is evidence, not code. Run the consolidated human gate in `docs/manual-test-plan.md` and fill `docs/acceptance/0.5.1-beta.1.md` (which supersedes `0.5.0-beta.1.md` and covers checkpoints 7, 8, 8b, 9, and 10 plus row S6). Two checks are specifically owed: row **S6** on the owner's four-channel work-laptop microphone array, which is the only real proof of the 0.5.1 fold-down fix, and the checkpoint 10 real-model check — download the silence-detection model in-app, re-transcribe the owner's real 2026-09-14 recording, and compare segment/repeat counts against the existing `transcript.json`. Neither substitutes for the full manual gate. Tags themselves no longer block on the gate: the owner waived it and authorized the existing tags. Any further tag still needs the owner's explicit authorization.
 
 ## Build, run, and test commands
 
