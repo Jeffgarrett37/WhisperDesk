@@ -60,6 +60,13 @@ public partial class TranscriptSegmentViewModel : ObservableObject
     /// <summary>Raised when this segment is reassigned to a different speaker, so the parent can rebuild <see cref="SpeakerTurnViewModel"/> grouping.</summary>
     public event EventHandler? SpeakerChanged;
 
+    /// <summary>
+    /// Re-reads <see cref="TranscriptSegment.Text"/> into <see cref="Text"/>. Called by the parent
+    /// after something other than this view model wrote the segment's text — a reading-view
+    /// paragraph edit distributed back over its segments, or a find/replace run.
+    /// </summary>
+    public void RefreshTextFromModel() => Text = Segment.Text;
+
     /// <summary>Called by the parent when a speaker this segment references is renamed, since <see cref="SpeakerName"/> and <see cref="SpeakerColorIndex"/> are not themselves observable state.</summary>
     public void RefreshSpeakerName()
     {

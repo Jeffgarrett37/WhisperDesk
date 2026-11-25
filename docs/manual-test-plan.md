@@ -364,6 +364,18 @@ Subjective check: the kept "Thank you" reads naturally in context and the transc
 
 Record: segment count before/after the silent lead-in, confirmation "Thank you" was kept, longest run of identical consecutive segments, log line text (counts only), silent-import segment count, post-removal status line text, PASS/FAIL.
 
+### T11 — Transcript editing and find/replace [BLOCKING]
+
+Preconditions: Open a recording that already has a saved transcript with at least two speakers, on the Transcript tab.
+
+Steps: In the **Speakers** view, click into a paragraph, correct a misspelled word, and click elsewhere so the paragraph loses focus. Switch to the **Segments** view and confirm the correction landed on the segment that held the word and that the other segments are unchanged. Switch back, click a timestamp near the edit, and confirm playback still seeks to the right place. Now type a word that occurs several times into the search box, type a replacement, and select **Replace** once, then **Replace all**. Clear the replacement box, search for a name or number you want removed, and select **Replace all** with the replacement empty. Select **Save edits**, switch to another recording and back, then close and reopen WhisperDesk. Finally export SRT and inspect it, and open the recording's `transcript.json`.
+
+Objective check: the paragraph edit is confined to the segment that held the changed words; timestamps and speaker labels are unchanged by every edit; **Replace** changes one match and **Replace all** changes the rest, case-insensitively; an empty replacement removes the matched text; after **Save edits** every change survives both a recording switch and an application restart; `transcript.json` shows the edited `text` while each segment's `originalText` still holds Whisper's wording; the SRT export reflects the edits, has contiguous cue numbers, and contains no blank speaker-labelled cue.
+
+Subjective check: editing a paragraph in the reading view feels like editing a document rather than fighting a grid, and the Replace controls are discoverable next to the search box.
+
+Record: the kind of edit made (not the transcript text itself), replace counts reported in the status line, confirmation of persistence across restart, SRT cue numbering, PASS/FAIL.
+
 ### T1 — Native inference and source merge [BLOCKING]
 
 Preconditions: Install `small.en`; choose a real microphone-plus-computer recording with overlapping speech.

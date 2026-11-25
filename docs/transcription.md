@@ -338,6 +338,7 @@ boundaries and 3D-Speaker ERes2Net embeddings plus fast clustering group them in
   `%LOCALAPPDATA%\WhisperDesk\Models` sits under a path with characters the system ANSI code page
   cannot represent, `SpeakerModelManager` fails fast with a clear `InvalidOperationException`
   instead of letting the native call fail opaquely.
+- **Editing**: see "Transcript editing" below.
 - **Grouped view**: `TranscriptSpeakers.GroupIntoTurns` collapses consecutive same-speaker segments
   into one paragraph. This single function feeds the Speaker view, the copy commands, and the
   Text/Markdown exports, so all three always agree; SRT/VTT stay per-segment (subtitle cues need
@@ -352,3 +353,41 @@ contain filtered backend/device status but never transcript contents.
 
 Normal unit tests do not download models or run native inference. Real model downloads, GPU/CPU
 inference, and cancellation during real inference remain blocking manual acceptance tests.
+
+## Transcript editing
+
+Editing is manual, local, and never automatic. Nothing rewrites a transcript on its own.
+
+- **What an edit may change**: a segment's `text`, only. `originalText` keeps what Whisper produced,
+  `start`/`end` keep the timeline, and `speakerId` keeps the attribution, so an edited transcript
+  still seeks, still exports subtitles at the right times, and can still be audited against the
+  generated text. Editing never touches `mix.wav`, `mic.wav`, or `computer.wav`: redacting text does
+  not remove the spoken words from the recording.
+- **Where**: the Transcript tab. The Segments view edits one segment per row. The Speakers (reading)
+  view edits a whole paragraph, bound with `UpdateSourceTrigger=LostFocus` so it is committed once
+  when focus leaves the paragraph, not per keystroke.
+- **Paragraph write-back**: `TranscriptTextEditing.ApplyTurnEdit`
+  (`src/WhisperDesk.Transcription/TranscriptTextEditing.cs`) distributes an edited paragraph back
+  over the segments that produced it. It rebuilds the paragraph the way
+  `TranscriptSpeakers.GroupIntoTurns` does (each segment's text trimmed, blank segments skipped,
+  joined with one space), takes the single changed span between the common prefix and the common
+  suffix of the old and new paragraph, and maps that span back onto the segments it covers: the first
+  covered segment receives the replacement text, and any further covered segment is emptied. An edit
+  inside one segment therefore touches only that segment; only an edit that straddles a segment
+  boundary merges text into the earlier segment and empties the later one.
+- **Find and replace**: the toolbar's replacement box with **Replace** (current match) and
+  **Replace all**. `TranscriptTextEditing.Replace`/`ReplaceFirst` match with
+  `StringComparison.OrdinalIgnoreCase` — the same comparison the transcript view's highlighting and
+  the library-wide `TranscriptSearch` index use, so highlighting and replacement always agree — and
+  resume after each replacement, so a replacement containing the search text (`Jon` -> `Jonathan`)
+  cannot be matched again. An empty replacement deletes the matched text, which is how a name or a
+  number is redacted everywhere at once.
+- **Persistence**: edits live in memory until **Save edits**, which writes `transcript.json`
+  atomically through `TranscriptRepository`, sets `edited` when any segment text, speaker
+  assignment, or speaker name differs from what was generated, and raises `TranscriptSaved` so the
+  in-memory library search index is rebuilt for that recording. Switching recordings without saving
+  discards the edits.
+- **Exports after an edit**: all exports are formatted from the saved transcript, so they reflect
+  edits automatically. A segment an edit emptied is skipped by every format: the text and Markdown
+  formats drop it inside `GroupIntoTurns`, and SRT/VTT skip it explicitly rather than emit a
+  speaker-labelled blank cue (SRT cue numbers stay contiguous).

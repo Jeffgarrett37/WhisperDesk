@@ -1,8 +1,8 @@
 # WhisperDesk Project Status
 
-Status date: 2026-11-17
+Status date: 2026-11-25
 
-Checkpoint 10 is implementation-complete for `0.5.0-beta.1`: silence-gated transcription and hallucination cleanup, on top of checkpoint 9 (`0.4.0-beta.1`: recording tags and a universal library search across recording names and transcript text), checkpoints 8 and 8b (`0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view, made chunk-parallel and promptly cancellable), and checkpoint 7 (`0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager). The owner explicitly authorized all five checkpoints ahead of the unrun `0.1.0-beta.1` gate. `0.5.1-beta.1` adds the capture fold-down for devices wider than stereo (see the post-checkpoint-10 fix section below). The consolidated gate (`docs/acceptance/0.5.1-beta.1.md`, superseding `0.5.0-beta.1.md`, adding row S6) has not been run; the owner waived it on 2026-11-11 and authorized the `v0.5.0-beta.1` and `v0.5.1-beta.1` tags on those terms, so both tags exist with the gate unrun. Use `git rev-parse HEAD` for the exact checked-out HEAD.
+Checkpoint 10 is implementation-complete for `0.5.0-beta.1`: silence-gated transcription and hallucination cleanup, on top of checkpoint 9 (`0.4.0-beta.1`: recording tags and a universal library search across recording names and transcript text), checkpoints 8 and 8b (`0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view, made chunk-parallel and promptly cancellable), and checkpoint 7 (`0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager). The owner explicitly authorized all five checkpoints ahead of the unrun `0.1.0-beta.1` gate. `0.5.1-beta.1` adds the capture fold-down for devices wider than stereo (see the post-checkpoint-10 fix section below). The consolidated gate (`docs/acceptance/0.5.1-beta.1.md`, superseding `0.5.0-beta.1.md`, adding row S6) has not been run; the owner waived it on 2026-11-11 and authorized the `v0.5.0-beta.1` and `v0.5.1-beta.1` tags on those terms, so both tags exist with the gate unrun. Transcript editing in the reading view and find/replace landed after that (see the post-checkpoint-10 feature section below) and is not in any tag yet. Use `git rev-parse HEAD` for the exact checked-out HEAD.
 
 Branch: `main`
 
@@ -684,6 +684,52 @@ real check, recorded as manual-test-plan row **S6**.
 Released as `0.5.1-beta.1` (tag `v0.5.1-beta.1`) on 2026-11-17 at the owner's explicit request, with
 the consolidated gate still waived and unrun.
 
+### Post-checkpoint-10 feature: transcript editing in the reading view and find/replace (2026-11-25)
+
+Status: Implemented, built, and unit-tested; the GUI walk-through is NOT RUN (manual-test-plan row
+**T11**).
+
+The owner asked to correct spelling and redact sensitive text from the transcript as it is read, with
+the change persisting to the stored transcript. Per-segment editing with **Save edits** already
+existed, but only in the Segments view; the Speakers (reading) view was read-only `TextBlock`s, and
+there was no way to fix or redact a recurring name in one action.
+
+- Added `src/WhisperDesk.Transcription/TranscriptTextEditing.cs`, a pure helper with two jobs.
+  `ApplyTurnEdit` writes an edited speaker-turn paragraph back over the segments that produced it:
+  it rebuilds the paragraph exactly as `TranscriptSpeakers.GroupIntoTurns` does, locates the edit as
+  the single changed span between the common prefix and common suffix of the old and new paragraph,
+  and maps that span onto the segments it covers — the first covered segment takes the replacement
+  text and any further covered segment is emptied. A correction or redaction inside one segment
+  therefore touches only that segment; only an edit straddling a segment boundary merges text into
+  the earlier one. `Replace`/`ReplaceFirst` do case-insensitive (`OrdinalIgnoreCase`) replacement
+  and resume after the replacement, so replacing `Jon` with `Jonathan` cannot match itself.
+- `SpeakerTurnViewModel.Text` is now settable and raises `TextEdited`; the reading view binds it with
+  `UpdateSourceTrigger=LostFocus`, so a paragraph is committed once rather than per keystroke.
+  `TranscriptionViewModel` handles the event, applies the write-back, refreshes the segment rows from
+  the model, and rebuilds the turn grouping.
+- `TranscriptionViewModel` gained `ReplaceText`, `CanReplace`, `ReplaceCurrentMatchCommand`, and
+  `ReplaceAllMatchesCommand`. Replace-current resumes the match cursor where it was instead of
+  jumping back to the top. Both commands only change `Text`, so **Save edits** and the `edited` flag
+  work exactly as they already did, and `originalText` keeps Whisper's wording for auditability (the
+  owner's explicit choice: redaction is text-only, and the source WAVs are never touched).
+- Transcript-view search highlighting moved from `CurrentCultureIgnoreCase` to `OrdinalIgnoreCase`,
+  matching both the library-wide `TranscriptSearch` index and the replace helpers, so highlighting,
+  Prev/Next, and replace cannot disagree.
+- `TranscriptExporter` now skips a blank-text segment in SRT and VTT (renumbering SRT cues), so a
+  redacted segment no longer exports as a speaker-labelled empty cue.
+- `MainWindow.xaml`: the Speakers view's paragraph `TextBlock` became a transparent borderless
+  `TextBox` (the same treatment the Segments view already used), and the Transcript toolbar gained a
+  replacement box plus **Replace** and **Replace all**, both disabled until the search has a match.
+- 24 new tests (16 in `tests/WhisperDesk.Tests/TranscriptTextEditingTests.cs`, 7 in
+  `TranscriptionViewModelTests.cs`, 1 in `TranscriptExporterTests.cs`) cover in-segment corrections
+  and redactions, boundary-spanning edits, clearing a paragraph, appending, blank-segment skipping,
+  the no-op case, `OriginalText`/timing preservation, case-insensitive and self-overlapping replace,
+  empty-replacement redaction, save round-trip, and the subtitle blank-cue skip.
+
+Not verified: no visual GUI walk-through of the editable paragraph or the new toolbar buttons was
+performed (the smoke test only launches and closes the window), and nothing was edited against a
+real recording. That is manual-test-plan row **T11**.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -696,6 +742,7 @@ the consolidated gate still waived and unrun.
 - Expanded model rows with sizes, install state, recommendations, Large v3 Turbo, and curated Q5_0 variants.
 - Authenticated private-repository update checks and installer downloads with DPAPI-protected credentials, SemVer ordering, SHA-256 verification, and opt-in startup checks.
 - Transcript viewer: a dedicated full-height, full-width Transcript tab (`Ctrl+T`) alongside the Recording tab, with a centred reading column, colour-coded speaker labels, adjustable font size and timestamp visibility (both persisted), click-to-seek, in-place editing with save, search/navigate with scroll-into-view, copy (timestamped/plain), and export to Text/Markdown/SRT/VTT/JSON — all wired into the WPF UI.
+- Transcript editing: editable paragraphs in the reading (Speakers) view as well as the Segments rows, plus case-insensitive find/replace (**Replace**, **Replace all**, empty replacement to redact) in the Transcript toolbar. Edits are kept with **Save edits**, write only each segment's `text`, and leave `originalText`, segment timings, speaker ids, and the audio files untouched.
 - Recording library: name search, newest/oldest sort, per-recording transcription-status label, rename, confirmed delete, and WAV/MP3/MP4/M4A/MOV/AAC/WMA/FLAC import — all wired into the WPF UI.
 - Startup crash recovery: interrupted recordings are header-repaired, re-mixed, finalized, and shown with a **Recovered** chip.
 - Settings screen: default model/language/sort/export-format, optional auto-transcription, storage-folder shortcuts, copy-diagnostics, and About.
@@ -710,7 +757,8 @@ the consolidated gate still waived and unrun.
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
 - Latest Release x64 solution build: 0 warnings, 0 errors (now also `-warnaserror` locally via `Directory.Build.props`).
-- Latest test run: 339 passed, 0 failed, 0 skipped (rerun 2026-11-17 after the multi-channel capture
+- Latest test run: 363 passed, 0 failed, 0 skipped (rerun 2026-11-25 after the transcript-editing /
+  find-and-replace feature; 339 before it, +24 - see that section above. Before that, 339 after the multi-channel capture
   fold-down fix; 320 before it, +19 - see that section above. Before that, 320 after checkpoint 10's silence
   detection/cleanup; 290 before it, +30 — see that section above for names. Before that, 290 passed
   after the transcript reading tab feature; 280 before it, +10. Before that, 280 passed after the
@@ -779,7 +827,7 @@ Not tested: the real tag-triggered publishing path, installer lifecycle or user-
 
 ## Exact next milestone
 
-`0.5.1-beta.1` is released (tag `v0.5.1-beta.1`), so the next milestone is evidence, not code. Run the consolidated human gate in `docs/manual-test-plan.md` and fill `docs/acceptance/0.5.1-beta.1.md` (which supersedes `0.5.0-beta.1.md` and covers checkpoints 7, 8, 8b, 9, and 10 plus row S6). Two checks are specifically owed: row **S6** on the owner's four-channel work-laptop microphone array, which is the only real proof of the 0.5.1 fold-down fix, and the checkpoint 10 real-model check — download the silence-detection model in-app, re-transcribe the owner's real 2026-09-14 recording, and compare segment/repeat counts against the existing `transcript.json`. Neither substitutes for the full manual gate. Tags themselves no longer block on the gate: the owner waived it and authorized the existing tags. Any further tag still needs the owner's explicit authorization.
+`0.5.1-beta.1` is released (tag `v0.5.1-beta.1`), so the next milestone is evidence, not code. Run the consolidated human gate in `docs/manual-test-plan.md` and fill `docs/acceptance/0.5.1-beta.1.md` (which supersedes `0.5.0-beta.1.md` and covers checkpoints 7, 8, 8b, 9, and 10 plus row S6). Two checks are specifically owed: row **S6** on the owner's four-channel work-laptop microphone array, which is the only real proof of the 0.5.1 fold-down fix, and the checkpoint 10 real-model check — download the silence-detection model in-app, re-transcribe the owner's real 2026-09-14 recording, and compare segment/repeat counts against the existing `transcript.json`. Neither substitutes for the full manual gate. Tags themselves no longer block on the gate: the owner waived it and authorized the existing tags. Any further tag still needs the owner's explicit authorization. Row **T11** (transcript editing and find/replace, added 2026-11-25) covers code that is on `main` but in no tag, so it belongs to the next version's gate record rather than `0.5.1-beta.1.md`.
 
 ## Build, run, and test commands
 

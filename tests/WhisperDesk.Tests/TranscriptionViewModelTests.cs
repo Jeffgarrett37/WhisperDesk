@@ -61,6 +61,113 @@ public sealed class TranscriptionViewModelTests
         Assert.Equal("Edited text", reloaded.Segments[0].Text);
     }
 
+    /// <summary>
+    /// The reading (Speakers) view edits a whole paragraph, which the stub transcript builds from two
+    /// same-speaker segments. The edit must land on the segment that actually held the changed words,
+    /// leaving the other segment, every segment's OriginalText, and the per-segment timing alone.
+    /// </summary>
+    [Fact]
+    public async Task EditingTurnParagraph_WritesBackToTheSegmentThatHeldTheWords()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+        var turn = Assert.Single(fixture.ViewModel.Turns);
+        Assert.Equal("Hello there General Kenobi", turn.Text);
+
+        turn.Text = "Hello there General Skywalker";
+
+        Assert.Equal("Hello there", fixture.ViewModel.Segments[0].Text);
+        Assert.Equal("General Skywalker", fixture.ViewModel.Segments[1].Text);
+        Assert.False(fixture.ViewModel.Segments[0].HasEdit);
+        Assert.True(fixture.ViewModel.Segments[1].HasEdit);
+        Assert.Equal("General Kenobi", fixture.ViewModel.Segments[1].Segment.OriginalText);
+        Assert.Equal(TimeSpan.FromSeconds(2), fixture.ViewModel.Segments[1].Segment.Start);
+        Assert.Equal("Hello there General Skywalker", Assert.Single(fixture.ViewModel.Turns).Text);
+    }
+
+    [Fact]
+    public async Task EditingTurnParagraph_SavePersistsTheEditAndTheEditedFlag()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+
+        fixture.ViewModel.Turns[0].Text = "Hello there General Skywalker";
+        await fixture.ViewModel.SaveTranscriptCommand.ExecuteAsync(null);
+
+        var reloaded = await fixture.TranscriptRepository.TryLoadAsync(fixture.Recording.DirectoryPath);
+        Assert.NotNull(reloaded);
+        Assert.True(reloaded.Edited);
+        Assert.Equal("Hello there", reloaded.Segments[0].Text);
+        Assert.Equal("General Skywalker", reloaded.Segments[1].Text);
+        Assert.Equal("General Kenobi", reloaded.Segments[1].OriginalText);
+    }
+
+    [Fact]
+    public async Task EditingTurnParagraph_WithNoActualChange_LeavesTheTranscriptAlone()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+
+        fixture.ViewModel.Turns[0].Text = "Hello there General Kenobi";
+
+        Assert.All(fixture.ViewModel.Segments, segment => Assert.False(segment.HasEdit));
+    }
+
+    [Fact]
+    public async Task ReplaceAll_ReplacesEveryMatchAcrossSegmentsAndKeepsOriginalText()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+        fixture.ViewModel.SearchText = "e";
+        fixture.ViewModel.ReplaceText = "3";
+        Assert.True(fixture.ViewModel.CanReplace);
+
+        fixture.ViewModel.ReplaceAllMatchesCommand.Execute(null);
+
+        Assert.Equal("H3llo th3r3", fixture.ViewModel.Segments[0].Text);
+        Assert.Equal("G3n3ral K3nobi", fixture.ViewModel.Segments[1].Text);
+        Assert.Equal("Hello there", fixture.ViewModel.Segments[0].Segment.OriginalText);
+        Assert.Contains("Replaced 6 matches", fixture.ViewModel.StatusMessage, StringComparison.Ordinal);
+        Assert.False(fixture.ViewModel.HasSearchResults);
+    }
+
+    [Fact]
+    public async Task ReplaceAll_IsCaseInsensitiveAndRedactsWhenTheReplacementIsEmpty()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+        fixture.ViewModel.SearchText = "kenobi";
+        fixture.ViewModel.ReplaceText = string.Empty;
+
+        fixture.ViewModel.ReplaceAllMatchesCommand.Execute(null);
+
+        Assert.Equal("General", fixture.ViewModel.Segments[1].Text.Trim());
+        Assert.Contains("Replaced 1 match.", fixture.ViewModel.StatusMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ReplaceCurrentMatch_ReplacesOnlyTheCurrentMatch()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+        fixture.ViewModel.SearchText = "there";
+        fixture.ViewModel.ReplaceText = "here";
+
+        fixture.ViewModel.ReplaceCurrentMatchCommand.Execute(null);
+
+        Assert.Equal("Hello here", fixture.ViewModel.Segments[0].Text);
+        Assert.Equal("General Kenobi", fixture.ViewModel.Segments[1].Text);
+        Assert.Contains("Replaced 1 match.", fixture.ViewModel.StatusMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Replace_WithoutAMatch_IsNotOffered()
+    {
+        await using var fixture = await Fixture.CreateWithTranscriptAsync();
+
+        Assert.False(fixture.ViewModel.CanReplace);
+
+        fixture.ViewModel.SearchText = "Skywalker";
+        Assert.False(fixture.ViewModel.CanReplace);
+
+        fixture.ViewModel.SearchText = "Kenobi";
+        Assert.True(fixture.ViewModel.CanReplace);
+    }
+
     [Fact]
     public async Task Segment_WhitespaceOnlyChange_StillFlaggedAsEdited()
     {

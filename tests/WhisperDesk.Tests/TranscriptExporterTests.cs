@@ -151,4 +151,38 @@ public sealed class TranscriptExporterTests
 
         Assert.Equal("You: line one line two -> still here", cueLine);
     }
+
+    /// <summary>
+    /// A segment a redaction (or a reading-view paragraph edit) emptied must not be exported as a
+    /// speaker-labelled blank cue, and SRT cue numbering must stay contiguous once one is skipped.
+    /// </summary>
+    [Fact]
+    public void SubtitleFormats_SkipSegmentsWhoseTextAnEditEmptied()
+    {
+        var transcript = new Transcript
+        {
+            RecordingId = "recording",
+            GeneratedAt = DateTimeOffset.UnixEpoch,
+            Model = TranscriptionModel.SmallEn,
+            Language = "en",
+            DurationMs = 6_000,
+            Segments =
+            [
+                Segment("a", TranscriptSource.You, 0, 1, null, "kept one"),
+                Segment("b", TranscriptSource.You, 1, 2, null, "   "),
+                Segment("c", TranscriptSource.You, 2, 3, null, "kept two"),
+            ],
+        };
+        var exporter = new TranscriptExporter();
+
+        var srt = exporter.Format(transcript, TranscriptExportFormat.Srt, "Demo", transcript.GeneratedAt);
+        var vtt = exporter.Format(transcript, TranscriptExportFormat.Vtt, "Demo", transcript.GeneratedAt);
+
+        Assert.Equal(2, srt.Split("You: ").Length - 1);
+        Assert.Contains("1\r\n00:00:00,000 --> 00:00:01,000\r\nYou: kept one", srt.ReplaceLineEndings("\r\n"), StringComparison.Ordinal);
+        Assert.Contains("2\r\n00:00:02,000 --> 00:00:03,000\r\nYou: kept two", srt.ReplaceLineEndings("\r\n"), StringComparison.Ordinal);
+        Assert.DoesNotContain("00:00:01,000 --> 00:00:02,000", srt, StringComparison.Ordinal);
+        Assert.Equal(2, vtt.Split("You: ").Length - 1);
+        Assert.DoesNotContain("00:00:01.000 --> 00:00:02.000", vtt, StringComparison.Ordinal);
+    }
 }

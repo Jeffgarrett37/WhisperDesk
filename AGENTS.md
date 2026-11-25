@@ -46,7 +46,11 @@ Dependency injection uses `Microsoft.Extensions.Hosting`. Local structured logs 
 - Preprocessing creates temporary 16 kHz mono PCM WAVs. It never modifies `mic.wav`, `computer.wav`, or `mix.wav`.
 - Transcribe source tracks sequentially. Label microphone as `You` and loopback as `Computer`; imported audio uses `Imported`.
 - Merge by shared start timestamp and preserve overlaps. Speaker identification is local sherpa-onnx (`org.k2fsa.sherpa.onnx` 1.13.8) clustering run after Whisper on the computer track and on imported audio; the microphone track is always the single speaker `You`. Never run it during capture.
-- `transcript.json` schema version is 2; version-1 files are still readable (segments without `speakerId` map to their source's default speaker). Each segment preserves `OriginalText` separately from editable `Text`.
+- `transcript.json` schema version is 2; version-1 files are still readable (segments without `speakerId` map to their source's default speaker). Each segment preserves `OriginalText` separately from editable `Text`. Every editing
+  path (segment rows, reading-view paragraphs, find/replace) writes `Text` only; `OriginalText` is
+  never rewritten, and segment timings and speaker ids are never altered by an edit. Reading-view
+  paragraph edits are distributed back over a turn's segments by
+  `TranscriptTextEditing.ApplyTurnEdit`.
 - Partial source failure may return a `Partial` transcript; cancellation must preserve any previously stored transcript.
 - The Silero VAD silence-detection model is optional and downloaded only by explicit user action, like the Whisper and speaker models, under `Models\vad`. Never bundle it, never download it implicitly, and never gate it behind a setting: gating is always on when the model is installed, and ungated (whole-track) transcription is the fallback when it is not, with a status message explaining why.
 - Whisper runs with `.WithNoContext()` so hallucinated text in one window can never condition the next window's decoding.

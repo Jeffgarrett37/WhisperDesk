@@ -31,6 +31,7 @@ public partial class TranscriptionViewModel(
     private CancellationTokenSource? downloadOperation;
     private RecordingCatalogItem? recording;
     private bool lastProgressWasSpeakerIdentification;
+    private bool isApplyingTurnEdit;
     private readonly Dictionary<string, string?> generatedSpeakerIdsBySegmentId = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> generatedSpeakerNamesById = new(StringComparer.Ordinal);
 
@@ -81,6 +82,10 @@ public partial class TranscriptionViewModel(
 
     [ObservableProperty]
     private string searchStatus = string.Empty;
+
+    /// <summary>The replacement for <see cref="SearchText"/>, used by the Replace/Replace all commands.</summary>
+    [ObservableProperty]
+    private string replaceText = string.Empty;
 
     [ObservableProperty]
     private TranscriptSegmentViewModel? selectedTranscriptSegment;
@@ -172,6 +177,9 @@ public partial class TranscriptionViewModel(
         : $"{Transcript.Segments.Count} segments · {Transcript.Status}";
 
     public bool HasSearchResults => Segments.Any(segment => segment.IsMatch);
+
+    /// <summary>Whether there is something to replace: a non-empty search with at least one match.</summary>
+    public bool CanReplace => SearchText.Trim().Length > 0 && HasSearchResults;
 
     public bool AreSpeakerModelsInstalled => speakerModelManager.IsInstalled;
 
@@ -611,6 +619,74 @@ public partial class TranscriptionViewModel(
         SelectedTranscriptSegment = segment;
     }
 
+    /// <summary>
+    /// Replaces the current search match (the one Prev/Next is sitting on), then moves to the next
+    /// match from the same place rather than jumping back to the top of the transcript.
+    /// </summary>
+    [RelayCommand]
+    private void ReplaceCurrentMatch()
+    {
+        var query = SearchText.Trim();
+        if (query.Length == 0)
+        {
+            return;
+        }
+
+        var target = Segments.FirstOrDefault(segment => segment.IsCurrentMatch && segment.IsMatch)
+            ?? Segments.FirstOrDefault(segment => segment.IsMatch);
+        if (target is null)
+        {
+            return;
+        }
+
+        var resumeIndex = Segments.IndexOf(target);
+        var updated = TranscriptTextEditing.ReplaceFirst(target.Text, query, ReplaceText, out var replaced);
+        if (!replaced)
+        {
+            return;
+        }
+
+        target.Text = updated;
+        RebuildTurns();
+        ApplySearch();
+        SelectMatchFrom(resumeIndex);
+        StatusMessage = "Replaced 1 match. Choose Save edits to keep it.";
+    }
+
+    /// <summary>Replaces every match of the search text across all segments.</summary>
+    [RelayCommand]
+    private void ReplaceAllMatches()
+    {
+        var query = SearchText.Trim();
+        if (query.Length == 0)
+        {
+            return;
+        }
+
+        var total = 0;
+        foreach (var segment in Segments)
+        {
+            var updated = TranscriptTextEditing.Replace(segment.Text, query, ReplaceText, out var count);
+            if (count == 0)
+            {
+                continue;
+            }
+
+            segment.Text = updated;
+            total += count;
+        }
+
+        if (total == 0)
+        {
+            StatusMessage = "No matches to replace.";
+            return;
+        }
+
+        RebuildTurns();
+        ApplySearch();
+        StatusMessage = $"Replaced {total} match{(total == 1 ? string.Empty : "es")}. Choose Save edits to keep them.";
+    }
+
     [RelayCommand]
     private async Task SaveTranscriptAsync()
     {
@@ -847,6 +923,7 @@ public partial class TranscriptionViewModel(
         OnPropertyChanged(nameof(CanCancel));
         OnPropertyChanged(nameof(TranscriptSummary));
         OnPropertyChanged(nameof(HasSearchResults));
+        OnPropertyChanged(nameof(CanReplace));
         OnPropertyChanged(nameof(AreSpeakerModelsInstalled));
         OnPropertyChanged(nameof(SpeakerModelsStateLabel));
         OnPropertyChanged(nameof(CanDownloadSpeakerModels));
@@ -883,7 +960,9 @@ public partial class TranscriptionViewModel(
 
         foreach (var turn in TranscriptSpeakers.GroupIntoTurns(Transcript))
         {
-            Turns.Add(new SpeakerTurnViewModel(turn, ResolveSpeakerName, ResolveSpeakerColorIndex));
+            var turnViewModel = new SpeakerTurnViewModel(turn, ResolveSpeakerName, ResolveSpeakerColorIndex);
+            turnViewModel.TextEdited += OnTurnTextEdited;
+            Turns.Add(turnViewModel);
         }
 
         // Turn objects are recreated above, so a turn highlighted for the current search/seek
@@ -924,6 +1003,60 @@ public partial class TranscriptionViewModel(
         }
     }
 
+    /// <summary>
+    /// Writes a reading-view paragraph edit back over the segments that produced the paragraph, so
+    /// per-segment timing, speaker attribution, and <c>OriginalText</c> all survive the edit, then
+    /// refreshes the segment rows and the turn grouping from the updated transcript.
+    /// </summary>
+    private void OnTurnTextEdited(object? sender, EventArgs e)
+    {
+        if (sender is not SpeakerTurnViewModel turn || isApplyingTurnEdit)
+        {
+            return;
+        }
+
+        isApplyingTurnEdit = true;
+        try
+        {
+            if (!TranscriptTextEditing.ApplyTurnEdit(turn.Turn.Segments, turn.Text))
+            {
+                return;
+            }
+
+            foreach (var segment in Segments)
+            {
+                segment.RefreshTextFromModel();
+            }
+
+            RebuildTurns();
+            ApplySearch();
+            StatusMessage = "Transcript edited. Choose Save edits to keep it.";
+        }
+        finally
+        {
+            isApplyingTurnEdit = false;
+        }
+    }
+
+    /// <summary>Makes the first match at or after <paramref name="index"/> the current one, wrapping to the first match.</summary>
+    private void SelectMatchFrom(int index)
+    {
+        var next = Segments.Skip(Math.Max(index, 0)).FirstOrDefault(segment => segment.IsMatch)
+            ?? Segments.FirstOrDefault(segment => segment.IsMatch);
+        if (next is null)
+        {
+            return;
+        }
+
+        foreach (var segment in Segments)
+        {
+            segment.IsCurrentMatch = false;
+        }
+
+        next.IsCurrentMatch = true;
+        SelectedTranscriptSegment = next;
+    }
+
     private void OnSegmentSpeakerChanged(object? sender, EventArgs e)
     {
         RebuildTurns();
@@ -935,13 +1068,15 @@ public partial class TranscriptionViewModel(
         var query = SearchText.Trim();
         foreach (var segment in Segments)
         {
-            segment.IsMatch = query.Length > 0 && segment.Text.Contains(query, StringComparison.CurrentCultureIgnoreCase);
+            // OrdinalIgnoreCase matches the library-wide TranscriptSearch index and
+            // TranscriptTextEditing.Replace, so highlighting, Prev/Next, and replace always agree.
+            segment.IsMatch = query.Length > 0 && segment.Text.Contains(query, StringComparison.OrdinalIgnoreCase);
             segment.IsCurrentMatch = false;
         }
 
         foreach (var turn in Turns)
         {
-            turn.IsMatch = query.Length > 0 && turn.Text.Contains(query, StringComparison.CurrentCultureIgnoreCase);
+            turn.IsMatch = query.Length > 0 && turn.Text.Contains(query, StringComparison.OrdinalIgnoreCase);
         }
 
         var first = Segments.FirstOrDefault(segment => segment.IsMatch);
@@ -961,6 +1096,7 @@ public partial class TranscriptionViewModel(
         var count = Segments.Count(segment => segment.IsMatch);
         SearchStatus = query.Length == 0 ? string.Empty : $"{count} match{(count == 1 ? string.Empty : "es")}";
         OnPropertyChanged(nameof(HasSearchResults));
+        OnPropertyChanged(nameof(CanReplace));
     }
 
     private void MoveSearchResult(int direction)

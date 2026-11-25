@@ -117,13 +117,21 @@ public sealed class TranscriptExporter : ITranscriptExporter
 
     // SRT/VTT stay per-segment (short subtitle cues need per-segment timing, unlike the
     // turn-grouped paragraphs above), but the cue is still prefixed with the speaker's name.
+    // A segment whose text an edit emptied (a redaction, or a paragraph edit that merged its words
+    // into the previous segment) is skipped rather than exported as a speaker-labelled blank cue;
+    // this matches the text/Markdown formats, which drop blank segments inside GroupIntoTurns.
     private static string FormatSrt(Transcript transcript)
     {
         var builder = new StringBuilder();
-        for (var index = 0; index < transcript.Segments.Count; index++)
+        var number = 0;
+        foreach (var segment in transcript.Segments)
         {
-            var segment = transcript.Segments[index];
-            builder.AppendLine((index + 1).ToString(CultureInfo.InvariantCulture))
+            if (string.IsNullOrWhiteSpace(segment.Text))
+            {
+                continue;
+            }
+
+            builder.AppendLine((++number).ToString(CultureInfo.InvariantCulture))
                 .Append(FormatSubtitleTime(segment.Start, ','))
                 .Append(" --> ")
                 .AppendLine(FormatSubtitleTime(segment.End, ','))
@@ -143,6 +151,11 @@ public sealed class TranscriptExporter : ITranscriptExporter
             .AppendLine();
         foreach (var segment in transcript.Segments)
         {
+            if (string.IsNullOrWhiteSpace(segment.Text))
+            {
+                continue;
+            }
+
             builder.Append(FormatSubtitleTime(segment.Start, '.'))
                 .Append(" --> ")
                 .AppendLine(FormatSubtitleTime(segment.End, '.'))

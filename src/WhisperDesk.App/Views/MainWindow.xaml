@@ -843,7 +843,10 @@
                     BorderThickness="0,0,0,1" Padding="20,10" DataContext="{Binding Transcription}">
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="320" />
+                        <ColumnDefinition Width="240" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="180" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
@@ -862,17 +865,26 @@
                     <Button Grid.Column="2" Content="▶" Command="{Binding NextSearchResultCommand}"
                             IsEnabled="{Binding HasSearchResults}" Margin="8,0,0,0"
                             AutomationProperties.Name="Next search match" ToolTip="Next match" />
-                    <TextBlock Grid.Column="3" Text="{Binding SearchStatus}" Foreground="{StaticResource SecondaryTextBrush}"
+                    <TextBox Grid.Column="3" Text="{Binding ReplaceText, UpdateSourceTrigger=PropertyChanged}" Margin="10,0,0,0"
+                             AutomationProperties.Name="Replacement text"
+                             ToolTip="Replacement text (leave empty to delete the matched text)" />
+                    <Button Grid.Column="4" Content="Replace" Command="{Binding ReplaceCurrentMatchCommand}"
+                            IsEnabled="{Binding CanReplace}" Margin="8,0,0,0"
+                            AutomationProperties.Name="Replace current match" ToolTip="Replace the current match" />
+                    <Button Grid.Column="5" Content="Replace all" Command="{Binding ReplaceAllMatchesCommand}"
+                            IsEnabled="{Binding CanReplace}" Margin="8,0,0,0"
+                            AutomationProperties.Name="Replace all matches" ToolTip="Replace every match in this transcript" />
+                    <TextBlock Grid.Column="6" Text="{Binding SearchStatus}" Foreground="{StaticResource SecondaryTextBrush}"
                                VerticalAlignment="Center" Margin="10,0,0,0" />
-                    <Button Grid.Column="5" Content="Save edits" Command="{Binding SaveTranscriptCommand}"
+                    <Button Grid.Column="8" Content="Save edits" Command="{Binding SaveTranscriptCommand}"
                             AutomationProperties.Name="Save transcript edits" ToolTip="Save transcript edits" />
-                    <Button Grid.Column="6" Content="Copy" Command="{Binding CopyTranscriptCommand}" Margin="8,0,0,0"
+                    <Button Grid.Column="9" Content="Copy" Command="{Binding CopyTranscriptCommand}" Margin="8,0,0,0"
                             AutomationProperties.Name="Copy transcript with timestamps" ToolTip="Copy with timestamps" />
-                    <Button Grid.Column="7" Content="Copy plain" Command="{Binding CopyPlainTextCommand}" Margin="8,0,0,0"
+                    <Button Grid.Column="10" Content="Copy plain" Command="{Binding CopyPlainTextCommand}" Margin="8,0,0,0"
                             AutomationProperties.Name="Copy transcript without timestamps" ToolTip="Copy plain text" />
-                    <ComboBox Grid.Column="8" ItemsSource="{Binding ExportFormats}" SelectedItem="{Binding SelectedExportFormat}"
+                    <ComboBox Grid.Column="11" ItemsSource="{Binding ExportFormats}" SelectedItem="{Binding SelectedExportFormat}"
                               MinWidth="110" Margin="8,0,0,0" AutomationProperties.Name="Transcript export format" />
-                    <Button Grid.Column="9" Content="Export" Command="{Binding ExportTranscriptCommand}" Margin="8,0,0,0"
+                    <Button Grid.Column="12" Content="Export" Command="{Binding ExportTranscriptCommand}" Margin="8,0,0,0"
                             AutomationProperties.Name="Export transcript" ToolTip="Export the transcript to a file" />
                 </Grid>
             </Border>
@@ -929,8 +941,14 @@
                                         <StackPanel Grid.Column="1">
                                             <TextBlock Text="{Binding SpeakerName}" FontSize="13" FontWeight="SemiBold"
                                                        Foreground="{Binding SpeakerColorIndex, Converter={StaticResource SpeakerColor}}" />
-                                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Margin="0,4,0,0"
-                                                       FontSize="{Binding DataContext.Transcription.TranscriptFontSize, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                            <!-- Editable in place (2026-11-25): bound on LostFocus so the paragraph is
+                                                 committed once and then distributed back over its segments, which keeps
+                                                 per-segment timing and OriginalText intact. -->
+                                            <TextBox Text="{Binding Text, UpdateSourceTrigger=LostFocus}" TextWrapping="Wrap" AcceptsReturn="True"
+                                                     BorderThickness="0" Background="Transparent" Padding="0" Margin="0,4,0,0"
+                                                     AutomationProperties.Name="Edit this paragraph"
+                                                     ToolTip="Edit this paragraph, then choose Save edits"
+                                                     FontSize="{Binding DataContext.Transcription.TranscriptFontSize, RelativeSource={RelativeSource AncestorType=Window}}" />
                                         </StackPanel>
                                     </Grid>
                                 </Border>

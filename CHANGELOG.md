@@ -4,6 +4,29 @@ All notable user-visible changes to WhisperDesk are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Transcript editing in the reading view: a paragraph in the Transcript tab's **Speakers** view is
+  now editable in place, not just the rows in the Segments view. An edit is committed when the
+  paragraph loses focus and written back over the segments that produced it, so the segment
+  timings, speaker attribution, and the generated `originalText` all survive a spelling fix or a
+  redaction. **Save edits** persists the change to the recording's `transcript.json` exactly as
+  before.
+- Find and replace in the Transcript tab toolbar: a replacement box next to the search box with
+  **Replace** (the current match) and **Replace all** (every match in the transcript). Matching is
+  case-insensitive, and an empty replacement deletes the matched text, which is the quick way to
+  redact a name or a number everywhere it occurs. Replacements are edits like any other: they are
+  kept only once **Save edits** is chosen, and `originalText` is never rewritten.
+
+### Changed
+
+- Transcript search highlighting now matches case-insensitively with the same ordinal comparison the
+  library-wide transcript search uses, so what the transcript view highlights is exactly what
+  **Replace all** replaces.
+- SRT and VTT exports skip a segment whose text an edit emptied, instead of writing a
+  speaker-labelled blank cue; SRT cue numbering stays contiguous. The text and Markdown exports
+  already dropped blank segments.
+
 ## [0.5.1-beta.1] - 2026-11-17
 
 ### Fixed
