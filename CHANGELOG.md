@@ -4,6 +4,8 @@ All notable user-visible changes to WhisperDesk are documented here.
 
 ## [Unreleased]
 
+## [0.6.0-beta.1] - 2026-11-25
+
 ### Added
 
 - Transcript editing in the reading view: a paragraph in the Transcript tab's **Speakers** view is
@@ -12,6 +14,11 @@ All notable user-visible changes to WhisperDesk are documented here.
   timings, speaker attribution, and the generated `originalText` all survive a spelling fix or a
   redaction. **Save edits** persists the change to the recording's `transcript.json` exactly as
   before.
+- A **1** option in the speaker-count dropdown. A recording with one other participant — a
+  presentation, or a one-on-one where only the far end is on the computer track — previously had no
+  way to say so: **Auto** tends to over-segment one real voice, and a requested count of 2 is
+  honoured by splitting the track until two speakers exist. Picking **1** forces the whole diarized
+  track onto a single speaker.
 - Find and replace in the Transcript tab toolbar: a replacement box next to the search box with
   **Replace** (the current match) and **Replace all** (every match in the transcript). Matching is
   case-insensitive, and an empty replacement deletes the matched text, which is the quick way to
@@ -20,6 +27,14 @@ All notable user-visible changes to WhisperDesk are documented here.
 
 ### Changed
 
+- Transcription of tracks made of many short utterances is substantially faster. Silence gating fed
+  Whisper one region per utterance, and Whisper pads every call out to a full 30-second window, so a
+  4-second region cost about what a 28-second one does; a conversational microphone track paid one
+  whole window per utterance. Short regions separated by up to 10 seconds of silence are now packed
+  into a single window. On a measured 39-minute recording the microphone track held 5.5 minutes of
+  speech in 85 regions and took 14 minutes of wall time; it now builds about 12 regions instead.
+  Hallucination cleanup is unchanged: the silence-phrase blocklist still checks the raw
+  speech-detection spans, not the merged regions.
 - Transcript search highlighting now matches case-insensitively with the same ordinal comparison the
   library-wide transcript search uses, so what the transcript view highlights is exactly what
   **Replace all** replaces.
