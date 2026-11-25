@@ -137,6 +137,7 @@ public partial class TranscriptionViewModel(
     public IReadOnlyList<SpeakerCountOption> SpeakerCountOptions { get; } =
     [
         new(0, "Auto"),
+        new(1, "1"),
         new(2, "2"),
         new(3, "3"),
         new(4, "4"),

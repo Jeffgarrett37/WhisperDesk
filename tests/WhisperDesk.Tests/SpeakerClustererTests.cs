@@ -25,6 +25,26 @@ public sealed class SpeakerClustererTests
     }
 
     [Fact]
+    public void Cluster_FixedOne_CollapsesClearlySeparatedGroupsIntoOneSpeaker()
+    {
+        // The count the user picked is authoritative: asking for one speaker must return one
+        // cluster even when the embeddings would separate cleanly on their own, which is what makes
+        // the "1" option in the speaker-count dropdown meaningful for a single-presenter recording.
+        float[][] vectors =
+        [
+            [1f, 0f],
+            [0.99f, 0.01f],
+            [0f, 1f],
+            [0.01f, 0.99f],
+        ];
+
+        var labels = SpeakerClusterer.Cluster(Normalize(vectors), exactCount: 1, threshold: 0.5);
+
+        Assert.Single(labels.Distinct());
+        Assert.Equal(4, labels.Count);
+    }
+
+    [Fact]
     public void Cluster_Auto_SeparatesTwoClearlySeparatedGroups()
     {
         float[][] vectors =

@@ -130,14 +130,32 @@ Raw VAD spans are turned into the regions actually fed to Whisper by the pure, u
 `SpeechRegionOptions.Default`:
 
 1. Each span is padded by **0.4 s** on both sides (clamped to the track's `[0, duration]` range).
-2. Padded spans whose gap is **less than 1.0 s** are merged into one region.
-3. Regions shorter than **0.5 s** are dropped.
-4. A region longer than **60 s** is split at its largest internal VAD gap (falling back to a hard
+2. Padded spans whose gap is **less than 1.0 s** are merged into one region unconditionally.
+3. A gap wider than that still merges, up to **10 s** of bridged silence, as long as the resulting
+   region stays within the **28 s** target (see "Why bridging" below).
+4. Regions shorter than **0.5 s** are dropped.
+5. A region longer than **60 s** is split at its largest internal VAD gap (falling back to a hard
    cut at 60 s when the contributing spans leave no internal gap), recursively, so progress stays
-   granular and a single runaway hallucination cannot span an entire track.
+   granular and a single runaway hallucination cannot span an entire track. Only rule 2 can produce
+   a region this long; rule 3 stops at the 28 s target.
 
 These thresholds are constants, documented here so they can be tuned later without touching the
 call sites.
+
+#### Why bridging
+
+whisper.cpp pads every inference call out to a full 30-second mel window, so the cost of a region is
+roughly fixed regardless of its length: a 4-second region costs about what a 28-second one does.
+Gating on speech alone therefore made a conversational microphone track pay one whole window per
+utterance. Measured on a 39-minute recording (`whisperdesk-20261124`): the microphone track held
+**5.5 minutes of speech in 85 regions** and took **14 minutes** of wall time — slower than
+transcribing the untrimmed track would have been — while the computer track's 47-to-87 longer
+regions ran at 1.3-1.7 speech-seconds per wall-second.
+
+Bridging is capped at 10 s rather than left unlimited because every bridged second is silence handed
+back to Whisper, which is what the gating exists to avoid. The `TranscriptCleaner` silence-phrase
+blocklist still runs against the **raw** VAD spans, not the merged regions, so filler hallucinated
+inside bridged silence is dropped afterwards.
 
 ### Whisper per region
 
@@ -277,6 +295,12 @@ boundaries and 3D-Speaker ERes2Net embeddings plus fast clustering group them in
   present on the diarized track's segments; if that count is greater than zero but less than the
   requested count, it appends `"Only {found} of {expected} expected speakers could be told apart."` to
   the completion status message, so the shortfall is visible without reading logs.
+- **Speaker count options**: the dropdown offers Auto and **1** through 8. `1` forces every
+  embedding on the diarized track into a single cluster, which is the right answer for a recording
+  with one other participant (a presentation, a one-on-one where only the far end is on the computer
+  track): Auto and `2` both tend to split one real voice into two, since Auto over-segments and a
+  requested count of 2 is honoured by cutting the dendrogram until two substantive clusters exist.
+  `SpeakerClusterer` already handled `exactCount: 1` correctly; only the dropdown was missing it.
 - **Known limitation — prefer an explicit speaker count when it is known**: sherpa-onnx's own
   default clustering threshold badly over-segments real recordings (a real ~30-minute two-person
   recording produced 75 raw clusters on the old single-pass Auto path). The measured default below

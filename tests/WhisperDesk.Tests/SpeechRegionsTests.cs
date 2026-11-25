@@ -15,11 +15,13 @@ public sealed class SpeechRegionsTests
     [Fact]
     public void Build_PaddingClampsAtZeroAndDuration()
     {
-        var duration = TimeSpan.FromSeconds(10);
+        // The two spans sit far enough apart to stay separate regions (their gap is well over
+        // MaxBridgedSilence), so this exercises clamping at both ends of the track.
+        var duration = TimeSpan.FromSeconds(100);
         var vad = new[]
         {
             new SpeechSpan(TimeSpan.FromSeconds(0.1), TimeSpan.FromSeconds(0.2)),
-            new SpeechSpan(TimeSpan.FromSeconds(9.8), TimeSpan.FromSeconds(9.9)),
+            new SpeechSpan(TimeSpan.FromSeconds(99.8), TimeSpan.FromSeconds(99.9)),
         };
 
         var regions = SpeechRegions.Build(vad, duration, SpeechRegionOptions.Default);
@@ -30,7 +32,7 @@ public sealed class SpeechRegionsTests
     }
 
     [Fact]
-    public void Build_GapUnderOneSecondMerges_GapAtLeastOneSecondDoesNot()
+    public void Build_GapWithinBridgeBudget_MergesIntoOneWindow()
     {
         var duration = TimeSpan.FromSeconds(100);
         var vad = new[]
@@ -42,14 +44,53 @@ public sealed class SpeechRegionsTests
 
         var regions = SpeechRegions.Build(vad, duration, SpeechRegionOptions.Default);
 
-        // Spans 1 and 2 pad to [0.6,2.4] and [2.9,4.4]: a 0.5s gap, under the 1.0s merge threshold, so
-        // they merge into one region. Span 3 pads to [6.1,7.4]: a 1.7s gap from the merged region's
-        // end, at least the 1.0s threshold, so it stays separate.
-        Assert.Equal(2, regions.Count);
+        // Spans 1 and 2 pad to [0.6,2.4] and [2.9,4.4]: a 0.5s gap, under the 1.0s merge threshold.
+        // Span 3 pads to [6.1,7.4]: a 1.7s gap, over that threshold but within MaxBridgedSilence,
+        // and the result (7.4s) still fits one 28s window - so all three become one region and cost
+        // one Whisper call instead of two.
+        Assert.Single(regions);
         Assert.Equal(TimeSpan.FromSeconds(0.6), regions[0].Start);
-        Assert.Equal(TimeSpan.FromSeconds(4.4), regions[0].End);
-        Assert.Equal(TimeSpan.FromSeconds(6.1), regions[1].Start);
-        Assert.Equal(TimeSpan.FromSeconds(7.4), regions[1].End);
+        Assert.Equal(TimeSpan.FromSeconds(7.4), regions[0].End);
+    }
+
+    [Fact]
+    public void Build_GapOverMaxBridgedSilence_DoesNotMerge()
+    {
+        var duration = TimeSpan.FromSeconds(100);
+        var vad = new[]
+        {
+            new SpeechSpan(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2)),
+            new SpeechSpan(TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(16)),
+        };
+
+        var regions = SpeechRegions.Build(vad, duration, SpeechRegionOptions.Default);
+
+        // Padded to [0.6,2.4] and [14.6,16.4]: a 12.2s gap, past the 10s bridging cap, so the
+        // silence is left out of the audio handed to Whisper.
+        Assert.Equal(2, regions.Count);
+        Assert.Equal(TimeSpan.FromSeconds(2.4), regions[0].End);
+        Assert.Equal(TimeSpan.FromSeconds(14.6), regions[1].Start);
+    }
+
+    [Fact]
+    public void Build_BridgingStopsAtTargetRegionDuration()
+    {
+        var duration = TimeSpan.FromSeconds(100);
+        var vad = Enumerable.Range(0, 6)
+            .Select(i => new SpeechSpan(TimeSpan.FromSeconds(i * 6), TimeSpan.FromSeconds((i * 6) + 1)))
+            .ToArray();
+
+        var regions = SpeechRegions.Build(vad, duration, SpeechRegionOptions.Default);
+
+        // Six one-second utterances 5s apart: bridging packs them until the next one would push the
+        // region past the 28s target, so the sixth starts a second region rather than growing the
+        // first beyond one Whisper window. Without bridging this track would be six regions.
+        Assert.Equal(2, regions.Count);
+        Assert.Equal(TimeSpan.Zero, regions[0].Start);
+        Assert.Equal(TimeSpan.FromSeconds(25.4), regions[0].End);
+        Assert.True(regions[0].Duration <= SpeechRegionOptions.Default.TargetRegionDuration);
+        Assert.Equal(TimeSpan.FromSeconds(29.6), regions[1].Start);
+        Assert.Equal(TimeSpan.FromSeconds(31.4), regions[1].End);
     }
 
     [Fact]
@@ -115,11 +156,10 @@ public sealed class SpeechRegionsTests
 
         var regions = SpeechRegions.Build(vad, duration, SpeechRegionOptions.Default);
 
-        Assert.Equal(2, regions.Count);
+        // Same three spans as Build_GapWithinBridgeBudget_MergesIntoOneWindow, shuffled.
+        Assert.Single(regions);
         Assert.Equal(TimeSpan.FromSeconds(0.6), regions[0].Start);
-        Assert.Equal(TimeSpan.FromSeconds(4.4), regions[0].End);
-        Assert.Equal(TimeSpan.FromSeconds(6.1), regions[1].Start);
-        Assert.Equal(TimeSpan.FromSeconds(7.4), regions[1].End);
+        Assert.Equal(TimeSpan.FromSeconds(7.4), regions[0].End);
     }
 
     [Fact]

@@ -31,7 +31,7 @@ public static class SpeechRegions
         {
             var padded = Clamp(new SpeechSpan(span.Start - options.Padding, span.End + options.Padding), trackDuration);
             var last = merged.Count > 0 ? merged[^1] : null;
-            if (last is not null && padded.Start - last.Region.End < options.MergeGap)
+            if (last is not null && ShouldMerge(last.Region, padded, options))
             {
                 var newEnd = padded.End > last.Region.End ? padded.End : last.Region.End;
                 last.Region = new SpeechSpan(last.Region.Start, newEnd);
@@ -55,6 +55,45 @@ public static class SpeechRegions
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Decides whether <paramref name="next"/> joins the region being accumulated rather than
+    /// starting a new one.
+    /// </summary>
+    /// <remarks>
+    /// whisper.cpp pads every inference call out to a full 30-second mel window, so a 4-second
+    /// region costs about what a 28-second one does. Gating on speech alone therefore made a
+    /// conversational microphone track — many short utterances separated by multi-second gaps — pay
+    /// one whole window per utterance: a measured 85 regions holding 5.5 minutes of speech took 14
+    /// minutes of wall time, slower than transcribing the untrimmed track would have been.
+    /// <para>
+    /// So two spans also merge across a gap wider than <see cref="SpeechRegionOptions.MergeGap"/>,
+    /// up to <see cref="SpeechRegionOptions.MaxBridgedSilence"/>, as long as the result still fits
+    /// in one window (<see cref="SpeechRegionOptions.TargetRegionDuration"/>). Bridging is capped
+    /// rather than unlimited because every bridged second is silence handed back to Whisper, which
+    /// is what the gating exists to avoid; the <see cref="TranscriptCleaner"/> silence-phrase
+    /// blocklist still runs against the raw VAD spans, so filler hallucinated inside bridged
+    /// silence is dropped afterwards.
+    /// </para>
+    /// </remarks>
+    private static bool ShouldMerge(SpeechSpan region, SpeechSpan next, SpeechRegionOptions options)
+    {
+        var gap = next.Start - region.End;
+        if (gap < options.MergeGap)
+        {
+            // Unconditional: spans this close are one utterance, and merging them can still exceed
+            // the target window (SplitInto below re-cuts anything over MaxRegionDuration).
+            return true;
+        }
+
+        if (gap > options.MaxBridgedSilence)
+        {
+            return false;
+        }
+
+        var mergedEnd = next.End > region.End ? next.End : region.End;
+        return mergedEnd - region.Start <= options.TargetRegionDuration;
     }
 
     /// <summary>
