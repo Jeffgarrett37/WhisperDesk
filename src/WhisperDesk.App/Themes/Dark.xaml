@@ -1,0 +1,56 @@
+<!--
+    Dark theme (2026-12-01). See docs/redesign-theme-plan.md.
+
+    The successor to the original dark palette, re-pointed at the redesign's warm neutrals and
+    violet accent. Every key defined here must also be defined in Light.xaml; ThemeDictionaryTests
+    asserts the two key sets match.
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Surfaces -->
+    <SolidColorBrush x:Key="WindowBrush" Color="#141413" />
+    <SolidColorBrush x:Key="PanelBrush" Color="#141413" />
+    <SolidColorBrush x:Key="CardBrush" Color="#1C1C1B" />
+    <SolidColorBrush x:Key="CardAltBrush" Color="#232220" />
+    <SolidColorBrush x:Key="SunkenBrush" Color="#121211" />
+    <SolidColorBrush x:Key="BorderBrush" Color="#2E2D2A" />
+    <SolidColorBrush x:Key="SubtleBorderBrush" Color="#262522" />
+
+    <!-- Text -->
+    <SolidColorBrush x:Key="PrimaryTextBrush" Color="#F3F1EC" />
+    <SolidColorBrush x:Key="SecondaryTextBrush" Color="#A09A92" />
+    <!-- Dark's accent is light, so text on it is the shell colour, not white. -->
+    <SolidColorBrush x:Key="OnAccentBrush" Color="#141413" />
+
+    <!-- Accent and semantics -->
+    <SolidColorBrush x:Key="AccentBrush" Color="#8E84F0" />
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="#2A2648" />
+    <SolidColorBrush x:Key="DangerBrush" Color="#E0594C" />
+    <SolidColorBrush x:Key="DangerSoftBrush" Color="#38211E" />
+    <SolidColorBrush x:Key="DangerTextBrush" Color="#F2A9A1" />
+    <SolidColorBrush x:Key="NoticeBrush" Color="#E3B869" />
+    <SolidColorBrush x:Key="ComputerTrackBrush" Color="#4FB8A5" />
+    <SolidColorBrush x:Key="SuccessBrush" Color="#86CFAC" />
+    <SolidColorBrush x:Key="SuccessSoftBrush" Color="#1E3329" />
+    <SolidColorBrush x:Key="WarningSoftBrush" Color="#38291A" />
+    <SolidColorBrush x:Key="SearchHighlightBrush" Color="#5C4A16" />
+    <SolidColorBrush x:Key="SearchHighlightTextBrush" Color="#F3E7C4" />
+
+    <!-- Controls -->
+    <SolidColorBrush x:Key="ControlBrush" Color="#232220" />
+    <SolidColorBrush x:Key="ControlHoverBrush" Color="#2B2A26" />
+    <SolidColorBrush x:Key="TrackBrush" Color="#2B2A26" />
+    <SolidColorBrush x:Key="ScrollThumbBrush" Color="#46443E" />
+    <SolidColorBrush x:Key="RowSelectedBrush" Color="#2A2648" />
+    <SolidColorBrush x:Key="RowHoverBrush" Color="#232220" />
+    <SolidColorBrush x:Key="SearchMatchRowBrush" Color="#2A2619" />
+
+    <!-- Speaker colours, resolved by SpeakerColorConverter. -->
+    <SolidColorBrush x:Key="SpeakerBrush0" Color="#8E84F0" />
+    <SolidColorBrush x:Key="SpeakerBrush1" Color="#7CB4FF" />
+    <SolidColorBrush x:Key="SpeakerBrush2" Color="#F3B562" />
+    <SolidColorBrush x:Key="SpeakerBrush3" Color="#E58BE0" />
+    <SolidColorBrush x:Key="SpeakerBrush4" Color="#FF8A80" />
+    <SolidColorBrush x:Key="SpeakerBrush5" Color="#9CD86B" />
+</ResourceDictionary>

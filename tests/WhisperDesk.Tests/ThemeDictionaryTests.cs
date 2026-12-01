@@ -1,0 +1,116 @@
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using WhisperDesk.App.Converters;
+
+namespace WhisperDesk.Tests;
+
+/// <summary>
+/// Guards the invariants the two theme dictionaries depend on (docs/redesign-theme-plan.md).
+/// These are deliberately text-level checks over the XAML sources: a key missing from one theme is
+/// a runtime failure that only appears when a user switches themes and lands on the one screen
+/// that uses it, which no automated UI coverage in this repository would catch.
+/// </summary>
+public sealed class ThemeDictionaryTests
+{
+    private const string ThemesDirectory = "src/WhisperDesk.App/Themes";
+
+    private static readonly string[] ColourConsumingFiles =
+    [
+        "src/WhisperDesk.App/App.xaml",
+        "src/WhisperDesk.App/Themes/Controls.xaml",
+        "src/WhisperDesk.App/Views/MainWindow.xaml",
+    ];
+
+    [Fact]
+    public void LightAndDarkDefineTheSameKeys()
+    {
+        var light = BrushKeys("Light.xaml");
+        var dark = BrushKeys("Dark.xaml");
+
+        Assert.Equal(light.OrderBy(key => key, StringComparer.Ordinal), dark.OrderBy(key => key, StringComparer.Ordinal));
+        Assert.NotEmpty(light);
+    }
+
+    [Fact]
+    public void BothThemesDefineEverySpeakerColour()
+    {
+        var light = BrushKeys("Light.xaml");
+        var dark = BrushKeys("Dark.xaml");
+
+        for (var index = 0; index < SpeakerColorConverter.PaletteCount; index++)
+        {
+            var key = SpeakerColorConverter.ResourceKey(index);
+            Assert.Contains(key, light);
+            Assert.Contains(key, dark);
+        }
+    }
+
+    [Fact]
+    public void NoLiteralColoursOutsideTheThemeDictionaries()
+    {
+        foreach (var relativePath in ColourConsumingFiles)
+        {
+            var text = File.ReadAllText(Path.Combine(RepositoryPaths.Root, relativePath));
+            var literals = Regex.Matches(text, "#[0-9A-Fa-f]{6}\\b").Select(match => match.Value).ToArray();
+
+            Assert.True(
+                literals.Length == 0,
+                $"'{relativePath}' must take every colour from a theme key, but contains: {string.Join(", ", literals)}");
+        }
+    }
+
+    [Fact]
+    public void BrushesAreReferencedDynamicallySoAThemeSwitchReachesThem()
+    {
+        foreach (var relativePath in ColourConsumingFiles)
+        {
+            var text = File.ReadAllText(Path.Combine(RepositoryPaths.Root, relativePath));
+            var staticBrushReferences = Regex
+                .Matches(text, "\\{StaticResource [A-Za-z]*Brush\\}")
+                .Select(match => match.Value)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+
+            Assert.True(
+                staticBrushReferences.Length == 0,
+                $"'{relativePath}' must use DynamicResource for theme brushes, because a StaticResource " +
+                $"resolves once at load and will not follow a theme switch. Found: {string.Join(", ", staticBrushReferences)}");
+        }
+    }
+
+    [Fact]
+    public void EveryReferencedBrushKeyExists()
+    {
+        var defined = BrushKeys("Light.xaml");
+
+        foreach (var relativePath in ColourConsumingFiles)
+        {
+            var text = File.ReadAllText(Path.Combine(RepositoryPaths.Root, relativePath));
+            var referenced = Regex
+                .Matches(text, "\\{DynamicResource ([A-Za-z0-9]+)\\}")
+                .Select(match => match.Groups[1].Value)
+                .Distinct(StringComparer.Ordinal);
+
+            foreach (var key in referenced)
+            {
+                Assert.True(
+                    defined.Contains(key),
+                    $"'{relativePath}' references '{key}', which no theme dictionary defines.");
+            }
+        }
+    }
+
+    private static HashSet<string> BrushKeys(string fileName)
+    {
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var document = XDocument.Load(Path.Combine(RepositoryPaths.Root, ThemesDirectory, fileName));
+
+        return document
+            .Root!
+            .Elements()
+            .Select(element => element.Attribute(x + "Key")?.Value)
+            .Where(key => !string.IsNullOrEmpty(key))
+            .Select(key => key!)
+            .ToHashSet(StringComparer.Ordinal);
+    }
+}
