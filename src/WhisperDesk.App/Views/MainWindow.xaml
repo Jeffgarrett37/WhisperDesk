@@ -40,12 +40,16 @@
 
     <Grid Background="{DynamicResource WindowBrush}">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="275" />
+            <ColumnDefinition Width="312" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
-        <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
-            <Grid Margin="22,24">
+        <!--
+            The sidebar is recessed: it sits directly on the window ground with no border or fill of
+            its own, and the content sheet beside it is what reads as raised.
+        -->
+        <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" BorderThickness="0">
+            <Grid Margin="16,14,10,14">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
@@ -53,12 +57,12 @@
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <StackPanel>
-                    <TextBlock Text="WhisperDesk" FontSize="22" FontWeight="SemiBold" />
-                    <TextBlock Text="Recorder" FontSize="12" Foreground="{DynamicResource AccentBrush}" Margin="0,3,0,0" />
+                <StackPanel Margin="4,2,0,0">
+                    <TextBlock Text="WhisperDesk" FontSize="16" FontWeight="SemiBold" />
+                    <TextBlock Text="Local only" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,2,0,0" />
                 </StackPanel>
                 <TextBlock Grid.Row="1" Text="RECORDINGS" FontSize="11" FontWeight="Bold"
-                           Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,34,0,10" />
+                           Foreground="{DynamicResource SecondaryTextBrush}" Margin="4,26,0,8" />
 
                 <StackPanel Grid.Row="2" Margin="0,0,0,12">
                     <TextBox Text="{Binding LibrarySearchText, UpdateSourceTrigger=PropertyChanged}"
@@ -110,7 +114,7 @@
                             <Button Command="{Binding DataContext.SelectRecordingCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                     CommandParameter="{Binding}"
                                     IsEnabled="{Binding DataContext.IsLibraryActionEnabled, RelativeSource={RelativeSource AncestorType=Window}}"
-                                    Background="{DynamicResource CardBrush}" Padding="12,10" HorizontalContentAlignment="Stretch">
+                                    Background="Transparent" BorderThickness="0" Padding="12,11" HorizontalContentAlignment="Stretch">
                                 <StackPanel>
                                     <TextBlock Text="{Binding NameLabel}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                     <Grid Margin="0,4,0,0">
@@ -162,21 +166,28 @@
                 <StackPanel Grid.Row="4" Margin="0,12,0,0">
                     <Button Content="⚙  Settings" Command="{Binding ShowSettingsCommand}" HorizontalContentAlignment="Center"
                             AutomationProperties.Name="Open settings" ToolTip="Settings and diagnostics (F1)" />
-                    <TextBlock Text="0.1 beta · local by default" FontSize="11"
-                               Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,10,0,0" />
+                    <!-- No version string here: Directory.Build.props is the only version source. -->
+                    <TextBlock Text="Recordings and transcription stay on this PC" FontSize="11" TextWrapping="Wrap"
+                               Foreground="{DynamicResource SecondaryTextBrush}" Margin="4,10,0,0" />
                 </StackPanel>
             </Grid>
         </Border>
 
-        <Grid Grid.Column="1">
+        <!--
+            The content sheet. Everything in column 1 (the header strip, the scrolling panes, and
+            the transcript pane that overlays them) sits on this raised, inset surface.
+        -->
+        <Border Grid.Column="1" Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="1" CornerRadius="18" Margin="0,14,14,14">
+        <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
             <!-- Recording/Transcript header strip for a completed recording; outside the scroller so both tabs share it. -->
-            <Border Grid.Row="0" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                    BorderThickness="0,0,0,1" Padding="28,12"
+            <Border Grid.Row="0" Background="Transparent" BorderBrush="{DynamicResource SubtleBorderBrush}"
+                    BorderThickness="0,0,0,1" Padding="28,16"
                     Visibility="{Binding IsCompletedVisible, Converter={StaticResource BooleanToVisibility}}">
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -839,7 +850,7 @@
             </Grid.RowDefinitions>
 
             <!-- Toolbar -->
-            <Border Grid.Row="0" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}"
+            <Border Grid.Row="0" Background="{DynamicResource CardAltBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}"
                     BorderThickness="0,0,0,1" Padding="20,10" DataContext="{Binding Transcription}">
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -1088,5 +1099,6 @@
             </Border>
         </Grid>
     </Grid>
+    </Border>
     </Grid>
 </Window>
