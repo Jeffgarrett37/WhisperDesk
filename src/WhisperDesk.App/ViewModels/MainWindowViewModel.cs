@@ -154,6 +154,15 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool isSettingsVisible;
 
+    /// <summary>
+    /// Which group of settings the settings pane shows. The section list binds this two-way through
+    /// <c>EnumToBooleanConverter</c>, exactly as the computer-audio mode radio buttons do, so the
+    /// pane needs no command of its own. It is deliberately not persisted: it is view state, not a
+    /// setting.
+    /// </summary>
+    [ObservableProperty]
+    private SettingsSection settingsSection = SettingsSection.Transcription;
+
     /// <summary>Whether the completed-recording card is showing the full-height Transcript tab instead of the Recording tab.</summary>
     [ObservableProperty]
     private bool isTranscriptTabSelected;

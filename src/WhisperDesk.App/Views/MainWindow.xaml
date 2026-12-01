@@ -22,6 +22,7 @@
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibility" />
         <converters:EnumToBooleanConverter x:Key="EnumToBoolean" />
+        <converters:EnumToVisibilityConverter x:Key="EnumToVisibility" />
         <converters:StringToVisibilityConverter x:Key="StringToVisibility" />
         <converters:BooleanNotConverter x:Key="BooleanNot" />
         <converters:SpeakerColorConverter x:Key="SpeakerColor" />
@@ -549,7 +550,41 @@
                                 AutomationProperties.Name="Close settings" ToolTip="Return to the recorder" />
                     </Grid>
 
-                    <Border Style="{StaticResource Card}" Margin="0,24,0,0">
+                    <!--
+                        Settings used to be one long scroll. The list on the left shows one group at
+                        a time; every control inside the groups is unchanged, and the list binds
+                        straight to MainWindowViewModel.SettingsSection through the same
+                        enum-to-boolean converter the computer-audio modes use.
+                    -->
+                    <Grid Margin="0,22,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="196" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel>
+                            <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Transcription"
+                                         IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Transcription}" />
+                            <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Display"
+                                         IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Display}" />
+                            <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Library"
+                                         IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Library}" />
+                            <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Models"
+                                         IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Models}" />
+                            <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Acceleration"
+                                         IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Acceleration}" />
+                            <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Updates"
+                                         IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Updates}" />
+                            <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Reliability"
+                                         IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Reliability}" />
+                            <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Storage &amp; diagnostics"
+                                         IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Storage}" />
+                            <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="About"
+                                         IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=About}" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Margin="22,0,0,0">
+                    <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Transcription}" Style="{StaticResource Card}" Margin="0">
                         <StackPanel>
                             <TextBlock Text="TRANSCRIPTION" Style="{StaticResource SectionLabel}" />
                             <Grid>
@@ -576,7 +611,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                    <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Acceleration}" Style="{StaticResource Card}" Margin="0">
                         <StackPanel>
                             <TextBlock Text="ACCELERATION" Style="{StaticResource SectionLabel}" />
                             <Grid>
@@ -642,7 +677,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                    <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Models}" Style="{StaticResource Card}" Margin="0">
                         <StackPanel>
                             <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>
@@ -690,7 +725,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                    <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Updates}" Style="{StaticResource Card}" Margin="0">
                         <StackPanel>
                             <TextBlock Text="UPDATES" Style="{StaticResource SectionLabel}" />
                             <TextBlock Text="{Binding AppVersion, StringFormat=Current version: {0}}" FontWeight="SemiBold" />
@@ -738,7 +773,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                    <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Library}" Style="{StaticResource Card}" Margin="0">
                         <StackPanel>
                             <TextBlock Text="LIBRARY" Style="{StaticResource SectionLabel}" />
                             <TextBlock Text="Default sort order" Style="{StaticResource SectionLabel}" />
@@ -748,7 +783,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                    <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Display}" Style="{StaticResource Card}" Margin="0">
                         <StackPanel>
                             <TextBlock Text="EXPORT" Style="{StaticResource SectionLabel}" />
                             <TextBlock Text="Default transcript format" Style="{StaticResource SectionLabel}" />
@@ -775,7 +810,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                    <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Reliability}" Style="{StaticResource Card}" Margin="0">
                         <StackPanel>
                             <TextBlock Text="RELIABILITY" Style="{StaticResource SectionLabel}" />
                             <CheckBox Content="Recover interrupted recordings on startup"
@@ -784,7 +819,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
+                    <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Storage}" Style="{StaticResource Card}" Margin="0">
                         <StackPanel>
                             <TextBlock Text="STORAGE &amp; DIAGNOSTICS" Style="{StaticResource SectionLabel}" />
                             <Grid Margin="0,0,0,10">
@@ -833,7 +868,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Card}" Margin="0,16,0,40">
+                    <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=About}" Style="{StaticResource Card}" Margin="0">
                         <StackPanel>
                             <TextBlock Text="ABOUT" Style="{StaticResource SectionLabel}" />
                             <TextBlock Text="WhisperDesk" FontWeight="SemiBold" FontSize="15" />
@@ -847,6 +882,8 @@
                                        TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
+                        </StackPanel>
+                    </Grid>
                 </StackPanel>
             </Grid>
         </ScrollViewer>
