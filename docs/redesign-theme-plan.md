@@ -7,7 +7,7 @@ Status (2026-12-01): **stages 1, 2, 3, 4 and 5 have landed; stage 6 is outstandi
 | 1 + 2 — token layer and control templates | landed | `9a7ff82` |
 | 3 — shell and layout pass | landed | `984477e`, `8dd71d9`, `330a64b`, `d089b42` |
 | 5 — the Light / Dark / Follow Windows switch | landed | `5679e4d`, `cddcab8` (default Light) |
-| 4 — transcript tab | landed | this commit |
+| 4 — transcript tab | landed | `e9acd4d` |
 | 6 — validation | **outstanding**: the manual rows below are not written into `docs/manual-test-plan.md`, and nobody has reviewed either theme on screen |
 
 Design reference (mocks, 7 artboards): <https://claude.ai/artifact/FgevuEzgCQ5PgboLMT7Mec>

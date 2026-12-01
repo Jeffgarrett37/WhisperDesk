@@ -781,7 +781,7 @@ stage 4. `ApplicationSettings.Theme` is the one new settings key, `Services/Them
 the merged dictionary at index 0, and settings now opens as a nine-section list rather than one
 long scroll.
 
-Stage 4 (this commit) restyled the transcript tab: the display controls moved up into the toolbar,
+Stage 4 (`e9acd4d`) restyled the transcript tab: the display controls moved up into the toolbar,
 find/replace onto a strip of its own beneath it, the reading column onto a 740 px measure with the
 timestamp in a collapsing left gutter and no row dividers, the right-hand panel into speaker cards
 with inline rename, and the transport into pills. `Themes/Controls.xaml` gained
