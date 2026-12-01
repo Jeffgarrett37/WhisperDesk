@@ -96,4 +96,24 @@ Before a checkpoint commit, also run `git diff --check`, inspect the full diff/s
 
 Checkpoints 0–10 are complete. The owner explicitly authorized checkpoint 7 (`0.2.0-beta.1`: bundled Vulkan and optional CUDA 13 local transcription acceleration, an authenticated private-repository in-app updater, and an expanded in-app model manager), checkpoint 8 (`0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view), checkpoint 9 (`0.4.0-beta.1`: recording tags and universal transcript search), and checkpoint 10 (`0.5.0-beta.1`: silence-gated transcription and hallucination cleanup) ahead of the unrun `0.1.0-beta.1` gate. The consolidated gate in `docs/manual-test-plan.md` must cover all previously unrun rows plus checkpoints 7, 8, 9, and 10; complete `docs/acceptance/0.5.1-beta.1.md` (which supersedes `0.5.0-beta.1.md` and adds row S6 for capture devices wider than stereo). Tags no longer block on it: the owner waived the gate and authorized the `v0.5.0-beta.1`, `v0.5.1-beta.1`, and `v0.6.0-beta.1` tags.
 
+**A UI redesign is in progress on `main`, ahead of every tag.** The owner asked for a lighter,
+rounder look with no loss of functionality and decided the accent is violet and that both a light
+and a dark theme ship. `docs/redesign-theme-plan.md` holds the six-stage plan and links the mocks;
+it is authoritative for that work. Stages 1 and 2 landed at `9a7ff82`, so `main` currently renders
+light with the pre-redesign layout — an expected intermediate state. Stages 3, 4 and 5 remain, and
+no one has yet reviewed the palette on screen.
+
+Rules that follow from it, for any change touching the WPF layer:
+
+- Colours live only in `src/WhisperDesk.App/Themes/Light.xaml` and `Dark.xaml`. Never write a
+  literal hex value into `App.xaml`, `Controls.xaml`, or a view; add a key named for the role the
+  colour plays and define it in **both** themes. `ThemeDictionaryTests` enforces this.
+- Reference every theme brush with `{DynamicResource}`, never `{StaticResource}`. A
+  `StaticResource` resolves once at load and will not follow a theme switch; this is also enforced
+  by test.
+- `App.xaml` merged dictionary index 0 is the active theme and is the slot the stage 5 switch
+  replaces. Do not insert another dictionary before it.
+- Run a WPF startup/shutdown smoke test for any resource-dictionary change: a missing or misspelled
+  key is a runtime `XamlParseException`, not a build error.
+
 The application icon at `src/WhisperDesk.App/Assets/whisperdesk.ico` is the one deliberately committed binary; regenerate it only with `tools/WhisperDesk.IconGenerator` (kept out of `WhisperDesk.sln` on purpose).

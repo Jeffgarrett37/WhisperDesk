@@ -1,8 +1,13 @@
 # WhisperDesk Project Status
 
-Status date: 2026-11-25
+Status date: 2026-12-01
 
 Checkpoint 10 is implementation-complete for `0.5.0-beta.1`: silence-gated transcription and hallucination cleanup, on top of checkpoint 9 (`0.4.0-beta.1`: recording tags and a universal library search across recording names and transcript text), checkpoints 8 and 8b (`0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view, made chunk-parallel and promptly cancellable), and checkpoint 7 (`0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager). The owner explicitly authorized all five checkpoints ahead of the unrun `0.1.0-beta.1` gate. `0.5.1-beta.1` adds the capture fold-down for devices wider than stereo (see the post-checkpoint-10 fix section below). `0.6.0-beta.1` follows it with transcript editing in the reading view, find/replace, the speech-region packing speedup, and the `1` option in the speaker-count dropdown (all in the post-checkpoint-10 sections below). The consolidated gate (`docs/acceptance/0.5.1-beta.1.md`, superseding `0.5.0-beta.1.md`, adding row S6) has not been run; the owner waived it on 2026-11-11 and authorized the `v0.5.0-beta.1`, `v0.5.1-beta.1`, and `v0.6.0-beta.1` tags on those terms, so all three tags exist with the gate unrun. Use `git rev-parse HEAD` for the exact checked-out HEAD.
+
+**A UI redesign is in progress on `main` and is not in any release.** `main` is ahead of
+`v0.6.0-beta.1` by the plan (`ba48fda`) and the theme token layer (`9a7ff82`). The application on
+`main` therefore renders in a light palette with the pre-redesign layout, which is an expected
+intermediate state, not a regression. See "UI redesign" below and `docs/redesign-theme-plan.md`.
 
 Branch: `main`
 
@@ -730,6 +735,46 @@ Not verified: no visual GUI walk-through of the editable paragraph or the new to
 performed (the smoke test only launches and closes the window), and nothing was edited against a
 real recording. That is manual-test-plan row **T11**.
 
+### UI redesign — stages 1 and 2, the theme layer (2026-12-01)
+
+The owner asked for a lighter, rounder visual direction (Plaud-like surfaces, Obsidian-like
+recessed sidebar and raised content sheet) with no loss of functionality, and decided two things:
+the accent is **violet**, and **both light and dark themes ship** behind one set of brush keys.
+Mocks for all seven screens are in a design canvas linked from `docs/redesign-theme-plan.md`,
+which holds the six-stage plan and is the authoritative description of the remaining work.
+
+Stages 1 and 2 landed together at `9a7ff82` because the application is visually incoherent between
+them:
+
+- `src/WhisperDesk.App/Themes/Light.xaml` and `Dark.xaml` define the same 35 keys, named for the
+  role a colour plays rather than its hue. `ThemeDictionaryTests` fails the build if the two key
+  sets diverge, because a key present in only one theme throws at runtime on whichever screen uses
+  it.
+- `App.xaml` is now only merged dictionaries. **Index 0 is the active theme and is the slot the
+  stage 5 switch replaces; nothing may be inserted before it.**
+- `Themes/Controls.xaml` holds every style `App.xaml` used to carry. All brush references are
+  `DynamicResource`: a `StaticResource` resolves once at load and would not follow a theme swap, so
+  this is what makes switching possible at all, and a test enforces it. Radii moved to the 10/14
+  scale, and hover became an explicit `ControlHoverBrush` instead of `Opacity="0.86"`, which reads
+  as a wash-out on a light ground. `TextBox` and `ProgressBar` gained templates so they can round
+  their corners; `Slider`, `PrimaryButton`, `DangerButton` and `IconButton` were added for stage 3.
+- `MainWindow.xaml` kept its layout; only its colours changed. Its nine literal hex values became
+  keys, including the two transcript row states, which mean "search match" and "selected" rather
+  than two shades of one thing.
+- `SpeakerColorConverter` held a sixth palette hardcoded in C#: six pale colours drawn as
+  *foreground* text, unreadable on a light ground. They moved into both themes as
+  `SpeakerBrush0`–`5`, with the old palette kept as a frozen fallback for when no `Application`
+  exists. A converter returns a brush once per evaluation, so **these do not follow a live theme
+  switch until stage 5 re-raises the speaker colour notifications**.
+
+Verified: Release x64 build with 0 warnings, 371 tests passing, and a WPF startup/shutdown smoke
+test (window stayed up 8 s, closed with exit code 0, no Warning/Error/Fatal log entries).
+
+Not verified: **nobody has reviewed the new palette on screen.** There is no automated UI coverage,
+so the smoke test proves only that every resource key resolves. Stages 3 (shell and layout), 4
+(transcript layout) and 5 (the Light/Dark/Follow Windows switch and the `ApplicationSettings.Theme`
+key) are not started.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -827,7 +872,15 @@ Not tested: the real tag-triggered publishing path, installer lifecycle or user-
 
 ## Exact next milestone
 
-`0.6.0-beta.1` is released (tag `v0.6.0-beta.1`), so the next milestone is evidence, not code. Run the consolidated human gate in `docs/manual-test-plan.md` and fill `docs/acceptance/0.5.1-beta.1.md` (which supersedes `0.5.0-beta.1.md` and covers checkpoints 7, 8, 8b, 9, and 10 plus row S6). Two checks are specifically owed: row **S6** on the owner's four-channel work-laptop microphone array, which is the only real proof of the 0.5.1 fold-down fix, and the checkpoint 10 real-model check — download the silence-detection model in-app, re-transcribe the owner's real 2026-09-14 recording, and compare segment/repeat counts against the existing `transcript.json`. Neither substitutes for the full manual gate. Tags themselves no longer block on the gate: the owner waived it and authorized the existing tags. Any further tag still needs the owner's explicit authorization. Row **T11** (transcript editing and find/replace) is now part of `0.6.0-beta.1` and belongs to that version's gate record rather than `0.5.1-beta.1.md`.
+There are two live tracks. The **active development work** is the UI redesign: stage 3 (shell and
+layout pass) of `docs/redesign-theme-plan.md`, with stages 4 and 5 behind it. Before stage 3 starts,
+the owner should look at the stage 1–2 palette running, because every later stage inherits it and
+changing the accent gets expensive once the layout is rebuilt on it. The redesign does not ship
+until a version bump, a `CHANGELOG.md` entry, and a tag; a theme change touches every pane at once
+with no automated UI coverage behind it, so waiving the manual gate for it is a different risk from
+waiving it for the earlier, narrower changes.
+
+The second track is unchanged and is evidence, not code. Run the consolidated human gate in `docs/manual-test-plan.md` and fill `docs/acceptance/0.5.1-beta.1.md` (which supersedes `0.5.0-beta.1.md` and covers checkpoints 7, 8, 8b, 9, and 10 plus row S6). Two checks are specifically owed: row **S6** on the owner's four-channel work-laptop microphone array, which is the only real proof of the 0.5.1 fold-down fix, and the checkpoint 10 real-model check — download the silence-detection model in-app, re-transcribe the owner's real 2026-09-14 recording, and compare segment/repeat counts against the existing `transcript.json`. Neither substitutes for the full manual gate. Tags themselves no longer block on the gate: the owner waived it and authorized the existing tags. Any further tag still needs the owner's explicit authorization. Row **T11** (transcript editing and find/replace) is now part of `0.6.0-beta.1` and belongs to that version's gate record rather than `0.5.1-beta.1.md`.
 
 Two `0.6.0-beta.1` claims are specifically unverified. The speech-region packing speedup was derived
 from the owner's work-laptop logs (`whisperdesk-20261124`: 85 microphone regions, 5.5 minutes of
