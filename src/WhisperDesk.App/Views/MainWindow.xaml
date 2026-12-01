@@ -24,17 +24,21 @@
         <converters:BooleanNotConverter x:Key="BooleanNot" />
         <converters:SpeakerColorConverter x:Key="SpeakerColor" />
         <Style x:Key="SectionLabel" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="Bold" />
             <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
-            <Setter Property="Margin" Value="0,0,0,7" />
+            <Setter Property="Margin" Value="0,0,0,9" />
         </Style>
+        <!--
+            Cards now sit on the content sheet, which is itself CardBrush, so a filled card would be
+            invisible against it. They are outlined instead: transparent fill, hairline border.
+        -->
         <Style x:Key="Card" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+            <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="12" />
-            <Setter Property="Padding" Value="22" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Padding" Value="20,18" />
         </Style>
     </Window.Resources>
 
@@ -217,7 +221,7 @@
 
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
                           Visibility="{Binding IsScrollingContentVisible, Converter={StaticResource BooleanToVisibility}}">
-            <Grid Margin="46,34,46,40" MaxWidth="780" HorizontalAlignment="Center">
+            <Grid Margin="34,28,34,36" MaxWidth="820" HorizontalAlignment="Center">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
@@ -225,10 +229,10 @@
                 </Grid.RowDefinitions>
 
                 <StackPanel Visibility="{Binding IsMainViewVisible, Converter={StaticResource BooleanToVisibility}}">
-                    <TextBlock Text="Audio recorder" FontSize="28" FontWeight="SemiBold" />
+                    <TextBlock Text="Audio recorder" FontSize="23" FontWeight="SemiBold" />
                     <TextBlock Text="Capture a microphone, Windows output, or one running application."
                                Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,6,0,0" />
-                    <Border Background="{DynamicResource DangerSoftBrush}" CornerRadius="7" Padding="12,9" Margin="0,18,0,0"
+                    <Border Background="{DynamicResource DangerSoftBrush}" CornerRadius="10" Padding="13,10" Margin="0,18,0,0"
                             Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVisibility}}">
                         <TextBlock Text="{Binding ErrorMessage}" Foreground="{DynamicResource DangerTextBrush}" TextWrapping="Wrap" />
                     </Border>
@@ -295,6 +299,7 @@
                         </StackPanel>
                         <Button Grid.Column="1" Content="●  RECORD" Command="{Binding StartRecordingCommand}" IsEnabled="{Binding CanRecord}"
                                 Background="{DynamicResource DangerBrush}" BorderBrush="{DynamicResource DangerBrush}" Padding="24,12"
+                                Foreground="{DynamicResource OnAccentBrush}"
                                 AutomationProperties.Name="Start recording" ToolTip="Start recording (Ctrl+R)" />
                     </Grid>
                 </StackPanel>
@@ -304,7 +309,8 @@
                     <StackPanel>
                         <TextBlock Text="Recording" Foreground="{DynamicResource DangerBrush}" FontSize="14" FontWeight="SemiBold"
                                    HorizontalAlignment="Center" />
-                        <TextBlock Text="{Binding ElapsedText}" FontSize="48" FontWeight="Light" HorizontalAlignment="Center" Margin="0,8,0,28" />
+                        <TextBlock Text="{Binding ElapsedText}" FontSize="56" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                   Typography.NumeralAlignment="Tabular" Margin="0,10,0,30" />
 
                         <Grid Margin="0,0,0,14">
                             <Grid.ColumnDefinitions>
@@ -326,7 +332,9 @@
                                 <TextBlock Text="Computer" Foreground="{DynamicResource SecondaryTextBrush}" />
                                 <TextBlock Text="{Binding ComputerStatus}" Foreground="{DynamicResource AccentBrush}" FontSize="10" Margin="8,2,0,0" />
                             </StackPanel>
-                            <ProgressBar Grid.Column="1" Minimum="0" Maximum="1" Value="{Binding ComputerLevel}" />
+                            <!-- The computer track keeps its own colour everywhere it appears. -->
+                            <ProgressBar Grid.Column="1" Minimum="0" Maximum="1" Value="{Binding ComputerLevel}"
+                                         Foreground="{DynamicResource ComputerTrackBrush}" />
                         </Grid>
 
                         <TextBlock Text="{Binding StatusMessage}" HorizontalAlignment="Center" Margin="0,24,0,0" />
@@ -334,6 +342,7 @@
                                    HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="620" Margin="0,5,0,20" />
                         <Button Content="■  STOP" Command="{Binding StopRecordingCommand}" Background="{DynamicResource DangerBrush}"
                                 BorderBrush="{DynamicResource DangerBrush}" Padding="28,12" HorizontalAlignment="Center"
+                                Foreground="{DynamicResource OnAccentBrush}"
                                 AutomationProperties.Name="Stop recording" ToolTip="Stop recording (Ctrl+S)" />
                     </StackPanel>
                 </Border>
@@ -343,7 +352,8 @@
                     <StackPanel>
                         <TextBlock Text="Recording complete" Foreground="{DynamicResource AccentBrush}" FontSize="14" FontWeight="SemiBold"
                                    HorizontalAlignment="Center" />
-                        <TextBlock Text="{Binding CompletedDurationText}" FontSize="42" FontWeight="Light" HorizontalAlignment="Center" Margin="0,8,0,24" />
+                        <TextBlock Text="{Binding CompletedDurationText}" FontSize="44" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                   Typography.NumeralAlignment="Tabular" Margin="0,10,0,26" />
                         <Slider Minimum="0" Maximum="{Binding PlaybackDurationSeconds}" Value="{Binding PlaybackPositionSeconds, Mode=TwoWay}"
                                 IsMoveToPointEnabled="True"
                                 Thumb.DragStarted="OnPlaybackScrubStarted" Thumb.DragCompleted="OnPlaybackScrubCompleted"
