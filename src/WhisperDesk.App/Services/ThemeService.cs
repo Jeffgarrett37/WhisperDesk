@@ -28,22 +28,20 @@ public static class ThemeResolver
         UriKind.Relative);
 
     /// <summary>
-    /// Resolves the stored setting. Anything that is not "Light" or "Dark" — including null, empty,
-    /// a value from a newer build, and the expected "System" — follows Windows.
+    /// Resolves the stored setting. Only "System" follows Windows; "Dark" is dark, and everything
+    /// else — "Light", null, empty, or a value from a newer build — is light, which is both the
+    /// default and the safe fallback.
     /// </summary>
     public static AppTheme Resolve(string? setting, bool systemUsesLightTheme)
     {
-        if (string.Equals(setting, "Light", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(setting, "System", StringComparison.OrdinalIgnoreCase))
         {
-            return AppTheme.Light;
+            return systemUsesLightTheme ? AppTheme.Light : AppTheme.Dark;
         }
 
-        if (string.Equals(setting, "Dark", StringComparison.OrdinalIgnoreCase))
-        {
-            return AppTheme.Dark;
-        }
-
-        return systemUsesLightTheme ? AppTheme.Light : AppTheme.Dark;
+        return string.Equals(setting, "Dark", StringComparison.OrdinalIgnoreCase)
+            ? AppTheme.Dark
+            : AppTheme.Light;
     }
 }
 
@@ -70,7 +68,7 @@ public sealed class ThemeService : IThemeService
     private const string AppsUseLightThemeValue = "AppsUseLightTheme";
 
     private readonly Application application;
-    private string currentSetting = "System";
+    private string currentSetting = "Light";
     private bool listeningToWindows;
 
     public ThemeService(Application application) => this.application = application;
@@ -79,9 +77,8 @@ public sealed class ThemeService : IThemeService
 
     public void Apply(string? setting)
     {
-        currentSetting = setting ?? "System";
-        var follows = !string.Equals(currentSetting, "Light", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(currentSetting, "Dark", StringComparison.OrdinalIgnoreCase);
+        currentSetting = setting ?? "Light";
+        var follows = string.Equals(currentSetting, "System", StringComparison.OrdinalIgnoreCase);
 
         // Only listen while the setting actually follows Windows, and only subscribe once.
         if (follows && !listeningToWindows)

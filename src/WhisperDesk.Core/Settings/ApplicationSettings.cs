@@ -63,10 +63,13 @@ public sealed class ApplicationSettings
     public bool ShowTranscriptTimestamps { get; set; } = true;
 
     /// <summary>
-    /// "Light", "Dark", or "System" to follow the Windows app theme. Unknown or missing values fall
-    /// back to "System", so a settings file written before the theme switch existed keeps working.
+    /// "Light", "Dark", or "System" to follow the Windows app theme. Light is the default: it is
+    /// the redesign's intended appearance, and defaulting to "System" would have started the
+    /// application in dark on a machine set to dark, which is not what earlier builds did. Unknown
+    /// or missing values fall back to light, so a settings file written before the theme switch
+    /// existed keeps working and keeps the appearance it had.
     /// </summary>
-    public string Theme { get; set; } = "System";
+    public string Theme { get; set; } = "Light";
 
     public double? WindowWidth { get; set; }
 

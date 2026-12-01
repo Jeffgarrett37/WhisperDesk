@@ -160,7 +160,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     /// the settings pane is still open, and persisted with the rest of the settings on close.
     /// </summary>
     [ObservableProperty]
-    private string themeSetting = "System";
+    private string themeSetting = "Light";
 
     /// <summary>
     /// Which group of settings the settings pane shows. The section list binds this two-way through

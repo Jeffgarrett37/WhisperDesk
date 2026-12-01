@@ -24,13 +24,22 @@ public sealed class ThemeSettingTests
     [Theory]
     [InlineData("System")]
     [InlineData("system")]
-    [InlineData("")]
-    [InlineData(null)]
-    [InlineData("Sepia")]
-    public void AnythingElseFollowsWindows(string? setting)
+    public void OnlySystemFollowsWindows(string setting)
     {
         Assert.Equal(AppTheme.Light, ThemeResolver.Resolve(setting, systemUsesLightTheme: true));
         Assert.Equal(AppTheme.Dark, ThemeResolver.Resolve(setting, systemUsesLightTheme: false));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(null)]
+    [InlineData("Sepia")]
+    public void AnUnrecognisedSettingIsLightEvenWhereWindowsIsDark(string? setting)
+    {
+        // Light is the default, so an unreadable or future value must not drag the application
+        // into dark on a machine set to dark.
+        Assert.Equal(AppTheme.Light, ThemeResolver.Resolve(setting, systemUsesLightTheme: true));
+        Assert.Equal(AppTheme.Light, ThemeResolver.Resolve(setting, systemUsesLightTheme: false));
     }
 
     [Fact]
@@ -45,8 +54,8 @@ public sealed class ThemeSettingTests
     }
 
     [Fact]
-    public void TheThemeDefaultsToFollowingWindows() =>
-        Assert.Equal("System", new ApplicationSettings().Theme);
+    public void TheThemeDefaultsToLight() =>
+        Assert.Equal("Light", new ApplicationSettings().Theme);
 
     [Fact]
     public async Task TheThemeSurvivesASaveAndLoad()
@@ -74,7 +83,7 @@ public sealed class ThemeSettingTests
 
         var loaded = await new JsonSettingsStore(paths).LoadAsync();
 
-        Assert.Equal("System", loaded.Theme);
+        Assert.Equal("Light", loaded.Theme);
         Assert.Equal(2, loaded.GpuDeviceIndex);
     }
 }

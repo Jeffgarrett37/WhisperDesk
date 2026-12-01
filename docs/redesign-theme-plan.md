@@ -112,9 +112,11 @@ paragraph edits still write `Text` only, never `OriginalText`, timings, or speak
 
 ## Stage 5 — the switch
 
-1. `ApplicationSettings` gains `public string Theme { get; set; } = "System";` (`"Light"`,
+1. `ApplicationSettings` gains `public string Theme { get; set; } = "Light";` (`"Light"`,
    `"Dark"`, `"System"`). It is one more key in the existing `JsonSettingsStore`; old settings
-   files without it default to `System`.
+   files without it default to `Light`. The owner chose Light over `System` as the default on
+   2026-12-01: defaulting to `System` started the application in dark on a machine set to dark,
+   which no earlier build did and which is not the appearance the redesign was approved on.
 2. A desktop-only `IThemeService` in `WhisperDesk.App` swaps the merged dictionary at index 0 and,
    for `System`, reads `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\
    AppsUseLightTheme` and subscribes to `SystemEvents.UserPreferenceChanged` to follow Windows
