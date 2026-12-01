@@ -12,15 +12,26 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
+    <!--
+        NOTE: an implicit style keys on the EXACT type, so this never reaches MainWindow, which
+        derives from Window. It is kept for any plain Window (dialogs), but MainWindow sets its own
+        Background, Foreground and FontFamily, and is the inheritance origin for text colour.
+    -->
     <Style TargetType="Window">
         <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
         <Setter Property="Background" Value="{DynamicResource WindowBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
     </Style>
 
-    <Style TargetType="TextBlock">
-        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
-    </Style>
+    <!--
+        There is deliberately NO implicit TextBlock Foreground style. A style setter outranks
+        property inheritance in WPF, so an implicit TextBlock style would repaint the TextBlock that
+        a ContentPresenter generates for string content, overriding the Foreground of whatever
+        control owns it: a red RECORD button, an accent-filled tag chip, and a checked segmented tab
+        all rendered their label in the default text colour no matter what Foreground they set.
+        Foreground instead inherits from the Window style below, which every TextBlock picks up, and
+        a control that sets its own Foreground now reaches its content.
+    -->
 
     <!-- Secondary / default button. -->
     <Style TargetType="Button">

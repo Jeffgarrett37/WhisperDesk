@@ -7,6 +7,8 @@
         WindowState="{Binding WindowState, Mode=TwoWay}"
         MinWidth="900" MinHeight="650" WindowStartupLocation="CenterScreen"
         Icon="pack://application:,,,/Assets/whisperdesk.ico"
+        Background="{DynamicResource WindowBrush}"
+        Foreground="{DynamicResource PrimaryTextBrush}"
         Closing="OnClosing">
     <Window.InputBindings>
         <KeyBinding Modifiers="Control" Key="R" Command="{Binding StartRecordingCommand}" />
