@@ -1,6 +1,14 @@
 # UI redesign — light theme, dark theme, and a theme switch
 
-Status: **plan only — not started.** No code in this repository has been changed for it.
+Status (2026-12-01): **stages 1, 2, 3, 4 and 5 have landed; stage 6 is outstanding.**
+
+| Stage | State | Commits |
+| --- | --- | --- |
+| 1 + 2 — token layer and control templates | landed | `9a7ff82` |
+| 3 — shell and layout pass | landed | `984477e`, `8dd71d9`, `330a64b`, `d089b42` |
+| 5 — the Light / Dark / Follow Windows switch | landed | `5679e4d`, `cddcab8` (default Light) |
+| 4 — transcript tab | landed | this commit |
+| 6 — validation | **outstanding**: the manual rows below are not written into `docs/manual-test-plan.md`, and nobody has reviewed either theme on screen |
 
 Design reference (mocks, 7 artboards): <https://claude.ai/artifact/FgevuEzgCQ5PgboLMT7Mec>
 — library + recorder, recording, completed recording, transcript, settings, the style sheet, and
@@ -103,12 +111,46 @@ commands — sources, tags, library search and sort, rename/delete/open folder/e
 language, identify speakers, speaker count and sensitivity, model manager with cancellable
 downloads, VAD and speaker models, acceleration, updates, recovery, diagnostics.
 
-## Stage 4 — transcript tab
+## Stage 4 — transcript tab (landed)
 
 The reading view takes the widest visual change: a 740 px measure, 15.5 px at 1.72 line-height,
 timestamps moved into a left gutter column, find/replace on its own strip under the toolbar, and
 the speakers panel as cards with inline rename and split. Editing behaviour is unchanged —
 paragraph edits still write `Text` only, never `OriginalText`, timings, or speaker ids.
+
+What landed:
+
+- The toolbar is two strips. The upper one carries the Speakers/Segments segmented control, the
+  timestamps toggle and the font-size stepper — moved up out of the right-hand panel — on the left,
+  and Copy / Copy plain / export format / Export / **Save edits** (primary) on the right. The lower
+  one is find and replace alone. Both strips are `WrapPanel`s, so a narrow window wraps them instead
+  of clipping the right-hand buttons, which the old fixed 13-column grid did below roughly 1100 px.
+- A turn is now its own rounded row on a 740 px centred measure (segments: 820 px, which has the
+  extra speaker picker), with the timestamp in an `Auto`-width left gutter so hiding timestamps
+  collapses the gutter rather than leaving a hole. The dividers are gone; hover, search-match and
+  selection colours do the separating. The paragraph `TextBox` carries no fill or border until it
+  takes focus, when the shared `TextBox` template outlines it in the accent colour.
+- The right-hand panel is now the speakers list: one `CardBrush` card per speaker, colour dot plus a
+  borderless name field, with **Add speaker** moved into the section header and the transcript
+  summary pinned at the foot above a note that edits change text only.
+- Transport is a pill (`TransportButton` / `TransportPrimaryButton`), play/pause filled with the
+  text colour so the accent stays the colour of the thing being scrubbed. Timestamps, durations and
+  the match counter use `Typography.NumeralAlignment="Tabular"`.
+
+Deliberately not done, and why:
+
+- **1.72 line-height is not set on the text.** WPF's `TextBox` has no `LineHeight`, and the
+  paragraph must stay editable in place, so the row padding approximates the rhythm instead. Making
+  this exact would mean rendering a `TextBlock` until the row is clicked and swapping in a `TextBox`
+  on focus — a change to editing behaviour, which this stage may not make.
+- **15.5 px is not forced.** The reading size is `TranscriptFontSize`, which the user sets with
+  A−/A+ and which persists; overriding it here would fight that setting.
+- **No per-speaker split button.** Nothing in `TranscriptionViewModel` splits one speaker; the
+  existing manual-split affordance is `AddSpeakerCommand`, which is the header's **Add speaker**.
+- **No "Re-run" block, playback-speed control or "Cleaned up · view original" chip**, all of which
+  the mock shows. Speed and an original-text view have no view-model behind them at all, and moving
+  the speaker-count/sensitivity controls into this pane would add controls rather than restyle them,
+  which the scope boundary above reserves for a separate checkpoint.
 
 ## Stage 5 — the switch
 

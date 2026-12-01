@@ -771,9 +771,41 @@ Verified: Release x64 build with 0 warnings, 371 tests passing, and a WPF startu
 test (window stayed up 8 s, closed with exit code 0, no Warning/Error/Fatal log entries).
 
 Not verified: **nobody has reviewed the new palette on screen.** There is no automated UI coverage,
-so the smoke test proves only that every resource key resolves. Stages 3 (shell and layout), 4
-(transcript layout) and 5 (the Light/Dark/Follow Windows switch and the `ApplicationSettings.Theme`
-key) are not started.
+so the smoke test proves only that every resource key resolves.
+
+### UI redesign — stages 3, 5 and 4 (2026-12-01)
+
+Stages 3 (shell and layout: `984477e`, `8dd71d9`, `330a64b`, `d089b42`) and 5 (the theme switch:
+`5679e4d`, with `cddcab8` making **Light** the default rather than following Windows) landed before
+stage 4. `ApplicationSettings.Theme` is the one new settings key, `Services/ThemeService.cs` swaps
+the merged dictionary at index 0, and settings now opens as a nine-section list rather than one
+long scroll.
+
+Stage 4 (this commit) restyled the transcript tab: the display controls moved up into the toolbar,
+find/replace onto a strip of its own beneath it, the reading column onto a 740 px measure with the
+timestamp in a collapsing left gutter and no row dividers, the right-hand panel into speaker cards
+with inline rename, and the transport into pills. `Themes/Controls.xaml` gained
+`TranscriptParagraph`, `TransportButton` and `TransportPrimaryButton`. The five things the mock
+shows that were deliberately left out — exact 1.72 line-height, a forced 15.5 px size, a
+per-speaker split button, the "Re-run" block and the playback-speed and "view original" controls —
+are listed with their reasons in `docs/redesign-theme-plan.md`; three of them have no view-model
+behind them and the other two would change editing behaviour or override a persisted user setting.
+
+`ThemeDictionaryTests` gained `EveryReferencedStyleKeyExists`, which fails the build on a
+misspelled `{StaticResource …}` style key. That matters here because a bad key inside a
+`DataTemplate` throws the first time a transcript is opened, not at startup — which is exactly what
+the startup smoke test cannot see.
+
+Verified for stage 4: Release x64 build 0 warnings / 0 errors, 387 tests passing, and a controlled
+WPF startup/shutdown smoke test on the rebuilt Release exe (live window titled `WhisperDesk` after
+9 s, `CloseMainWindow()` exit code 0, no `Error`/`Fatal`/`XamlParseException` entries in
+`whisperdesk-20261201.jsonl`).
+
+Not verified for stage 4: **the transcript pane has not been looked at with a real transcript in
+it.** The smoke test realises the toolbar, the options panel and the playback bar, but WPF does not
+instantiate a `DataTemplate` until there are items, so the turn and segment rows — the rows, the
+gutter, the hover/match/selection colours and the in-place paragraph editor — are proved only by
+the resource-key tests, not by having been seen.
 
 ## What currently works
 
@@ -872,13 +904,17 @@ Not tested: the real tag-triggered publishing path, installer lifecycle or user-
 
 ## Exact next milestone
 
-There are two live tracks. The **active development work** is the UI redesign: stage 3 (shell and
-layout pass) of `docs/redesign-theme-plan.md`, with stages 4 and 5 behind it. Before stage 3 starts,
-the owner should look at the stage 1–2 palette running, because every later stage inherits it and
-changing the accent gets expensive once the layout is rebuilt on it. The redesign does not ship
-until a version bump, a `CHANGELOG.md` entry, and a tag; a theme change touches every pane at once
-with no automated UI coverage behind it, so waiving the manual gate for it is a different risk from
-waiving it for the earlier, narrower changes.
+There are two live tracks. The **active development work** is the UI redesign, and all five code
+stages of `docs/redesign-theme-plan.md` have landed; what remains is **stage 6, validation**. Two
+things are owed there and neither is code: the owner needs to look at both themes running —
+especially the transcript tab with a real transcript in it, which no automated check reaches — and
+the manual rows stage 6 lists need writing into `docs/manual-test-plan.md` (start in each of the
+three theme settings with no first-paint flash; switch themes with a transcript open and with a
+recording in progress; change the Windows app theme while running on `System`; 125 %/150 % scaling
+on both themes; the Recovered chip and an in-progress download). The redesign does not ship until a
+version bump, a `CHANGELOG.md` entry, and a tag; a theme change touches every pane at once with no
+automated UI coverage behind it, so waiving the manual gate for it is a different risk from waiving
+it for the earlier, narrower changes.
 
 The second track is unchanged and is evidence, not code. Run the consolidated human gate in `docs/manual-test-plan.md` and fill `docs/acceptance/0.5.1-beta.1.md` (which supersedes `0.5.0-beta.1.md` and covers checkpoints 7, 8, 8b, 9, and 10 plus row S6). Two checks are specifically owed: row **S6** on the owner's four-channel work-laptop microphone array, which is the only real proof of the 0.5.1 fold-down fix, and the checkpoint 10 real-model check — download the silence-detection model in-app, re-transcribe the owner's real 2026-09-14 recording, and compare segment/repeat counts against the existing `transcript.json`. Neither substitutes for the full manual gate. Tags themselves no longer block on the gate: the owner waived it and authorized the existing tags. Any further tag still needs the owner's explicit authorization. Row **T11** (transcript editing and find/replace) is now part of `0.6.0-beta.1` and belongs to that version's gate record rather than `0.5.1-beta.1.md`.
 

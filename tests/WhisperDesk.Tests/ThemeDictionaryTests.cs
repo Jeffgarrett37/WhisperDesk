@@ -100,6 +100,47 @@ public sealed class ThemeDictionaryTests
         }
     }
 
+    /// <summary>
+    /// A misspelled style key is the same class of failure as a missing brush: XAML compiles, and
+    /// the window throws a <c>XamlParseException</c> the first time that element is realised - which,
+    /// inside a DataTemplate, can be the first time a transcript is opened rather than at startup.
+    /// </summary>
+    [Fact]
+    public void EveryReferencedStyleKeyExists()
+    {
+        var defined = KeyedResourceNames();
+
+        foreach (var relativePath in ColourConsumingFiles)
+        {
+            var text = File.ReadAllText(Path.Combine(RepositoryPaths.Root, relativePath));
+            var referenced = Regex
+                .Matches(text, "\\{StaticResource ([A-Za-z0-9]+)\\}")
+                .Select(match => match.Groups[1].Value)
+                .Distinct(StringComparer.Ordinal);
+
+            foreach (var key in referenced)
+            {
+                Assert.True(
+                    defined.Contains(key),
+                    $"'{relativePath}' references the resource '{key}', which nothing defines.");
+            }
+        }
+    }
+
+    /// <summary>Every x:Key defined anywhere in the application's XAML, converters included.</summary>
+    private static HashSet<string> KeyedResourceNames()
+    {
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+        return ColourConsumingFiles
+            .Select(relativePath => XDocument.Load(Path.Combine(RepositoryPaths.Root, relativePath)))
+            .SelectMany(document => document.Descendants())
+            .Select(element => element.Attribute(x + "Key")?.Value)
+            .Where(key => !string.IsNullOrEmpty(key))
+            .Select(key => key!)
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
     private static HashSet<string> BrushKeys(string fileName)
     {
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
