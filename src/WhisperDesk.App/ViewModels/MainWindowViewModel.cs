@@ -44,6 +44,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly ITranscriptSearchIndex searchIndex;
     private readonly AppVersionInfo appVersionInfo;
     private readonly ILogger<MainWindowViewModel> logger;
+    private readonly IThemeService? themeService;
     private CancellationTokenSource? cudaPackOperation;
     private CancellationTokenSource? updateOperation;
     private CancellationTokenSource? librarySearchOperation;
@@ -155,6 +156,13 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool isSettingsVisible;
 
     /// <summary>
+    /// "Light", "Dark" or "System". Applied the moment it changes so the choice is visible while
+    /// the settings pane is still open, and persisted with the rest of the settings on close.
+    /// </summary>
+    [ObservableProperty]
+    private string themeSetting = "System";
+
+    /// <summary>
     /// Which group of settings the settings pane shows. The section list binds this two-way through
     /// <c>EnumToBooleanConverter</c>, exactly as the computer-audio mode radio buttons do, so the
     /// pane needs no command of its own. It is deliberately not persisted: it is view state, not a
@@ -246,8 +254,12 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         ITranscriptSearchIndex searchIndex,
         AppVersionInfo appVersionInfo,
         TranscriptionViewModel transcription,
-        ILogger<MainWindowViewModel> logger)
+        ILogger<MainWindowViewModel> logger,
+        // Optional so the headless tests can construct this view model without a WPF application;
+        // with no service the theme simply is not switched.
+        IThemeService? themeService = null)
     {
+        this.themeService = themeService;
         this.deviceService = deviceService;
         this.processService = processService;
         this.recordingService = recordingService;
@@ -407,6 +419,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             LibrarySortOrder = settings.LibrarySortOrder;
             AutoTranscribeAfterRecording = settings.AutomaticallyTranscribeAfterRecording;
             RecoverInterruptedRecordings = settings.RecoverInterruptedRecordingsOnStartup;
+            // Assigned without re-applying: App already applied this theme before the window was
+            // created, and OnThemeSettingChanged only fires for a real change.
+            ThemeSetting = settings.Theme;
             SelectedComputeBackend = Enum.TryParse<ComputeBackend>(settings.ComputeBackend, ignoreCase: true, out var backend)
                 ? backend
                 : ComputeBackend.Auto;
@@ -630,6 +645,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         settings.IdentifySpeakers = Transcription.IdentifySpeakers;
         settings.ExpectedSpeakerCount = Math.Max(0, Transcription.ExpectedSpeakerCount);
         settings.SpeakerMatchThreshold = Math.Clamp(Transcription.SpeakerMatchThreshold, 0.3, 0.9);
+        settings.Theme = ThemeSetting;
         settings.TranscriptViewMode = Transcription.IsSpeakerView ? "Speakers" : "Segments";
         settings.TranscriptFontSize = Math.Clamp(Transcription.TranscriptFontSize, 12, 24);
         settings.ShowTranscriptTimestamps = Transcription.ShowTimestamps;
@@ -1448,6 +1464,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         ApplyLibraryFilter();
         LibrarySearchCompletion = SearchTranscriptsAsync(value);
     }
+
+    partial void OnThemeSettingChanged(string value) => themeService?.Apply(value);
 
     partial void OnLibrarySortOrderChanged(RecordingSortOrder value)
     {

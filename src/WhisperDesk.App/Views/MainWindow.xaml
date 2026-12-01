@@ -24,6 +24,7 @@
         <converters:EnumToBooleanConverter x:Key="EnumToBoolean" />
         <converters:EnumToVisibilityConverter x:Key="EnumToVisibility" />
         <converters:StringToVisibilityConverter x:Key="StringToVisibility" />
+        <converters:StringEqualsToBooleanConverter x:Key="StringEquals" />
         <converters:BooleanNotConverter x:Key="BooleanNot" />
         <converters:SpeakerColorConverter x:Key="SpeakerColor" />
         <Style x:Key="SectionLabel" TargetType="TextBlock">
@@ -785,7 +786,23 @@
 
                     <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Display}" Style="{StaticResource Card}" Margin="0">
                         <StackPanel>
-                            <TextBlock Text="EXPORT" Style="{StaticResource SectionLabel}" />
+                            <TextBlock Text="DISPLAY" Style="{StaticResource SectionLabel}" />
+
+                            <TextBlock Text="Theme" Style="{StaticResource SectionLabel}" Margin="0,0,0,2" />
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton Content="Follow Windows" GroupName="AppTheme" Margin="0,7,20,0"
+                                             IsChecked="{Binding ThemeSetting, Converter={StaticResource StringEquals}, ConverterParameter=System}"
+                                             AutomationProperties.Name="Follow the Windows app theme"
+                                             ToolTip="Match the light or dark setting Windows is using" />
+                                <RadioButton Content="Light" GroupName="AppTheme" Margin="0,7,20,0"
+                                             IsChecked="{Binding ThemeSetting, Converter={StaticResource StringEquals}, ConverterParameter=Light}"
+                                             AutomationProperties.Name="Light theme" />
+                                <RadioButton Content="Dark" GroupName="AppTheme" Margin="0,7,0,0"
+                                             IsChecked="{Binding ThemeSetting, Converter={StaticResource StringEquals}, ConverterParameter=Dark}"
+                                             AutomationProperties.Name="Dark theme" />
+                            </StackPanel>
+
+                            <TextBlock Text="Export" Style="{StaticResource SectionLabel}" Margin="0,18,0,2" />
                             <TextBlock Text="Default transcript format" Style="{StaticResource SectionLabel}" />
                             <ComboBox ItemsSource="{Binding Transcription.ExportFormats}" SelectedItem="{Binding Transcription.SelectedExportFormat}"
                                       MinWidth="200" HorizontalAlignment="Left" AutomationProperties.Name="Default transcript export format" />

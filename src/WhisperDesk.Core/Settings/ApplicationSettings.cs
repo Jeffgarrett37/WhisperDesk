@@ -62,6 +62,12 @@ public sealed class ApplicationSettings
     /// <summary>Whether the transcript reading view shows a timestamp on each paragraph/segment.</summary>
     public bool ShowTranscriptTimestamps { get; set; } = true;
 
+    /// <summary>
+    /// "Light", "Dark", or "System" to follow the Windows app theme. Unknown or missing values fall
+    /// back to "System", so a settings file written before the theme switch existed keeps working.
+    /// </summary>
+    public string Theme { get; set; } = "System";
+
     public double? WindowWidth { get; set; }
 
     public double? WindowHeight { get; set; }

@@ -116,6 +116,7 @@ public partial class App : Application, IDisposable
                 services.AddSingleton<AudioTranscriptionPreprocessor>();
                 services.AddSingleton<ITranscriptionEngine, WhisperNetTranscriptionEngine>();
                 services.AddSingleton<IRecordingImportService, RecordingImportService>();
+                services.AddSingleton<IThemeService>(_ => new ThemeService(this));
                 services.AddSingleton<IDesktopDialogService, DesktopDialogService>();
                 services.AddSingleton<IClipboardService, WpfClipboardService>();
                 services.AddSingleton<TranscriptionViewModel>();
@@ -133,6 +134,12 @@ public partial class App : Application, IDisposable
 
         await host.StartAsync();
         var startupSettings = await host.Services.GetRequiredService<ISettingsStore>().LoadAsync();
+
+        // Applied before the window is created, so the first paint is already the right theme.
+        var themeService = host.Services.GetRequiredService<IThemeService>();
+        themeService.Apply(startupSettings.Theme);
+        Log.Information("Theme {Theme} applied from setting {Setting}", themeService.Current, startupSettings.Theme);
+
         var backend = Enum.TryParse<ComputeBackend>(startupSettings.ComputeBackend, ignoreCase: true, out var configuredBackend)
             ? configuredBackend
             : ComputeBackend.Auto;
