@@ -791,6 +791,33 @@ per-speaker split button, the "Re-run" block and the playback-speed and "view or
 are listed with their reasons in `docs/redesign-theme-plan.md`; three of them have no view-model
 behind them and the other two would change editing behaviour or override a persisted user setting.
 
+#### Two alignment defects the owner found on first sight (2026-12-01)
+
+The first on-screen review of the redesign caught two faults of the same kind, both invisible to
+every automated check because WPF resolves layout at render time:
+
+- **Transcript rows did not share a left edge.** The reading measure was on each row
+  (`MaxWidth="740" HorizontalAlignment="Center"` on the row `Border`). A centred element with no
+  width of its own shrinks to its content, so each row sized itself to its own text and centred
+  independently, carrying the timestamp gutter with it. The measure now sits on the `ListBox`
+  (`MaxWidth` 740 for Speakers, 820 for Segments, centred) and the rows stretch to fill it. A
+  consequence worth knowing: the scrollbar now sits at the right edge of the reading column rather
+  than the pane edge.
+- **Library rows collapsed to their own text.** The implicit `Button` template hard-coded
+  `<ContentPresenter HorizontalAlignment="Center" …/>`, discarding the `HorizontalContentAlignment`
+  the control asks for. Each library row is a `Button` that asks for `Stretch`, so rows floated and
+  the duration ran into the time, the `*` column having no width to give. The template now
+  template-binds both alignments, with style setters defaulting them to `Center` so every other
+  button keeps its look. That row is the only place in `MainWindow.xaml` that asks for `Stretch`.
+
+This second one dates from stage 1+2, not stage 4: it had been wrong in the library since the
+control templates landed, and no build, test or smoke test could see it.
+
+`ControlTemplateTests` now guards it — `ImplicitButtonTemplateHonoursContentAlignment` and
+`ImplicitButtonStyleStillCentresContentByDefault`. The first was confirmed to fail against the old
+hard-coded template before the fix was restored, so it is a real guard and not a tautology. It
+cannot catch the general class of defect, only this instance of it; the general class needs eyes.
+
 `ThemeDictionaryTests` gained `EveryReferencedStyleKeyExists`, which fails the build on a
 misspelled `{StaticResource …}` style key. That matters here because a bad key inside a
 `DataTemplate` throws the first time a transcript is opened, not at startup — which is exactly what

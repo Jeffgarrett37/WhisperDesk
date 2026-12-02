@@ -10,6 +10,13 @@ Status (2026-12-01): **stages 1, 2, 3, 4 and 5 have landed; stage 6 is outstandi
 | 4 — transcript tab | landed | `e9acd4d` |
 | 6 — validation | **outstanding**: the manual rows are written (`docs/manual-test-plan.md`, rows R1-R5) but NOT RUN, and nobody has reviewed either theme on screen |
 
+The owner's first on-screen review (2026-12-01) found two alignment defects, both fixed: the
+transcript's reading measure sat on each row rather than on the list, so rows sized themselves to
+their own text and centred independently; and the implicit `Button` template hard-coded its
+`ContentPresenter` alignment, which collapsed every library row (a `Button` asking for `Stretch`)
+to its content's width. The second dated from stage 1+2. `ControlTemplateTests` guards the button
+template; the row measure has no automated guard.
+
 Design reference (mocks, 7 artboards): <https://claude.ai/artifact/FgevuEzgCQ5PgboLMT7Mec>
 — library + recorder, recording, completed recording, transcript, settings, the style sheet, and
 the dark theme shown on the same screen as the light one.
