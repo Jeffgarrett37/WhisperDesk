@@ -561,6 +561,70 @@ Subjective check: chip counts look correct at a glance and the combination of ta
 
 Record: tag chip labels/counts selected, resulting recording set before/after combining with a query, confirmation the new/edited transcript's word was found without restart, PASS/FAIL.
 
+## Theme and appearance
+
+These five rows cover stage 6 of [redesign-theme-plan.md](redesign-theme-plan.md). None of them can be automated: the resource dictionaries are resolved at runtime, and a stale `StaticResource`, a missing key inside a `DataTemplate`, or a first-paint flash is visible only on screen. Do not report any of them as passed unless it was actually run.
+
+### R1 — Each theme setting starts clean [BLOCKING]
+
+Preconditions: Install or build the x64 Release artifact. Note the current Windows app theme in **Settings -> Personalization -> Colors**.
+
+Steps: Set **Settings -> Display -> Theme** to **Light**, close WhisperDesk, and relaunch. Watch the window from the moment it appears. Repeat for **Dark** and for **Follow Windows**. For the **Follow Windows** run, do it once with Windows set to light and once with Windows set to dark.
+
+Objective check: each launch paints in the expected theme with no flash of the other theme and no flash of unstyled white; the theme setting survives the restart; the day's log contains no `Error`/`Fatal` entry and no `XamlParseException`.
+
+Subjective check: the first frame looks finished rather than half-styled, and the title bar, sidebar and content sheet agree with each other.
+
+Record: theme setting, Windows theme where it applies, whether a flash was seen (and of what), log error count, PASS/FAIL.
+
+### R2 — Switching themes leaves work untouched [BLOCKING]
+
+Preconditions: A recording that already has a saved transcript with at least two speakers, and a working microphone for the capture half of the row.
+
+Steps: Open that recording on the Transcript tab, type a search term that matches, click into a paragraph and make an edit without saving, then switch **Theme** from Light to Dark and back. Separately, start a microphone-plus-computer recording, and while it is running switch the theme twice; then stop and play the result.
+
+Objective check: the transcript stays open with the same scroll position, the same search term and match count, and the unsaved paragraph edit still present after each switch; every surface changes theme together, with no element left showing the previous theme's colours (check in particular the speaker cards, a search-match row, a selected row, the find/replace strip and the playback bar); capture is not interrupted — `.\scripts\verify-recording.ps1 -Path "<folder>"` exits 0, source-duration spread is at most 0.5 s, and no dropout is audible at either switch point.
+
+Subjective check: the switch feels instant and nothing has to be reopened afterwards.
+
+Record: what survived the switch, any element that kept its old colours (name the control), verifier numbers and spread, PASS/FAIL.
+
+### R3 — Windows theme change reaches a running app on Follow Windows [BLOCKING]
+
+Preconditions: Set **Theme** to **Follow Windows** and leave WhisperDesk running with a transcript open.
+
+Steps: Change the Windows app theme in **Settings -> Personalization -> Colors** from light to dark, then back, without restarting WhisperDesk. Then set WhisperDesk's **Theme** to **Light**, change the Windows theme again, and confirm WhisperDesk ignores it.
+
+Objective check: on **Follow Windows** the app follows each Windows change without a restart and without losing the open transcript; on an explicit **Light** or **Dark** setting it does not follow Windows at all.
+
+Subjective check: the change arrives promptly rather than on the next click.
+
+Record: WhisperDesk theme setting, Windows change made, whether the app followed, PASS/FAIL.
+
+### R4 — 125 % and 150 % scaling on both themes [BLOCKING]
+
+Preconditions: A display whose scale can be changed in **Settings -> System -> Display -> Scale**. Have a recording with a saved transcript to hand.
+
+Steps: At 125 %, restart WhisperDesk and visit the library, the recorder, a completed recording, the Transcript tab and every Settings section, in Light and then in Dark. Repeat at 150 %. Resize the window down to its minimum width at each scale.
+
+Objective check: no text is clipped or truncated at either scale; the transcript toolbar and the find/replace strip wrap instead of cutting off their right-hand buttons; the reading column stays centred; no horizontal scrollbar appears in the transcript pane; every Settings section can be reached and read.
+
+Subjective check: nothing looks cramped or misaligned, and icon buttons remain comfortably clickable.
+
+Record: scale, theme, any clipped or overlapping control (name it and where), minimum-width behaviour, PASS/FAIL.
+
+### R5 — The two hard-to-see states in both themes [BLOCKING]
+
+Preconditions: An interrupted recording available for recovery (see row S4 for how to produce one, with **Recover interrupted recordings on startup** enabled), and a model from the Settings model manager that is not yet installed.
+
+Steps: In Light, relaunch so the recovery notice and the **Recovered** chip appear on the recovered recording. Then start a model download and look at the in-progress row while it is still downloading. Repeat both in Dark.
+
+Objective check: in both themes the recovery notice and the **Recovered** chip are legible against their background, and the chip is distinguishable from an ordinary tag chip; the in-progress download row shows its progress, its percentage or indeterminate state, and its Cancel action legibly in both themes; neither state shows a colour left over from the other theme.
+
+Subjective check: the Recovered chip reads as informational rather than as an error, and the download row clearly looks in progress rather than finished.
+
+Record: theme, chip and notice legibility, download row at a mid-download moment, any colour that looked wrong for the theme, PASS/FAIL.
+
 ## Finish
 
 Run `.\scripts\collect-acceptance-evidence.ps1`, then copy measured numbers from its printed, ignored evidence directory into the acceptance record. Never commit audio, transcript text, model bytes, or full logs. A tag is prohibited while any blocking row is `FAIL` or `NOT RUN`.

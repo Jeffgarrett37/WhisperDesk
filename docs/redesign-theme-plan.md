@@ -8,7 +8,7 @@ Status (2026-12-01): **stages 1, 2, 3, 4 and 5 have landed; stage 6 is outstandi
 | 3 — shell and layout pass | landed | `984477e`, `8dd71d9`, `330a64b`, `d089b42` |
 | 5 — the Light / Dark / Follow Windows switch | landed | `5679e4d`, `cddcab8` (default Light) |
 | 4 — transcript tab | landed | `e9acd4d` |
-| 6 — validation | **outstanding**: the manual rows below are not written into `docs/manual-test-plan.md`, and nobody has reviewed either theme on screen |
+| 6 — validation | **outstanding**: the manual rows are written (`docs/manual-test-plan.md`, rows R1-R5) but NOT RUN, and nobody has reviewed either theme on screen |
 
 Design reference (mocks, 7 artboards): <https://claude.ai/artifact/FgevuEzgCQ5PgboLMT7Mec>
 — library + recorder, recording, completed recording, transcript, settings, the style sheet, and
@@ -184,8 +184,9 @@ New tests worth having (all hardware-free):
 - a resource test asserting both dictionaries define the same key set, so a key added to one and
   forgotten in the other fails the build rather than throwing at runtime.
 
-Manual rows to add to `docs/manual-test-plan.md` (they cannot be automated, and must not be
-reported as passed unless actually run):
+Manual rows for `docs/manual-test-plan.md` (they cannot be automated, and must not be
+reported as passed unless actually run). These were written on 2026-12-01 as rows **R1-R5** under
+that document's new "Theme and appearance" section, and all five are **NOT RUN**:
 
 - start in each of the three theme settings; confirm no flash of the wrong theme at startup;
 - switch themes with a transcript open and with a recording in progress — the switch must not
@@ -193,6 +194,11 @@ reported as passed unless actually run):
 - change the Windows app theme while WhisperDesk is running on `System`;
 - high-DPI and 125 %/150 % scaling on both themes;
 - the two states that are hard to see: Recovered chip and an in-progress download.
+
+Rows R1-R5 widen each of those five lines into the gate's own format, adding the checks the stage
+list leaves implicit: R2 verifies with `scriptserify-recording.ps1` that a theme switch during
+capture does not interrupt it, and R4 exercises the minimum window width at each scale, because the
+transcript pane is only about 570 px wide there and the toolbar must wrap rather than clip.
 
 A WPF startup/shutdown smoke test is required before commit, since the resource dictionaries are
 loaded at startup — a missing key is a runtime `XamlParseException`, not a build error.

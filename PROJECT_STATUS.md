@@ -906,17 +906,19 @@ Not tested: the real tag-triggered publishing path, installer lifecycle or user-
 
 There are two live tracks. The **active development work** is the UI redesign, and all five code
 stages of `docs/redesign-theme-plan.md` have landed; what remains is **stage 6, validation**. Two
-things are owed there and neither is code: the owner needs to look at both themes running —
-especially the transcript tab with a real transcript in it, which no automated check reaches — and
-the manual rows stage 6 lists need writing into `docs/manual-test-plan.md` (start in each of the
-three theme settings with no first-paint flash; switch themes with a transcript open and with a
-recording in progress; change the Windows app theme while running on `System`; 125 %/150 % scaling
-on both themes; the Recovered chip and an in-progress download). The redesign does not ship until a
+stage 6 rows are now written: `docs/manual-test-plan.md` gained a "Theme and appearance" section
+with rows **R1-R5** (each theme setting starts clean with no first-paint flash; a theme switch with
+a transcript open and during a live recording, verified not to interrupt capture; a Windows theme
+change reaching a running app on `Follow Windows`; 125 %/150 % scaling on both themes including the
+minimum window width; and the two hard-to-see states, the Recovered chip and an in-progress
+download). All five are **NOT RUN**, and running them is the owner's: it needs eyes on both themes,
+especially the transcript tab with a real transcript in it, which no automated check reaches. The
+redesign does not ship until a
 version bump, a `CHANGELOG.md` entry, and a tag; a theme change touches every pane at once with no
 automated UI coverage behind it, so waiving the manual gate for it is a different risk from waiving
 it for the earlier, narrower changes.
 
-The second track is unchanged and is evidence, not code. Run the consolidated human gate in `docs/manual-test-plan.md` and fill `docs/acceptance/0.5.1-beta.1.md` (which supersedes `0.5.0-beta.1.md` and covers checkpoints 7, 8, 8b, 9, and 10 plus row S6). Two checks are specifically owed: row **S6** on the owner's four-channel work-laptop microphone array, which is the only real proof of the 0.5.1 fold-down fix, and the checkpoint 10 real-model check — download the silence-detection model in-app, re-transcribe the owner's real 2026-09-14 recording, and compare segment/repeat counts against the existing `transcript.json`. Neither substitutes for the full manual gate. Tags themselves no longer block on the gate: the owner waived it and authorized the existing tags. Any further tag still needs the owner's explicit authorization. Row **T11** (transcript editing and find/replace) is now part of `0.6.0-beta.1` and belongs to that version's gate record rather than `0.5.1-beta.1.md`.
+The second track is unchanged and is evidence, not code. Run the consolidated human gate in `docs/manual-test-plan.md` and fill `docs/acceptance/0.5.1-beta.1.md` (which supersedes `0.5.0-beta.1.md` and covers checkpoints 7, 8, 8b, 9, and 10 plus row S6). Two checks are specifically owed: row **S6** on the owner's four-channel work-laptop microphone array, which is the only real proof of the 0.5.1 fold-down fix, and the checkpoint 10 real-model check — download the silence-detection model in-app, re-transcribe the owner's real 2026-09-14 recording, and compare segment/repeat counts against the existing `transcript.json`. Neither substitutes for the full manual gate. Tags themselves no longer block on the gate: the owner waived it and authorized the existing tags. Any further tag still needs the owner's explicit authorization. Row **T11** (transcript editing and find/replace) is now part of `0.6.0-beta.1` and belongs to that version's gate record rather than `0.5.1-beta.1.md`. The same applies to the new theme rows **R1-R5**: they test the redesign, so they belong to the gate record of whatever version ships it, not to `0.5.1-beta.1.md`.
 
 Two `0.6.0-beta.1` claims are specifically unverified. The speech-region packing speedup was derived
 from the owner's work-laptop logs (`whisperdesk-20261124`: 85 microphone regions, 5.5 minutes of
