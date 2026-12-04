@@ -440,6 +440,39 @@ public sealed class TranscriptionViewModelTests
     }
 
     [Fact]
+    public async Task TranscribeAsync_OneSpeakerRequestedAndModelsMissing_StillIdentifiesSpeakers()
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var recording = await Fixture.CreateRecordingAsync(storage, "One speaker");
+        var speakerModels = new StubSpeakerModelManager { IsInstalled = false };
+        var engine = new CapturingTranscriptionEngine();
+        var viewModel = new TranscriptionViewModel(
+            new StubModelManager(),
+            engine,
+            new TranscriptRepository(),
+            new TranscriptExporter(),
+            new FakePlaybackService(),
+            new FakeDesktopDialogService(),
+            new FakeClipboardService(),
+            new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
+            speakerModels,
+            new StubSpeechModelManager { IsInstalled = true },
+            NullLogger<TranscriptionViewModel>.Instance);
+        await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
+        viewModel.IdentifySpeakers = true;
+        viewModel.ExpectedSpeakerCount = 1;
+
+        await viewModel.TranscribeCommand.ExecuteAsync(null);
+
+        Assert.NotNull(engine.Request);
+        Assert.True(engine.Request.IdentifySpeakers);
+        Assert.Equal(1, engine.Request.ExpectedSpeakerCount);
+        Assert.DoesNotContain("speaker identification skipped", viewModel.StatusMessage, StringComparison.Ordinal);
+        viewModel.Dispose();
+    }
+
+    [Fact]
     public async Task AddSpeaker_YieldsManualIdAndNonCollidingSpeakerName()
     {
         await using var fixture = await Fixture.CreateWithTranscriptAsync();

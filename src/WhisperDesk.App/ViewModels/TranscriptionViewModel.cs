@@ -508,7 +508,10 @@ public partial class TranscriptionViewModel(
             var computerPath = !isImported
                 ? ResolveSourcePath(recording.DirectoryPath, metadata.ComputerAudio.File)
                 : null;
-            var speakerModelsMissing = IdentifySpeakers && !speakerModelManager.IsInstalled;
+            // A request for exactly one speaker skips diarization entirely, so it needs no speaker models.
+            var speakerModelsMissing = IdentifySpeakers
+                && !SingleSpeakerAssignment.Applies(ExpectedSpeakerCount)
+                && !speakerModelManager.IsInstalled;
             var speechModelMissing = !speechModelManager.IsInstalled;
             var request = new TranscriptionRequest(
                 recordingId,

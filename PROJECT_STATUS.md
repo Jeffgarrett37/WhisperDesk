@@ -834,6 +834,30 @@ instantiate a `DataTemplate` until there are items, so the turn and segment rows
 gutter, the hover/match/selection colours and the in-place paragraph editor — are proved only by
 the resource-key tests, not by having been seen.
 
+### Work-laptop log review fixes: transcription (2026-12-04)
+
+A review of the work laptop's logs (11 Nov - 4 Dec) produced a remedy plan; these three small
+transcription fixes landed together (Fix 2, 5 and 6 of that plan).
+
+- **One speaker skips diarization.** Six `Fixed(1)` runs had spent about 19 minutes in sherpa-onnx
+  only to put everything on one speaker. When `ExpectedSpeakerCount == 1` the engine now skips
+  `ISpeakerDiarizer` and assigns every segment of the diarized track to cluster 0 through the same id
+  mapper (`SingleSpeakerAssignment`), so the ids match what a real one-speaker diarization yields. It
+  logs `Speaker identification skipped for {Source}: 1 speaker requested` and keeps the
+  `Speaker assignment ...` line. `TranscriptionViewModel` no longer treats missing speaker models as
+  "skip speaker identification" for a one-speaker request, because that path needs no models.
+- **Every cancellation is logged once.** `TranscribeCoreAsync` now wraps the whole body, so a cancel
+  before the first track or during the model load (previously unlogged) is logged like any other.
+- **The real GPU name is logged.** `WhisperNativeLogBridge.TryParseDeviceName` takes the name from
+  the `ggml_vulkan: 0 = <name> | ...` or `ggml_cuda...: Device 0: <name>, ...` line instead of the
+  last line containing "device" (which was `Found 1 Vulkan devices:`).
+
+Tests: `SingleSpeakerAssignmentTests` (3 tests/cases incl. equality with the diarizer path and no
+diarizer call), one `TranscriptionViewModelTests` case (one speaker, models missing), and bridge
+parsing tests built from the literal log lines. The engine's native Whisper loop itself is not unit
+testable, so the skip branch and the single cancel log line are covered by construction and the
+helpers only; no real transcription was run for this change (NOT RUN).
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.

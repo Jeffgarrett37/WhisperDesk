@@ -48,6 +48,24 @@ public sealed class WhisperNetTranscriptionEngine(
         IProgress<TranscriptionProgress>? progress,
         CancellationToken cancellationToken)
     {
+        // One catch around the whole body so a cancel at any point (before the first track, during
+        // the model load, between tracks, or inside one) is logged exactly once.
+        try
+        {
+            return await TranscribeTracksAsync(request, progress, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            logger.LogInformation("Transcription canceled for recording {RecordingId}", request.RecordingId);
+            throw;
+        }
+    }
+
+    private async Task<Transcript> TranscribeTracksAsync(
+        TranscriptionRequest request,
+        IProgress<TranscriptionProgress>? progress,
+        CancellationToken cancellationToken)
+    {
         var tracks = CreateTrackList(request);
         if (tracks.Count == 0)
         {
@@ -290,66 +308,73 @@ public sealed class WhisperNetTranscriptionEngine(
                         try
                         {
                             cancellationToken.ThrowIfCancellationRequested();
-                            progress?.Report(new TranscriptionProgress(
-                                index + 1,
-                                tracks.Count,
-                                track.Source,
-                                prepared.Duration,
-                                prepared.Duration,
-                                $"Identifying speakers in {GetSourceLabel(track.Source)} audio"));
-
-                            var diarizationProgress = new Progress<double>(fraction => progress?.Report(new TranscriptionProgress(
-                                index + 1,
-                                tracks.Count,
-                                track.Source,
-                                TimeSpan.FromMilliseconds(fraction * prepared.Duration.TotalMilliseconds),
-                                prepared.Duration,
-                                $"Identifying speakers in {GetSourceLabel(track.Source)} audio")));
-
-                            // A cancel must return control promptly even though sherpa-onnx cannot abort a
-                            // chunk already in flight: CancellableSpeakerDiarization races the diarize call
-                            // against the token and returns as soon as either finishes, while still
-                            // observing the abandoned call's eventual outcome in the background so it can
-                            // never surface as an unobserved task exception.
-                            var recordingId = request.RecordingId;
-                            var trackSource = track.Source;
-                            var spans = await CancellableSpeakerDiarization.RunAsync(
-                                token => speakerDiarizer.DiarizeAsync(
-                                    prepared.FilePath,
-                                    request.ExpectedSpeakerCount,
-                                    resolvedThreadCount,
-                                    request.SpeakerMatchThreshold,
-                                    diarizationProgress,
-                                    token),
-                                exception =>
-                                {
-                                    if (exception is null)
-                                    {
-                                        logger.LogWarning(
-                                            "Speaker identification was canceled; an in-flight chunk finished in the background for recording {RecordingId} ({Source}) and its result was discarded",
-                                            recordingId,
-                                            trackSource);
-                                    }
-                                    else
-                                    {
-                                        logger.LogWarning(
-                                            exception,
-                                            "Speaker identification was canceled; an in-flight chunk faulted in the background for recording {RecordingId} ({Source}) and its result was discarded",
-                                            recordingId,
-                                            trackSource);
-                                    }
-                                },
-                                cancellationToken).ConfigureAwait(false);
-
                             var clusterPrefix = track.Source == TranscriptSource.Computer ? "computer" : "imported";
-                            SpeakerAssigner.Assign(trackSegments, spans, track.Source, CreateClusterIdMapper(clusterPrefix));
-                            logger.LogInformation(
-                                "Speaker assignment for {Source} in recording {RecordingId}: {AssignedSpeakers} speaker(s) across {SegmentCount} segment(s); requested {Requested} (0 = automatic)",
-                                track.Source,
-                                request.RecordingId,
-                                trackSegments.Select(s => s.SpeakerId).Distinct().Count(),
-                                trackSegments.Count,
-                                request.ExpectedSpeakerCount);
+                            if (SingleSpeakerAssignment.Applies(request.ExpectedSpeakerCount))
+                            {
+                                // One speaker requested: nothing to tell apart, so skip the (slow)
+                                // diarization and put every segment on the first cluster.
+                                logger.LogInformation(
+                                    "Speaker identification skipped for {Source}: 1 speaker requested",
+                                    track.Source);
+                                SingleSpeakerAssignment.Assign(trackSegments, track.Source, CreateClusterIdMapper(clusterPrefix));
+                                LogSpeakerAssignment(request, track.Source, trackSegments);
+                            }
+                            else
+                            {
+                                progress?.Report(new TranscriptionProgress(
+                                    index + 1,
+                                    tracks.Count,
+                                    track.Source,
+                                    prepared.Duration,
+                                    prepared.Duration,
+                                    $"Identifying speakers in {GetSourceLabel(track.Source)} audio"));
+
+                                var diarizationProgress = new Progress<double>(fraction => progress?.Report(new TranscriptionProgress(
+                                    index + 1,
+                                    tracks.Count,
+                                    track.Source,
+                                    TimeSpan.FromMilliseconds(fraction * prepared.Duration.TotalMilliseconds),
+                                    prepared.Duration,
+                                    $"Identifying speakers in {GetSourceLabel(track.Source)} audio")));
+
+                                // A cancel must return control promptly even though sherpa-onnx cannot abort a
+                                // chunk already in flight: CancellableSpeakerDiarization races the diarize call
+                                // against the token and returns as soon as either finishes, while still
+                                // observing the abandoned call's eventual outcome in the background so it can
+                                // never surface as an unobserved task exception.
+                                var recordingId = request.RecordingId;
+                                var trackSource = track.Source;
+                                var spans = await CancellableSpeakerDiarization.RunAsync(
+                                    token => speakerDiarizer.DiarizeAsync(
+                                        prepared.FilePath,
+                                        request.ExpectedSpeakerCount,
+                                        resolvedThreadCount,
+                                        request.SpeakerMatchThreshold,
+                                        diarizationProgress,
+                                        token),
+                                    exception =>
+                                    {
+                                        if (exception is null)
+                                        {
+                                            logger.LogWarning(
+                                                "Speaker identification was canceled; an in-flight chunk finished in the background for recording {RecordingId} ({Source}) and its result was discarded",
+                                                recordingId,
+                                                trackSource);
+                                        }
+                                        else
+                                        {
+                                            logger.LogWarning(
+                                                exception,
+                                                "Speaker identification was canceled; an in-flight chunk faulted in the background for recording {RecordingId} ({Source}) and its result was discarded",
+                                                recordingId,
+                                                trackSource);
+                                        }
+                                    },
+                                    cancellationToken).ConfigureAwait(false);
+
+                                SpeakerAssigner.Assign(trackSegments, spans, track.Source, CreateClusterIdMapper(clusterPrefix));
+                                LogSpeakerAssignment(request, track.Source, trackSegments);
+                            }
                         }
                         catch (OperationCanceledException)
                         {
@@ -371,7 +396,7 @@ public sealed class WhisperNetTranscriptionEngine(
                 }
                 catch (OperationCanceledException)
                 {
-                    logger.LogInformation("Transcription canceled for recording {RecordingId}", request.RecordingId);
+                    // Logged once by TranscribeCoreAsync.
                     throw;
                 }
                 catch (Exception exception)
@@ -410,6 +435,15 @@ public sealed class WhisperNetTranscriptionEngine(
             transcript.Errors.Count);
         return transcript;
     }
+
+    private void LogSpeakerAssignment(TranscriptionRequest request, TranscriptSource source, List<TranscriptSegment> trackSegments) =>
+        logger.LogInformation(
+            "Speaker assignment for {Source} in recording {RecordingId}: {AssignedSpeakers} speaker(s) across {SegmentCount} segment(s); requested {Requested} (0 = automatic)",
+            source,
+            request.RecordingId,
+            trackSegments.Select(s => s.SpeakerId).Distinct().Count(),
+            trackSegments.Count,
+            request.ExpectedSpeakerCount);
 
     private static List<SourceTrack> CreateTrackList(TranscriptionRequest request)
     {

@@ -56,4 +56,22 @@ public sealed class AccelerationManagerTests
     {
         Assert.False(WhisperNativeLogBridge.ShouldForward(line));
     }
+
+    [Theory]
+    [InlineData("ggml_vulkan: 0 = AMD Radeon(TM) 860M Graphics (AMD proprietary driver) | uma: 1 | fp16: 1 | bf16: 1 | warp size: 64 | shared memory: 32768 | int dot: 1 | matrix cores: KHR_coopmat", "AMD Radeon(TM) 860M Graphics (AMD proprietary driver)")]
+    [InlineData("ggml_cuda_init: Device 0: NVIDIA GeForce RTX 4090, compute capability 8.9, VMM: yes", "NVIDIA GeForce RTX 4090")]
+    public void NativeLogBridge_ParsesTheGpuNameFromDeviceZeroLines(string line, string expected)
+    {
+        Assert.Equal(expected, WhisperNativeLogBridge.TryParseDeviceName(line));
+    }
+
+    [Theory]
+    [InlineData("ggml_vulkan: Found 1 Vulkan devices:")]
+    [InlineData("ggml_cuda_init: found 1 CUDA devices:")]
+    [InlineData("ggml_vulkan: 1 = Second GPU | uma: 0")]
+    [InlineData("whisper_model_load: load time = 120 ms")]
+    public void NativeLogBridge_IgnoresLinesThatDoNotNameDeviceZero(string line)
+    {
+        Assert.Null(WhisperNativeLogBridge.TryParseDeviceName(line));
+    }
 }
