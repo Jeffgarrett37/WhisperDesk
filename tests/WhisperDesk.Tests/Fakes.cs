@@ -98,6 +98,12 @@ internal sealed class NoOpRecordingService : IRecordingService
     public Task<RecordingCatalogItem?> StopAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<RecordingCatalogItem?>(null);
 
+    public Task<SourceSwitchResult> SwitchSourceDeviceAsync(
+        RecordingSourceKind source,
+        AudioDeviceInfo device,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(new SourceSwitchResult(false, "Not available in this test environment."));
+
     public void Reset()
     {
     }
@@ -146,6 +152,12 @@ internal sealed class StubRecordingService : IRecordingService
         state = RecordingState.Completed;
         return Task.FromResult(StopResult);
     }
+
+    public Task<SourceSwitchResult> SwitchSourceDeviceAsync(
+        RecordingSourceKind source,
+        AudioDeviceInfo device,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(new SourceSwitchResult(false, "Not available in this test environment."));
 
     public void Reset() => state = RecordingState.Idle;
 

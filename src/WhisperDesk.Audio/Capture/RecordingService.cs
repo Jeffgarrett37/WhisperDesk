@@ -10,9 +10,11 @@ namespace WhisperDesk.Audio.Capture;
 public sealed class RecordingService(
     IRecordingStorage storage,
     RecordingStateMachine stateMachine,
-    ILogger<RecordingService> logger) : IRecordingService
+    ILogger<RecordingService> logger,
+    ICaptureEndpointFactory? endpointFactory = null) : IRecordingService
 {
     private readonly SemaphoreSlim operationGate = new(1, 1);
+    private readonly ICaptureEndpointFactory endpoints = endpointFactory ?? new WasapiCaptureEndpointFactory();
     private CaptureSession? session;
     private string status = "Ready to record";
     private bool disposed;
@@ -30,7 +32,9 @@ public sealed class RecordingService(
                 currentSession?.MicrophoneActive ?? false,
                 currentSession?.ComputerActive ?? false,
                 Volatile.Read(ref status),
-                currentSession?.Paths.DirectoryPath ?? LastRecording?.DirectoryPath);
+                currentSession?.Paths.DirectoryPath ?? LastRecording?.DirectoryPath,
+                currentSession?.GetDeviceStatus(RecordingSourceKind.Microphone),
+                currentSession?.GetDeviceStatus(RecordingSourceKind.ComputerAudio));
         }
     }
 
@@ -63,7 +67,7 @@ public sealed class RecordingService(
             {
                 if (request.IsMicrophoneEnabled)
                 {
-                    var microphone = TryCreateMicrophone(request, recordingPaths, metadata, () => pendingSession?.IsStopping ?? false, cancellationToken);
+                    var microphone = await TryCreateMicrophoneAsync(request, recordingPaths, metadata, () => pendingSession?.IsStopping ?? false, cancellationToken);
                     if (microphone is not null)
                     {
                         sources.Add(microphone);
@@ -160,10 +164,10 @@ public sealed class RecordingService(
             try
             {
                 var targetFrames = await currentSession.StopAndFinalizeSourcesAsync(cancellationToken);
-                var microphoneFile = currentSession.Sources.Any(source => source.Kind == CaptureSourceKind.Microphone)
+                var microphoneFile = currentSession.Sources.Any(source => source.Kind == RecordingSourceKind.Microphone)
                     ? currentSession.Paths.MicrophoneFile
                     : null;
-                var computerFile = currentSession.Sources.Any(source => source.Kind == CaptureSourceKind.Computer)
+                var computerFile = currentSession.Sources.Any(source => source.Kind == RecordingSourceKind.ComputerAudio)
                     ? currentSession.Paths.ComputerFile
                     : null;
 
@@ -212,6 +216,42 @@ public sealed class RecordingService(
         }
     }
 
+    public async Task<SourceSwitchResult> SwitchSourceDeviceAsync(
+        RecordingSourceKind source,
+        AudioDeviceInfo device,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ArgumentNullException.ThrowIfNull(device);
+        if (device.IsNone || !device.IsAvailable || device.Id is null)
+        {
+            return new SourceSwitchResult(false, "Select an available device.");
+        }
+
+        await operationGate.WaitAsync(cancellationToken);
+        try
+        {
+            var currentSession = session;
+            if (stateMachine.State != RecordingState.Recording || currentSession is null)
+            {
+                return new SourceSwitchResult(false, "Devices can only be switched while recording.");
+            }
+
+            var result = await currentSession.SwitchSourceAsync(source, device, DeviceChangeReasons.User, cancellationToken);
+            if (result.Succeeded)
+            {
+                Volatile.Write(ref status, "Recording");
+                return new SourceSwitchResult(true, null);
+            }
+
+            return new SourceSwitchResult(false, result.Error ?? "The device could not be used.");
+        }
+        finally
+        {
+            operationGate.Release();
+        }
+    }
+
     public void Reset()
     {
         if (stateMachine.State is RecordingState.Completed or RecordingState.Error)
@@ -246,7 +286,7 @@ public sealed class RecordingService(
         }
     }
 
-    private CaptureSource? TryCreateMicrophone(
+    private async Task<CaptureSource?> TryCreateMicrophoneAsync(
         RecordingRequest request,
         RecordingPaths paths,
         RecordingMetadata metadata,
@@ -256,15 +296,10 @@ public sealed class RecordingService(
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using var enumerator = new MMDeviceEnumerator();
-            var device = enumerator.GetDevice(request.Microphone.Id!);
+            var endpoint = endpoints.Open(RecordingSourceKind.Microphone, request.Microphone.Id!);
             try
             {
-                var recorder = new WasapiRecorderBuilder()
-                    .WithDevice(device)
-                    .WithBufferLength(100)
-                    .WithMmcssThreadPriority("Audio")
-                    .Build();
+                var recorder = endpoint.Recorder;
                 var writer = new RealtimeSourceWriter(recorder.WaveFormat, paths.MicrophoneFile);
                 metadata.Microphone.File = Path.GetFileName(paths.MicrophoneFile);
                 metadata.Microphone.RecordedFormat = ToMetadata(RealtimeSourceWriter.WorkingFormat);
@@ -275,17 +310,22 @@ public sealed class RecordingService(
                     recorder.WaveFormat);
                 LogChannelFoldDown("Microphone", recorder.WaveFormat, writer);
                 return new CaptureSource(
-                    CaptureSourceKind.Microphone,
+                    RecordingSourceKind.Microphone,
                     "Microphone",
                     recorder,
                     writer,
-                    device,
+                    endpoint.Device,
+                    request.Microphone.Id,
+                    request.Microphone.FriendlyName,
+                    endpoints,
                     isStopping,
-                    ReportSourceIssue);
+                    ReportSourceIssue,
+                    OnSourceDropped);
             }
             catch
             {
-                device.Dispose();
+                await endpoint.Recorder.DisposeAsync();
+                endpoint.Device?.Dispose();
                 throw;
             }
         }
@@ -306,76 +346,76 @@ public sealed class RecordingService(
         Func<bool> isStopping,
         CancellationToken cancellationToken)
     {
-        MMDevice? device = null;
+        CaptureEndpoint? endpoint = null;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            WasapiRecorder recorder;
+            string? deviceId = null;
+            string? friendlyName = null;
             if (request.ComputerAudioMode == ComputerAudioMode.System)
             {
-                using var enumerator = new MMDeviceEnumerator();
-                device = enumerator.GetDevice(request.OutputDevice!.Id!);
-                recorder = new WasapiRecorderBuilder()
-                    .WithDevice(device)
-                    .WithLoopbackCapture()
-                    .WithPollingSync()
-                    .WithBufferLength(100)
-                    .WithMmcssThreadPriority("Audio")
-                    .Build();
+                endpoint = endpoints.Open(RecordingSourceKind.ComputerAudio, request.OutputDevice!.Id!);
+                deviceId = request.OutputDevice.Id;
+                friendlyName = request.OutputDevice.FriendlyName;
                 logger.LogInformation(
                     "Selected system output {DeviceName} ({DeviceId}); capture format {CaptureFormat}",
                     request.OutputDevice.FriendlyName,
                     request.OutputDevice.Id,
-                    recorder.WaveFormat);
+                    endpoint.Recorder.WaveFormat);
             }
             else
             {
                 var process = request.Process!;
-                recorder = await new WasapiRecorderBuilder()
+                var processRecorder = await new WasapiRecorderBuilder()
                     .WithProcessLoopback((uint)process.ProcessId, ProcessLoopbackMode.IncludeTargetProcessTree)
                     .WithFormat(RealtimeSourceWriter.WorkingFormat)
                     .WithBufferLength(100)
                     .WithMmcssThreadPriority("Audio")
                     .BuildAsync();
+                endpoint = new CaptureEndpoint(new WasapiCaptureRecorder(processRecorder), null);
                 logger.LogInformation(
                     "Selected process {ProcessName} ({ProcessId}, {ExecutablePath}); capture format {CaptureFormat}",
                     process.ProcessName,
                     process.ProcessId,
                     process.ExecutablePath,
-                    recorder.WaveFormat);
+                    endpoint.Recorder.WaveFormat);
             }
 
-            try
-            {
-                var writer = new RealtimeSourceWriter(recorder.WaveFormat, paths.ComputerFile);
-                metadata.ComputerAudio.File = Path.GetFileName(paths.ComputerFile);
-                metadata.ComputerAudio.RecordedFormat = ToMetadata(RealtimeSourceWriter.WorkingFormat);
-                LogChannelFoldDown("Computer audio", recorder.WaveFormat, writer);
-                return new CaptureSource(
-                    CaptureSourceKind.Computer,
-                    "Computer audio",
-                    recorder,
-                    writer,
-                    device,
-                    isStopping,
-                    ReportSourceIssue);
-            }
-            catch
-            {
-                await recorder.DisposeAsync();
-                device?.Dispose();
-                device = null;
-                throw;
-            }
+            var recorder = endpoint.Recorder;
+            var writer = new RealtimeSourceWriter(recorder.WaveFormat, paths.ComputerFile);
+            metadata.ComputerAudio.File = Path.GetFileName(paths.ComputerFile);
+            metadata.ComputerAudio.RecordedFormat = ToMetadata(RealtimeSourceWriter.WorkingFormat);
+            LogChannelFoldDown("Computer audio", recorder.WaveFormat, writer);
+            var created = new CaptureSource(
+                RecordingSourceKind.ComputerAudio,
+                "Computer audio",
+                recorder,
+                writer,
+                endpoint.Device,
+                deviceId,
+                friendlyName,
+                deviceId is null ? null : endpoints,
+                isStopping,
+                ReportSourceIssue,
+                OnSourceDropped);
+            endpoint = null;
+            return created;
         }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or NotSupportedException or System.Runtime.InteropServices.COMException)
         {
-            device?.Dispose();
             var message = $"Computer audio unavailable: {exception.Message}";
             metadata.Errors.Add(message);
             logger.LogError(exception, "Failed to open {ComputerAudioMode} computer audio", request.ComputerAudioMode);
             Volatile.Write(ref status, message);
             return null;
+        }
+        finally
+        {
+            if (endpoint is not null)
+            {
+                await endpoint.Recorder.DisposeAsync();
+                endpoint.Device?.Dispose();
+            }
         }
     }
 
@@ -391,6 +431,12 @@ public sealed class RecordingService(
             sourceName,
             captureFormat.Channels,
             writer.MixerInputFormat);
+    }
+
+    private void OnSourceDropped(CaptureSource source, Exception? exception)
+    {
+        // Wired up in the recovery step; until then an unexpected stop is reported as it always was.
+        ReportSourceIssue($"{source.Name} stopped unexpectedly", exception);
     }
 
     private void ReportSourceIssue(string message, Exception? exception)

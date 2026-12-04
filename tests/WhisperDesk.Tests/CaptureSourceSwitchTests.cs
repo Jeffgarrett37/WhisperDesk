@@ -1,0 +1,361 @@
+using System.Diagnostics;
+using NAudio.Wave;
+using WhisperDesk.Audio.Capture;
+using WhisperDesk.Core.Models;
+using WhisperDesk.Core.Storage;
+
+namespace WhisperDesk.Tests;
+
+public sealed class CaptureSourceSwitchTests
+{
+    private static readonly WaveFormat Stereo48 = WaveFormat.CreateIeeeFloatWaveFormat(48_000, 2);
+
+    [Fact]
+    public async Task Rebind_FromStereo48kToQuad44k_KeepsTheTimelineMonotonicAndTheOutputStereo48k()
+    {
+        using var temporary = new TemporaryDirectory();
+        var file = Path.Combine(temporary.Path, "mic.wav");
+        using var writer = new RealtimeSourceWriter(Stereo48, file);
+        var clock = new Stopwatch();
+        writer.Start();
+        clock.Start();
+
+        writer.AddSamples(FloatTone(48_000, 2, seconds: 0.4, amplitude: 0.5f));
+        await Pump(writer, clock, 600);
+        var beforeGap = writer.FramesWritten;
+        Assert.True(beforeGap > 0);
+
+        // The old endpoint goes quiet for a while, then the new one (44.1 kHz, four channels) takes over.
+        writer.Rebind(WaveFormat.CreateIeeeFloatWaveFormat(44_100, 4));
+        Assert.Equal(2, writer.MixerInputFormat.Channels);
+        Assert.Equal(44_100, writer.MixerInputFormat.SampleRate);
+        await Pump(writer, clock, 500);
+        var duringGap = writer.FramesWritten;
+        Assert.True(duringGap >= beforeGap, "FramesWritten went backwards across the gap");
+
+        writer.AddSamples(FloatTone(44_100, 4, seconds: 0.4, amplitude: 0.5f));
+        await Pump(writer, clock, 600);
+        Assert.True(writer.FramesWritten >= duringGap, "FramesWritten went backwards after the rebind");
+
+        var target = FramesAt(clock, 0);
+        writer.CompleteTo(target);
+        Assert.Equal(target, writer.FramesWritten);
+        writer.Dispose();
+
+        using var reader = new WaveFileReader(file);
+        Assert.Equal(48_000, reader.WaveFormat.SampleRate);
+        Assert.Equal(2, reader.WaveFormat.Channels);
+        Assert.Equal(WaveFormatEncoding.IeeeFloat, reader.WaveFormat.Encoding);
+        Assert.Equal(target, reader.SampleCount);
+
+        var samples = ReadAll(file);
+        var firstTone = Rms(samples, 0.05, 0.35);
+        var gap = Rms(samples, 0.6, 0.95);
+        var secondTone = Rms(samples, 1.15, 1.45);
+        Assert.True(firstTone > 0.2, $"first endpoint's audio missing (rms {firstTone})");
+        Assert.True(gap < 0.001, $"the gap was not silent (rms {gap})");
+        Assert.True(secondTone > 0.2, $"new endpoint's audio missing (rms {secondTone})");
+    }
+
+    [Fact]
+    public async Task UserSwitch_IsNotReportedAsAnUnexpectedStop_AndRebindsToTheNewEndpoint()
+    {
+        using var temporary = new TemporaryDirectory();
+        await using var harness = Harness.Create(temporary, "old", "new");
+        Assert.True(harness.Source.TryStart());
+
+        var result = await harness.Source.SwitchToAsync("new", "New headset", CancellationToken.None);
+
+        Assert.Equal(SwitchOutcome.Switched, result.Outcome);
+        Assert.Equal("new", harness.Source.DeviceId);
+        Assert.Equal("New headset", harness.Source.FriendlyName);
+        Assert.Empty(harness.Dropped);
+        Assert.Empty(harness.Reported);
+        Assert.False(harness.Source.Disconnected);
+        Assert.True(harness.Source.Started);
+        Assert.Equal(1, harness.Old.StopCalls);
+        Assert.True(harness.Old.Disposed);
+        Assert.True(harness.Factory.DeviceFor("old").Disposed);
+        Assert.True(harness.New.StartCalled);
+
+        // The old recorder no longer reaches the writer; the new one does.
+        harness.Old.Push(FloatTone(48_000, 2, 0.1, 0.5f));
+        Assert.Equal(0f, harness.Source.Writer.Level);
+        harness.New.Push(FloatTone(48_000, 2, 0.1, 0.5f));
+        var clock = Stopwatch.StartNew();
+        var maxLevel = await Pump(harness.Source.Writer, clock, 300);
+        Assert.True(maxLevel > 0f);
+
+    }
+
+    [Fact]
+    public async Task SwitchingToTheCurrentDevice_RestartsItWithoutReportingADrop()
+    {
+        using var temporary = new TemporaryDirectory();
+        await using var harness = Harness.Create(temporary, "old");
+        harness.Factory.Add("old"); // a fresh recorder for the same endpoint id
+        Assert.True(harness.Source.TryStart());
+
+        var result = await harness.Source.SwitchToAsync("old", "Old", CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Empty(harness.Dropped);
+    }
+
+    [Fact]
+    public async Task SwitchToAnUnopenableDevice_LeavesTheCurrentEndpointRecording()
+    {
+        using var temporary = new TemporaryDirectory();
+        await using var harness = Harness.Create(temporary, "old");
+        harness.Factory.Unavailable.Add("broken");
+        Assert.True(harness.Source.TryStart());
+
+        var result = await harness.Source.SwitchToAsync("broken", "Broken", CancellationToken.None);
+
+        Assert.Equal(SwitchOutcome.OpenFailed, result.Outcome);
+        Assert.Equal("old", harness.Source.DeviceId);
+        Assert.True(harness.Source.Started);
+        Assert.Equal(0, harness.Old.StopCalls);
+        Assert.False(harness.Old.Disposed);
+    }
+
+    [Fact]
+    public async Task SwitchWhoseNewDeviceFailsToStart_LeavesTheSourceStoppedAndDisconnected()
+    {
+        using var temporary = new TemporaryDirectory();
+        await using var harness = Harness.Create(temporary, "old", "new");
+        harness.New.ThrowOnStart = new InvalidOperationException("device busy");
+        Assert.True(harness.Source.TryStart());
+
+        var result = await harness.Source.SwitchToAsync("new", "New", CancellationToken.None);
+
+        Assert.Equal(SwitchOutcome.StartFailed, result.Outcome);
+        Assert.False(harness.Source.Started);
+        Assert.True(harness.Source.Disconnected);
+        Assert.Empty(harness.Dropped);
+
+        // The picker stays usable: a later switch to a good device recovers the source.
+        var good = harness.Factory.Add("good");
+        var retry = await harness.Source.SwitchToAsync("good", "Good", CancellationToken.None);
+        Assert.True(retry.Succeeded);
+        Assert.True(harness.Source.Started);
+        Assert.False(harness.Source.Disconnected);
+        Assert.True(good.StartCalled);
+    }
+
+    [Fact]
+    public async Task UnexpectedStop_IsReportedOnce_AndMarksTheSourceDisconnected()
+    {
+        using var temporary = new TemporaryDirectory();
+        await using var harness = Harness.Create(temporary, "old");
+        Assert.True(harness.Source.TryStart());
+
+        harness.Old.Drop(new InvalidOperationException("device invalidated"));
+
+        Assert.Single(harness.Dropped);
+        Assert.False(harness.Source.Started);
+        Assert.True(harness.Source.Disconnected);
+    }
+
+    [Fact]
+    public async Task SessionStopping_IsNotReportedAsADrop_AndAbandonsASwitch()
+    {
+        using var temporary = new TemporaryDirectory();
+        await using var harness = Harness.Create(temporary, "old", "new");
+        Assert.True(harness.Source.TryStart());
+        harness.Stopping = true;
+
+        harness.Old.Drop();
+        Assert.Empty(harness.Dropped);
+
+        var result = await harness.Source.SwitchToAsync("new", "New", CancellationToken.None);
+        Assert.Equal(SwitchOutcome.Abandoned, result.Outcome);
+        Assert.Empty(harness.Factory.Opened);
+    }
+
+    [Fact]
+    public async Task ASourceWithoutAFactory_CannotBeSwitched()
+    {
+        using var temporary = new TemporaryDirectory();
+        await using var harness = Harness.Create(temporary, "app", withFactory: false);
+        Assert.False(harness.Source.SupportsSwitching);
+
+        var result = await harness.Source.SwitchToAsync("anything", "Anything", CancellationToken.None);
+
+        Assert.Equal(SwitchOutcome.NotSupported, result.Outcome);
+    }
+
+    [Fact]
+    public async Task StopAfterASwitch_StopsTheNewRecorder()
+    {
+        using var temporary = new TemporaryDirectory();
+        await using var harness = Harness.Create(temporary, "old", "new");
+        harness.Stopping = false;
+        Assert.True(harness.Source.TryStart());
+        await harness.Source.SwitchToAsync("new", "New", CancellationToken.None);
+        harness.Stopping = true;
+
+        await harness.Source.StopAsync(CancellationToken.None);
+
+        Assert.Equal(1, harness.New.StopCalls);
+        Assert.Equal(1, harness.Old.StopCalls);
+    }
+
+    [Fact]
+    public async Task MetadataWithoutDeviceChanges_StillLoads_AndChangesRoundTrip()
+    {
+        using var temporary = new TemporaryDirectory();
+        var storage = new RecordingStorage(new AppDataPaths(temporary.Path));
+        var paths = await storage.CreateSessionAsync(DateTimeOffset.Now);
+        await File.WriteAllTextAsync(
+            paths.MetadataFile,
+            """
+            {
+              "id": "abc",
+              "createdAt": "2026-11-01T10:00:00+00:00",
+              "durationMs": 1000,
+              "state": "Completed",
+              "microphone": { "enabled": true, "deviceId": "mic-1", "friendlyName": "Mic" },
+              "computerAudio": { "mode": "System" },
+              "errors": []
+            }
+            """);
+
+        var loaded = await storage.TryLoadMetadataAsync(paths.MetadataFile);
+
+        Assert.NotNull(loaded);
+        Assert.Empty(loaded.DeviceChanges);
+
+        loaded.DeviceChanges.Add(new DeviceChangeMetadata(
+            DeviceChangeSources.Microphone, 12_345, "mic-2", "Headset", DeviceChangeReasons.User));
+        await storage.SaveMetadataAsync(paths, loaded);
+        var reloaded = await storage.TryLoadMetadataAsync(paths.MetadataFile);
+
+        Assert.NotNull(reloaded);
+        var change = Assert.Single(reloaded.DeviceChanges);
+        Assert.Equal("microphone", change.Source);
+        Assert.Equal(12_345, change.OffsetMs);
+        Assert.Equal("mic-2", change.DeviceId);
+        Assert.Equal("user", change.Reason);
+        Assert.Contains("\"deviceChanges\"", await File.ReadAllTextAsync(paths.MetadataFile), StringComparison.Ordinal);
+    }
+
+    /// <summary>Drains on a 20 ms cadence like the session pump, since the mixer's output is wall-clock paced.</summary>
+    private static async Task<float> Pump(RealtimeSourceWriter writer, Stopwatch clock, int milliseconds)
+    {
+        var maxLevel = 0f;
+        var until = clock.ElapsedMilliseconds + milliseconds;
+        while (clock.ElapsedMilliseconds < until)
+        {
+            writer.DrainUpTo(FramesAt(clock, 0));
+            maxLevel = Math.Max(maxLevel, writer.Level);
+            await Task.Delay(20);
+        }
+
+        return maxLevel;
+    }
+
+    private static long FramesAt(Stopwatch clock, int marginMs) =>
+        Math.Max(0, (long)((clock.Elapsed.TotalSeconds - (marginMs / 1000d)) * 48_000));
+
+    private static byte[] FloatTone(int sampleRate, int channels, double seconds, float amplitude)
+    {
+        var frames = (int)(sampleRate * seconds);
+        var samples = new float[frames * channels];
+        for (var frame = 0; frame < frames; frame++)
+        {
+            var value = (float)(Math.Sin(2 * Math.PI * 440 * frame / sampleRate) * amplitude);
+            for (var channel = 0; channel < channels; channel++)
+            {
+                samples[(frame * channels) + channel] = value;
+            }
+        }
+
+        var bytes = new byte[samples.Length * sizeof(float)];
+        Buffer.BlockCopy(samples, 0, bytes, 0, bytes.Length);
+        return bytes;
+    }
+
+    private static float[] ReadAll(string path)
+    {
+        using var reader = new AudioFileReader(path);
+        var samples = new float[reader.Length / sizeof(float)];
+        var read = 0;
+        while (read < samples.Length)
+        {
+            var count = reader.Read(samples.AsSpan(read));
+            if (count == 0)
+            {
+                break;
+            }
+
+            read += count;
+        }
+
+        return samples;
+    }
+
+    private static double Rms(float[] samples, double fromSeconds, double toSeconds)
+    {
+        var start = (int)(fromSeconds * 48_000) * 2;
+        var end = Math.Min(samples.Length, (int)(toSeconds * 48_000) * 2);
+        double sum = 0;
+        for (var index = start; index < end; index++)
+        {
+            sum += samples[index] * samples[index];
+        }
+
+        return Math.Sqrt(sum / Math.Max(1, end - start));
+    }
+
+    private sealed class Harness : IAsyncDisposable
+    {
+        public required CaptureSource Source { get; init; }
+
+        public required FakeEndpointFactory Factory { get; init; }
+
+        public required FakeCaptureRecorder Old { get; init; }
+
+        public FakeCaptureRecorder New => Factory.Recorder("new");
+
+        public List<CaptureSource> Dropped { get; } = [];
+
+        public List<string> Reported { get; } = [];
+
+        public bool Stopping { get; set; }
+
+        public static Harness Create(TemporaryDirectory temporary, string firstDevice, string? secondDevice = null, bool withFactory = true)
+        {
+            var factory = new FakeEndpointFactory();
+            var old = factory.Add(firstDevice);
+            if (secondDevice is not null)
+            {
+                factory.Add(secondDevice);
+            }
+
+            var writer = new RealtimeSourceWriter(Stereo48, Path.Combine(temporary.Path, "mic.wav"));
+            writer.Start();
+            Harness? created = null;
+            var source = new CaptureSource(
+                RecordingSourceKind.Microphone,
+                "Microphone",
+                old,
+                writer,
+                factory.DeviceFor(firstDevice),
+                firstDevice,
+                "Old headset",
+                withFactory ? factory : null,
+                () => created!.Stopping,
+                (message, _) => created!.Reported.Add(message),
+                (dropped, _) => created!.Dropped.Add(dropped));
+            created = new Harness { Source = source, Factory = factory, Old = old };
+            return created;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Source.Writer.Dispose();
+            await Source.DisposeAsync();
+        }
+    }
+}

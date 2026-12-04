@@ -10,33 +10,57 @@ internal sealed class RealtimeSourceWriter : IDisposable
 
     private static readonly WaveFormat TargetFormat = WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, Channels);
     private readonly RealtimeCaptureMixer mixer = new(TargetFormat, TimeSpan.FromMilliseconds(50));
-    private readonly CaptureMixerInput sourceInput;
     private readonly CaptureMixerInput timelineAnchor;
     private readonly WaveFileWriter writer;
     private readonly float[] buffer = new float[SampleRate * Channels / 10];
     private readonly float[] silence = new float[SampleRate * Channels / 10];
-    private readonly PeakTrackingSampleProvider meter;
-    private readonly int bufferPressureThresholdFrames;
-    private readonly CaptureChannelDownmixer? downmixer;
+    private SourceBinding binding;
     private bool disposed;
     private int bufferPressureDetected;
 
     public RealtimeSourceWriter(WaveFormat sourceFormat, string filePath)
     {
+        timelineAnchor = mixer.AddInput(TargetFormat, bufferDuration: TimeSpan.FromSeconds(1));
+        binding = CreateBinding(sourceFormat);
+        writer = new WaveFileWriter(filePath, TargetFormat);
+    }
+
+    /// <summary>
+    /// The capture side of one endpoint: the optional stereo fold-down, the mixer input that resamples
+    /// to the working format, and the level meter. Replaced as a unit by <see cref="Rebind"/>.
+    /// </summary>
+    private sealed class SourceBinding(
+        CaptureChannelDownmixer? downmixer,
+        CaptureMixerInput input,
+        PeakTrackingSampleProvider meter,
+        WaveFormat mixerInputFormat,
+        int bufferPressureThresholdFrames)
+    {
+        public CaptureChannelDownmixer? Downmixer { get; } = downmixer;
+
+        public CaptureMixerInput Input { get; } = input;
+
+        public PeakTrackingSampleProvider Meter { get; } = meter;
+
+        public WaveFormat MixerInputFormat { get; } = mixerInputFormat;
+
+        public int BufferPressureThresholdFrames { get; } = bufferPressureThresholdFrames;
+    }
+
+    private SourceBinding CreateBinding(WaveFormat sourceFormat)
+    {
         // A source wider than the stereo working format (a four-channel microphone array, a
         // surround endpoint captured through loopback) is folded down here: the mixer input
         // only adapts a matching channel count or mono-to-stereo.
-        downmixer = CaptureChannelDownmixer.IsRequired(sourceFormat) ? new CaptureChannelDownmixer(sourceFormat) : null;
-        MixerInputFormat = downmixer?.OutputFormat ?? sourceFormat;
-        timelineAnchor = mixer.AddInput(TargetFormat, bufferDuration: TimeSpan.FromSeconds(1));
+        var downmixer = CaptureChannelDownmixer.IsRequired(sourceFormat) ? new CaptureChannelDownmixer(sourceFormat) : null;
+        var mixerInputFormat = downmixer?.OutputFormat ?? sourceFormat;
         PeakTrackingSampleProvider? createdMeter = null;
-        sourceInput = mixer.AddInput(
-            MixerInputFormat,
+        var input = mixer.AddInput(
+            mixerInputFormat,
             provider => createdMeter = new PeakTrackingSampleProvider(provider),
             TimeSpan.FromSeconds(4));
-        meter = createdMeter ?? throw new InvalidOperationException("The source meter could not be created.");
-        bufferPressureThresholdFrames = sourceFormat.SampleRate * 3;
-        writer = new WaveFileWriter(filePath, TargetFormat);
+        var meter = createdMeter ?? throw new InvalidOperationException("The source meter could not be created.");
+        return new SourceBinding(downmixer, input, meter, mixerInputFormat, sourceFormat.SampleRate * 3);
     }
 
     public static WaveFormat WorkingFormat => TargetFormat;
@@ -45,11 +69,11 @@ internal sealed class RealtimeSourceWriter : IDisposable
     /// The format actually fed to the mixer input: the capture format itself, or the stereo
     /// fold-down of it when the source is wider than the working format.
     /// </summary>
-    public WaveFormat MixerInputFormat { get; }
+    public WaveFormat MixerInputFormat => Volatile.Read(ref binding).MixerInputFormat;
 
     public long FramesWritten { get; private set; }
 
-    public float Level => meter.Peak;
+    public float Level => Volatile.Read(ref binding).Meter.Peak;
 
     public void Start()
     {
@@ -58,11 +82,25 @@ internal sealed class RealtimeSourceWriter : IDisposable
         timelineAnchor.AddSamples(anchorFrame);
     }
 
+    /// <summary>
+    /// Points the writer at a new capture endpoint without touching the WAV file or the clock. The old
+    /// input simply runs dry; the stopwatch-paced pump keeps the track on the shared timeline, so the
+    /// time between the old endpoint's last packet and the new one's first is written as silence.
+    /// The new endpoint may differ in sample rate or channel count. Call only after the old recorder
+    /// has stopped delivering and before the new one starts, so no packet is added concurrently.
+    /// </summary>
+    public void Rebind(WaveFormat newSourceFormat)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        Volatile.Write(ref binding, CreateBinding(newSourceFormat));
+    }
+
     public void AddSamples(ReadOnlySpan<byte> samples)
     {
-        if (downmixer is not null)
+        var current = Volatile.Read(ref binding);
+        if (current.Downmixer is not null)
         {
-            samples = downmixer.Convert(samples);
+            samples = current.Downmixer.Convert(samples);
             if (samples.IsEmpty)
             {
                 // A packet that did not even hold one whole frame is carried over, not dropped.
@@ -70,8 +108,8 @@ internal sealed class RealtimeSourceWriter : IDisposable
             }
         }
 
-        sourceInput.AddSamples(samples);
-        if (sourceInput.BufferedFrames >= bufferPressureThresholdFrames)
+        current.Input.AddSamples(samples);
+        if (current.Input.BufferedFrames >= current.BufferPressureThresholdFrames)
         {
             Interlocked.Exchange(ref bufferPressureDetected, 1);
         }

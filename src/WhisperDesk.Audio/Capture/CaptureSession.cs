@@ -1,136 +1,11 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
-using NAudio.CoreAudioApi;
-using NAudio.Wave;
+using WhisperDesk.Audio.Models;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Core.Storage;
 
 namespace WhisperDesk.Audio.Capture;
-
-internal enum CaptureSourceKind
-{
-    Microphone,
-    Computer,
-}
-
-internal sealed class CaptureSource : IAsyncDisposable
-{
-    private readonly TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly Action<string, Exception?> reportUnexpectedStop;
-    private readonly Func<bool> isSessionStopping;
-    private readonly IDisposable? endpoint;
-    private int packetFailureReported;
-    private int started;
-
-    public CaptureSource(
-        CaptureSourceKind kind,
-        string name,
-        WasapiRecorder recorder,
-        RealtimeSourceWriter writer,
-        IDisposable? endpoint,
-        Func<bool> isSessionStopping,
-        Action<string, Exception?> reportUnexpectedStop)
-    {
-        Kind = kind;
-        Name = name;
-        Recorder = recorder;
-        Writer = writer;
-        this.endpoint = endpoint;
-        this.isSessionStopping = isSessionStopping;
-        this.reportUnexpectedStop = reportUnexpectedStop;
-
-        Recorder.DataAvailable += OnDataAvailable;
-        Recorder.RecordingStopped += OnRecordingStopped;
-    }
-
-    public CaptureSourceKind Kind { get; }
-
-    public string Name { get; }
-
-    public WasapiRecorder Recorder { get; }
-
-    public RealtimeSourceWriter Writer { get; }
-
-    public bool Started => Volatile.Read(ref started) != 0;
-
-    public void ArmTimeline() => Writer.Start();
-
-    public bool TryStart()
-    {
-        Volatile.Write(ref started, 1);
-        try
-        {
-            Recorder.StartRecording();
-            return Started;
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException or System.Runtime.InteropServices.COMException)
-        {
-            Volatile.Write(ref started, 0);
-            stopped.TrySetResult();
-            reportUnexpectedStop($"{Name} could not start", exception);
-            return false;
-        }
-    }
-
-    public async Task StopAsync(CancellationToken cancellationToken)
-    {
-        if (!Started || stopped.Task.IsCompleted)
-        {
-            return;
-        }
-
-        try
-        {
-            Recorder.StopRecording();
-            await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
-        }
-        catch (TimeoutException exception)
-        {
-            reportUnexpectedStop($"Timed out while stopping {Name}", exception);
-        }
-        catch (InvalidOperationException exception)
-        {
-            reportUnexpectedStop($"{Name} stop failed", exception);
-        }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        Recorder.DataAvailable -= OnDataAvailable;
-        Recorder.RecordingStopped -= OnRecordingStopped;
-        await Recorder.DisposeAsync();
-        endpoint?.Dispose();
-    }
-
-    private void OnDataAvailable(ReadOnlySpan<byte> data, AudioClientBufferFlags flags, long devicePosition, long qpcPosition)
-    {
-        _ = flags;
-        _ = devicePosition;
-        _ = qpcPosition;
-        try
-        {
-            Writer.AddSamples(data);
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
-        {
-            if (Interlocked.Exchange(ref packetFailureReported, 1) == 0)
-            {
-                reportUnexpectedStop($"{Name} audio buffer failed", exception);
-            }
-        }
-    }
-
-    private void OnRecordingStopped(object? sender, StoppedEventArgs args)
-    {
-        Volatile.Write(ref started, 0);
-        stopped.TrySetResult();
-        if (!isSessionStopping())
-        {
-            reportUnexpectedStop($"{Name} stopped unexpectedly", args.Exception);
-        }
-    }
-}
 
 internal sealed class CaptureSession(
     RecordingPaths paths,
@@ -158,15 +33,85 @@ internal sealed class CaptureSession(
 
     public bool IsStopping => Volatile.Read(ref stopping) != 0;
 
-    public float MicrophoneLevel => Sources.FirstOrDefault(source => source.Kind == CaptureSourceKind.Microphone)?.Writer.Level ?? 0f;
+    public float MicrophoneLevel => Sources.FirstOrDefault(source => source.Kind == RecordingSourceKind.Microphone)?.Writer.Level ?? 0f;
 
-    public float ComputerLevel => Sources.FirstOrDefault(source => source.Kind == CaptureSourceKind.Computer)?.Writer.Level ?? 0f;
+    public float ComputerLevel => Sources.FirstOrDefault(source => source.Kind == RecordingSourceKind.ComputerAudio)?.Writer.Level ?? 0f;
 
-    public bool MicrophoneActive => Sources.Any(source => source.Kind == CaptureSourceKind.Microphone && source.Started);
+    public bool MicrophoneActive => Sources.Any(source => source.Kind == RecordingSourceKind.Microphone && source.Started);
 
-    public bool ComputerActive => Sources.Any(source => source.Kind == CaptureSourceKind.Computer && source.Started);
+    public bool ComputerActive => Sources.Any(source => source.Kind == RecordingSourceKind.ComputerAudio && source.Started);
 
     public void AddIssue(string message) => issues.Enqueue(message);
+
+    public SourceDeviceStatus? GetDeviceStatus(RecordingSourceKind kind)
+    {
+        var source = Sources.FirstOrDefault(candidate => candidate.Kind == kind);
+        return source is null
+            ? null
+            : new SourceDeviceStatus(source.DeviceId, source.FriendlyName, source.SupportsSwitching, source.Disconnected);
+    }
+
+    /// <summary>
+    /// Rebinds one source to another endpoint mid-recording and records the change in the metadata,
+    /// the log and the session issues. The source's WAV file and the shared clock are untouched.
+    /// </summary>
+    public async Task<CaptureSwitchResult> SwitchSourceAsync(
+        RecordingSourceKind kind,
+        AudioDeviceInfo device,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        var source = Sources.FirstOrDefault(candidate => candidate.Kind == kind);
+        if (source is null)
+        {
+            return new CaptureSwitchResult(SwitchOutcome.NotSupported, "That source is not part of this recording.");
+        }
+
+        if (IsStopping)
+        {
+            return new CaptureSwitchResult(SwitchOutcome.Abandoned);
+        }
+
+        var result = await source.SwitchToAsync(device.Id!, device.FriendlyName, cancellationToken);
+        if (result.Outcome == SwitchOutcome.Switched)
+        {
+            var offset = Clock.Elapsed;
+            RecordDeviceChange(source, device.Id, device.FriendlyName, offset, reason);
+            logger.LogInformation(
+                "{SourceName} switched to {DeviceName} ({DeviceId}) at {OffsetSeconds:F1}s; capture format {CaptureFormat}; reason {Reason}",
+                source.Name,
+                device.FriendlyName,
+                device.Id,
+                offset.TotalSeconds,
+                source.Recorder.WaveFormat,
+                reason);
+            AddIssue($"{source.Name} switched to {device.FriendlyName} at {FormatOffset(offset)} ({reason}).");
+        }
+        else if (result.Outcome is SwitchOutcome.OpenFailed or SwitchOutcome.StartFailed)
+        {
+            reportIssue($"{source.Name} could not switch to {device.FriendlyName}: {result.Error}", null);
+        }
+
+        return result;
+    }
+
+    public void RecordDeviceChange(CaptureSource source, string? deviceId, string? friendlyName, TimeSpan offset, string reason)
+    {
+        lock (Metadata.DeviceChanges)
+        {
+            Metadata.DeviceChanges.Add(new DeviceChangeMetadata(
+                DeviceChangeSources.FromKind(source.Kind),
+                (long)Math.Round(offset.TotalMilliseconds),
+                deviceId,
+                friendlyName,
+                reason));
+        }
+    }
+
+    private static string FormatOffset(TimeSpan offset) =>
+        offset.TotalHours >= 1
+            ? offset.ToString(@"h\:mm\:ss", System.Globalization.CultureInfo.InvariantCulture)
+            : offset.ToString(@"m\:ss", System.Globalization.CultureInfo.InvariantCulture);
 
     public int Start()
     {

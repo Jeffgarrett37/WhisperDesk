@@ -31,6 +31,14 @@ public sealed class RecordingMetadata
     /// </summary>
     public List<string> Tags { get; set; } = [];
 
+    /// <summary>
+    /// Capture-device changes made after the recording started (user switches, automatic reconnects,
+    /// disconnects), oldest first. Serialized as <c>"deviceChanges"</c>; absent in files written before
+    /// this existed, which deserialize to an empty list. <see cref="Microphone"/> and
+    /// <see cref="ComputerAudio"/> still describe the devices the recording started with.
+    /// </summary>
+    public List<DeviceChangeMetadata> DeviceChanges { get; init; } = [];
+
     public List<string> Errors { get; init; } = [];
 }
 

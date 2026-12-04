@@ -5,6 +5,9 @@
     <Platforms>x64</Platforms>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="WhisperDesk.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\WhisperDesk.Core\WhisperDesk.Core.csproj" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="NAudio" />
