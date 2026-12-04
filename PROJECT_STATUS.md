@@ -858,6 +858,30 @@ parsing tests built from the literal log lines. The engine's native Whisper loop
 testable, so the skip branch and the single cancel log line are covered by construction and the
 helpers only; no real transcription was run for this change (NOT RUN).
 
+### Work-laptop log review fixes: playback survives an output-device change (2026-12-04)
+
+Fix 3 of the log-review plan. On 4 Dec 11:28 and 11:29 the logs show `Playback stopped
+unexpectedly` (`AudioDeviceDisconnectedException`) after the output device changed, and playback
+stayed dead until the recording was reopened (the user ended up restarting the app).
+
+- `PlaybackService` now plays through an injectable `IPlaybackPlayer` (production:
+  `WasapiPlaybackPlayer`, a thin wrapper over `WasapiPlayer`; the service's DI registration is
+  unchanged because the factory is an optional constructor parameter). When the player stops with a
+  device-invalidated error (`AudioDeviceDisconnectedException` or HRESULT `0x88890004`) the service
+  rebuilds a player on the current default output device over the same open reader, so the position
+  is kept, leaves it paused, logs Warning `Playback device changed; playback paused at {Position}`,
+  and raises `PlaybackChanged` so the UI shows Play. The rebuild and the disposal of the dead player
+  run on a thread-pool task that observes its own exceptions, never on the audio callback. If no
+  output device can be opened, the service stays in a rebuild-needed state and the next `Play()`
+  retries, rather than staying dead.
+- `PlaybackServiceTests` (4 tests, fake player factory, no audio hardware): rebuild on device
+  invalidation with position kept and paused, retry on `Play()` when no device was available, other
+  errors do not rebuild, and a late event after `CloseAsync` creates no replacement.
+
+NOT RUN: the real check (start playback, change the default output device or unplug the headset, and
+confirm playback pauses and resumes on the new device with the position kept) needs hardware and is
+the owner's. Nothing here has been tried against a real device change.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
