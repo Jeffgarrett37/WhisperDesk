@@ -172,6 +172,35 @@ public sealed class CaptureSourceSwitchTests
     }
 
     [Fact]
+    public async Task ASourceMidSwitch_CountsAsLive_EvenThoughItIsNotStarted()
+    {
+        using var temporary = new TemporaryDirectory();
+        await using var harness = Harness.Create(temporary, "old", "new");
+        Assert.True(harness.Source.TryStart());
+        Assert.True(harness.Source.IsLive);
+        bool? startedMidSwitch = null;
+        bool? liveMidSwitch = null;
+        harness.Old.OnDispose = () =>
+        {
+            startedMidSwitch = harness.Source.Started;
+            liveMidSwitch = harness.Source.IsLive;
+        };
+
+        var result = await harness.Source.SwitchToAsync("new", "New headset", CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.False(startedMidSwitch); // the gap the countdown used to flash in
+        Assert.True(liveMidSwitch);
+        Assert.True(harness.Source.IsLive);
+
+        // A failed start is not live afterwards.
+        harness.Factory.Add("bad").ThrowOnStart = new InvalidOperationException("no");
+        var failed = await harness.Source.SwitchToAsync("bad", "Bad", CancellationToken.None);
+        Assert.Equal(SwitchOutcome.StartFailed, failed.Outcome);
+        Assert.False(harness.Source.IsLive);
+    }
+
+    [Fact]
     public async Task SwitchingALiveSourceToItsOwnDevice_ReturnsWithoutTouchingTheRecorder()
     {
         using var temporary = new TemporaryDirectory();

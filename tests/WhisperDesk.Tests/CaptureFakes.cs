@@ -49,8 +49,12 @@ internal sealed class FakeCaptureRecorder(WaveFormat format) : ICaptureRecorder
     public void Drop(Exception? exception = null) =>
         RecordingStopped?.Invoke(this, new StoppedEventArgs(exception));
 
+    /// <summary>Runs when the recorder is disposed (tests observe the source mid-switch).</summary>
+    public Action? OnDispose { get; set; }
+
     public ValueTask DisposeAsync()
     {
+        OnDispose?.Invoke();
         Disposed = true;
         return ValueTask.CompletedTask;
     }

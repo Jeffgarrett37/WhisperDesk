@@ -415,7 +415,7 @@ internal sealed class CaptureSession(
     /// </summary>
     private void CheckNoSourceTimeout(TimeSpan now)
     {
-        var timedOut = noSourceWatchdog.Update(Sources.Any(source => source.Started), now);
+        var timedOut = noSourceWatchdog.Update(Sources.Any(source => source.IsLive), now);
         var remaining = noSourceWatchdog.Remaining(now);
         Interlocked.Exchange(ref autoStopRemainingTicks, remaining?.Ticks ?? -1);
         if (timedOut && !IsStopping)

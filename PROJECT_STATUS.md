@@ -974,6 +974,9 @@ Three findings from reviewing `b1badf1`, one commit each.
   `CaptureSource.SwitchToAsync` return the new `SwitchOutcome.AlreadyActive` (counts as `Succeeded`) for a
   running, connected source on that id, without opening, stopping or recording anything.
   Tests: 474 after this fix.
+- Optional, done: the "Recording stops in" countdown could flash during a switch on a single-source
+  recording because `Started` is briefly 0. `CaptureSource.IsLive` (`Started` or a switch in flight) now
+  feeds the no-source watchdog; a failed switch is not live afterwards. Tests: 475 after this.
 
 ## What currently works
 

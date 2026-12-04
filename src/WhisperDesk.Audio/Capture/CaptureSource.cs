@@ -100,6 +100,13 @@ internal sealed class CaptureSource : IAsyncDisposable
 
     public bool Started => Volatile.Read(ref started) != 0;
 
+    /// <summary>
+    /// <see cref="Started"/>, or a switch to another endpoint is in flight (the brief moment between the
+    /// old recorder stopping and the new one starting). The no-source watchdog counts this as live, so a
+    /// switch on a single-source recording does not flash the "recording stops in" countdown.
+    /// </summary>
+    public bool IsLive => Started || Volatile.Read(ref switching) != 0;
+
     /// <summary>True from an unexpected stop until a switch succeeds.</summary>
     public bool Disconnected => Volatile.Read(ref disconnected) != 0;
 
