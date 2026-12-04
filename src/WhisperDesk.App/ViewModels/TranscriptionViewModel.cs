@@ -1128,14 +1128,17 @@ public partial class TranscriptionViewModel(
     /// <summary>
     /// Counts the distinct speakers the diarizer actually assigned on the diarized track (Computer or
     /// Imported; the microphone track is always the single known speaker <c>You</c> and is excluded).
-    /// Used to tell the user honestly when fewer speakers were told apart than requested.
+    /// Used to tell the user honestly when fewer speakers were told apart than requested; a speaker
+    /// counts only when it holds a real share of the speech (<see cref="SpeakerSubstance"/>), the
+    /// same rule the diarizer's own warning uses.
     /// </summary>
     private static int CountDiarizedSpeakers(Transcript transcript) =>
-        transcript.Segments
-            .Where(segment => segment.Source != TranscriptSource.You && segment.SpeakerId is not null)
-            .Select(segment => segment.SpeakerId)
-            .Distinct(StringComparer.Ordinal)
-            .Count();
+        SpeakerSubstance.CountSubstantive(
+            transcript.Segments
+                .Where(segment => segment.Source != TranscriptSource.You && segment.SpeakerId is not null)
+                .GroupBy(segment => segment.SpeakerId, StringComparer.Ordinal)
+                .Select(group => group.Sum(segment => Math.Max(0d, (segment.End - segment.Start).TotalSeconds)))
+                .ToList());
 
     public static string FormatBytes(long bytes) => bytes switch
     {

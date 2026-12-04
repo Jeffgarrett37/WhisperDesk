@@ -37,15 +37,6 @@ public sealed class SherpaSpeakerDiarizer(ISpeakerModelManager models, ILogger<S
     /// <summary>Same-speaker spans across a chunk boundary closer together than this are healed into one.</summary>
     private static readonly TimeSpan SpanMergeGap = TimeSpan.FromSeconds(0.5);
 
-    /// <summary>A cluster must hold at least this share of the recording's total speech to count as a real speaker.</summary>
-    private const double MinSpeakerShare = 0.05;
-
-    /// <summary>Lower bound on the mass-share floor above, regardless of how short the recording is.</summary>
-    private const double MinSpeakerSecondsFloor = 1d;
-
-    /// <summary>Upper bound on the mass-share floor above, regardless of how long the recording is.</summary>
-    private const double MinSpeakerSecondsCap = 15d;
-
     public Task<IReadOnlyList<SpeakerSpan>> DiarizeAsync(
         string wav16kMonoPath,
         int expectedSpeakerCount,
@@ -133,7 +124,7 @@ public sealed class SherpaSpeakerDiarizer(ISpeakerModelManager models, ILogger<S
 
         var exactCount = expectedSpeakerCount > 0 ? expectedSpeakerCount : (int?)null;
         var totalSpeechSeconds = chunkSpeakerRecords.Sum(record => record.SpeechSeconds);
-        var minClusterWeight = Math.Clamp(MinSpeakerShare * totalSpeechSeconds, MinSpeakerSecondsFloor, MinSpeakerSecondsCap);
+        var minClusterWeight = SpeakerSubstance.MinClusterWeight(totalSpeechSeconds);
         var labels = SpeakerClusterer.Cluster(
             chunkSpeakerRecords.Select(record => record.Embedding).ToList(),
             chunkSpeakerRecords.Select(record => record.SpeechSeconds).ToList(),
@@ -166,13 +157,18 @@ public sealed class SherpaSpeakerDiarizer(ISpeakerModelManager models, ILogger<S
             distinctLabels,
             speakerSeconds);
 
-        if (exactCount is int requested &&
-            (distinctLabels < requested || speakerSecondsByLabel.Values.Any(seconds => seconds < minClusterWeight)))
+        if (exactCount is int requested)
         {
-            logger.LogWarning(
-                "Speaker identification requested {Requested} speakers but only {Found} substantive speaker(s) were found",
-                requested,
-                speakerSecondsByLabel.Values.Count(seconds => seconds >= minClusterWeight));
+            // Warn when the requested speakers were not all told apart, judged by the same rule the
+            // UI status message uses (a speaker needs a real share of the speech, not just 15 s).
+            var substantive = SpeakerSubstance.CountSubstantive(speakerSecondsByLabel.Values.ToList());
+            if (distinctLabels < requested || substantive < requested)
+            {
+                logger.LogWarning(
+                    "Speaker identification requested {Requested} speakers but only {Found} substantive speaker(s) were found",
+                    requested,
+                    substantive);
+            }
         }
 
         return healed.ToArray();

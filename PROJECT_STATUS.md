@@ -882,6 +882,26 @@ NOT RUN: the real check (start playback, change the default output device or unp
 confirm playback pauses and resumes on the new device with the position kept) needs hardware and is
 the owner's. Nothing here has been tried against a real device change.
 
+### Work-laptop log review fixes: nearly-empty requested speaker (2026-12-04)
+
+Fix 4 of the log-review plan. A `Fixed(2)` run on 24 Nov returned `[1817, 19]` seconds and an `Auto`
+run on 20 Nov returned `[1065, 15]`, with no warning, because the "substantive speaker" test used
+the clusterer's 15 s absolute cap, which a 19 s speaker clears in a 30 minute recording.
+
+- New `SpeakerSubstance` (`WhisperDesk.Transcription.Speakers`) is the one rule for the
+  *warning*: a speaker is substantive only if it holds at least 5 % of the track's speech as well as
+  the existing clamped 1-15 s floor. `SherpaSpeakerDiarizer`'s "requested N but only M substantive
+  speaker(s)" warning and `TranscriptionViewModel`'s "Only N of M expected speakers could be told
+  apart" status (which now sums segment seconds per speaker instead of counting distinct ids) both
+  use it, so they cannot disagree. The clustering itself and Auto mode are not retuned; the
+  constants moved from the diarizer into `SpeakerSubstance` with the same values.
+- Tests: `SpeakerSubstanceTests` (the two logged cases, short-track and boundary cases, the clamp)
+  and `TranscriptionViewModelTests` cases for a 1817 s / 19 s split (hint shown), two real speakers
+  (no hint), and the existing one-speaker case, now sharing one helper.
+
+Not verified: the diarizer log warning runs only inside the native sherpa-onnx path, so it is covered
+through the shared rule, not by running a real diarization (NOT RUN).
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.

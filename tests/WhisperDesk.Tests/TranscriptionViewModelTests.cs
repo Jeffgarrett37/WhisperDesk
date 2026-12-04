@@ -596,6 +596,34 @@ public sealed class TranscriptionViewModelTests
     [Fact]
     public async Task TranscribeAsync_FewerSpeakersFoundThanExpected_AppendsHonestHint()
     {
+        var status = await RunTwoSpeakerRequestAsync(("imported-1", 0, 5), ("imported-1", 5, 10));
+
+        Assert.Contains("Only 1 of 2 expected speakers could be told apart.", status, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The 24 Nov work-laptop result: a requested second speaker held 19 s of a 30 minute track.
+    /// That clears the 15 s clustering cap but is about 1 % of the speech, so it is not a speaker
+    /// that was really told apart.
+    /// </summary>
+    [Fact]
+    public async Task TranscribeAsync_NearlyEmptySecondSpeaker_AppendsHonestHint()
+    {
+        var status = await RunTwoSpeakerRequestAsync(("imported-1", 0, 1817), ("imported-2", 1817, 1836));
+
+        Assert.Contains("Only 1 of 2 expected speakers could be told apart.", status, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TranscribeAsync_TwoRealSpeakers_AddsNoHint()
+    {
+        var status = await RunTwoSpeakerRequestAsync(("imported-1", 0, 1000), ("imported-2", 1000, 1836));
+
+        Assert.DoesNotContain("expected speakers", status, StringComparison.Ordinal);
+    }
+
+    private static async Task<string> RunTwoSpeakerRequestAsync(params (string SpeakerId, double Start, double End)[] spans)
+    {
         using var temporary = new TemporaryDirectory();
         var paths = new AppDataPaths(temporary.Path);
         var storage = new RecordingStorage(paths);
@@ -628,30 +656,23 @@ public sealed class TranscriptionViewModelTests
             Language = "auto",
             DurationMs = 60_000,
             Status = TranscriptStatus.Complete,
-            Segments =
+            Segments = spans
+                .Select((span, index) => new TranscriptSegment
+                {
+                    Id = $"seg-{index + 1}",
+                    Source = TranscriptSource.Imported,
+                    Start = TimeSpan.FromSeconds(span.Start),
+                    End = TimeSpan.FromSeconds(span.End),
+                    OriginalText = "Words",
+                    Text = "Words",
+                    SpeakerId = span.SpeakerId,
+                })
+                .ToList(),
+            Speakers =
             [
-                new TranscriptSegment
-                {
-                    Id = "seg-1",
-                    Source = TranscriptSource.Imported,
-                    Start = TimeSpan.Zero,
-                    End = TimeSpan.FromSeconds(5),
-                    OriginalText = "Hello",
-                    Text = "Hello",
-                    SpeakerId = "imported-1",
-                },
-                new TranscriptSegment
-                {
-                    Id = "seg-2",
-                    Source = TranscriptSource.Imported,
-                    Start = TimeSpan.FromSeconds(5),
-                    End = TimeSpan.FromSeconds(10),
-                    OriginalText = "World",
-                    Text = "World",
-                    SpeakerId = "imported-1",
-                },
+                new TranscriptSpeaker { Id = "imported-1", Name = "Speaker 1", Source = TranscriptSource.Imported },
+                new TranscriptSpeaker { Id = "imported-2", Name = "Speaker 2", Source = TranscriptSource.Imported },
             ],
-            Speakers = [new TranscriptSpeaker { Id = "imported-1", Name = "Speaker 1", Source = TranscriptSource.Imported }],
         };
         var engine = new ScriptedTranscriptionEngine(scriptedTranscript);
         var viewModel = new TranscriptionViewModel(
@@ -673,8 +694,9 @@ public sealed class TranscriptionViewModelTests
 
         await viewModel.TranscribeCommand.ExecuteAsync(null);
 
-        Assert.Contains("Only 1 of 2 expected speakers could be told apart.", viewModel.StatusMessage, StringComparison.Ordinal);
+        var status = viewModel.StatusMessage;
         viewModel.Dispose();
+        return status;
     }
 
     /// <summary>
