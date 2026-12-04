@@ -143,6 +143,33 @@ public sealed class LiveSourceViewModelTests
     }
 
     [Fact]
+    public async Task AFlappingDevice_FlashesOnTheFirstDropOnly_AndDoesNotReopenAnOpenPicker()
+    {
+        var harness = new Harness();
+        var alerts = 0;
+        harness.Microphone.Disconnected += (_, _) => alerts++;
+        harness.Update();
+
+        harness.Microphone.Update(new SourceDeviceStatus("mic-old", "Old headset", true, true), recording: true);
+        await WaitUntilAsync(() => harness.Microphone.IsPickerOpen);
+        Assert.Equal(1, alerts);
+
+        // It reconnects and drops again quickly: the policy now reports a rapid re-drop.
+        var rapidOk = new SourceDeviceStatus("mic-old", "Old headset", true, false, RapidRedrop: true);
+        var rapidLost = new SourceDeviceStatus("mic-old", "Old headset", true, true, RapidRedrop: true);
+        harness.Microphone.SelectedDevice = PolyMic; // the user is mid-choice in the open picker
+        for (var cycle = 0; cycle < 3; cycle++)
+        {
+            harness.Microphone.Update(rapidOk, recording: true);
+            harness.Microphone.Update(rapidLost, recording: true);
+        }
+
+        Assert.Equal(1, alerts);
+        Assert.Equal(PolyMic, harness.Microphone.SelectedDevice);
+        Assert.True(harness.Microphone.IsDisconnected);
+    }
+
+    [Fact]
     public void Banner_NamesWhichSourceLostItsDevice()
     {
         var ok = new SourceDeviceStatus("a", "A", true, false);

@@ -20,4 +20,12 @@ public sealed record RecordingProgress(
 /// <paramref name="CanSwitch"/> is false for a source that follows an application rather than a device.
 /// <paramref name="Disconnected"/> is true from an unexpected stop until the source is running again.
 /// </summary>
-public sealed record SourceDeviceStatus(string? DeviceId, string? DeviceName, bool CanSwitch, bool Disconnected);
+/// <param name="DeviceId">The bound endpoint id.</param>
+/// <param name="DeviceName">The bound endpoint's friendly name.</param>
+/// <param name="CanSwitch">Whether the source follows a device.</param>
+/// <param name="Disconnected">Whether the source has lost its endpoint.</param>
+/// <param name="RapidRedrop">
+/// True while the source is in a run of rapid re-drops (its endpoint keeps reconnecting and dropping), so
+/// the UI alerts on the first drop of the run only.
+/// </param>
+public sealed record SourceDeviceStatus(string? DeviceId, string? DeviceName, bool CanSwitch, bool Disconnected, bool RapidRedrop = false);

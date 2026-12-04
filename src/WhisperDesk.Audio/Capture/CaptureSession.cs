@@ -17,12 +17,17 @@ internal sealed class CaptureSession(
     IAudioEndpointProbe endpointProbe,
     Action? onNoSourceTimeout = null,
     TimeSpan? reconnectProbeInterval = null,
-    TimeSpan? noSourceTimeout = null) : IDisposable
+    TimeSpan? noSourceTimeout = null,
+    TimeSpan? rapidRedropWindow = null,
+    TimeSpan? stableUptime = null,
+    TimeSpan? maxReconnectInterval = null) : IDisposable
 {
     private readonly CancellationTokenSource sessionCancellation = new();
     private readonly ConcurrentQueue<string> issues = new();
     private readonly Dictionary<RecordingSourceKind, DeviceReconnectPolicy> reconnectPolicies =
-        sources.ToDictionary(source => source.Kind, _ => new DeviceReconnectPolicy(reconnectProbeInterval));
+        sources.ToDictionary(
+            source => source.Kind,
+            _ => new DeviceReconnectPolicy(reconnectProbeInterval, rapidRedropWindow, stableUptime, maxReconnectInterval));
     private readonly NoSourceWatchdog noSourceWatchdog = new(noSourceTimeout);
     private long autoStopRemainingTicks = -1;
     private Task? pumpTask;
@@ -70,7 +75,12 @@ internal sealed class CaptureSession(
         var source = Sources.FirstOrDefault(candidate => candidate.Kind == kind);
         return source is null
             ? null
-            : new SourceDeviceStatus(source.DeviceId, source.FriendlyName, source.SupportsSwitching, source.Disconnected);
+            : new SourceDeviceStatus(
+                source.DeviceId,
+                source.FriendlyName,
+                source.SupportsSwitching,
+                source.Disconnected,
+                reconnectPolicies[kind].RapidRedrops > 0);
     }
 
     /// <summary>
@@ -99,8 +109,10 @@ internal sealed class CaptureSession(
         var rearm = (Id: policy.TargetDeviceId, Name: policy.TargetFriendlyName);
         if (isUserPick)
         {
-            // Choosing a device is the user taking over: stop waiting for the dropped one to return.
+            // Choosing a device is the user taking over: stop waiting for the dropped one to return,
+            // and forget any flapping that came before.
             policy.Cancel();
+            policy.ResetBackoff();
         }
 
         var deviceId = device.Id!;
@@ -119,6 +131,11 @@ internal sealed class CaptureSession(
         {
             policy.Cancel();
             var offset = Clock.Elapsed;
+            if (reason == DeviceChangeReasons.Reconnect)
+            {
+                policy.NoteReconnected(offset);
+            }
+
             RecordDeviceChange(source, device.Id, device.FriendlyName, offset, reason);
             logger.LogInformation(
                 "{SourceName} switched to {DeviceName} ({DeviceId}) at {OffsetSeconds:F1}s; capture format {CaptureFormat}; reason {Reason}",
@@ -128,7 +145,11 @@ internal sealed class CaptureSession(
                 offset.TotalSeconds,
                 source.Recorder.WaveFormat,
                 reason);
-            AddIssue($"{source.Name} switched to {device.FriendlyName} at {FormatOffset(offset)} ({reason}).");
+            if (!policy.IsFlapping)
+            {
+                // Once a source is flapping, its per-cycle lines are replaced by one summary (see HandleSourceDropped).
+                AddIssue($"{source.Name} switched to {device.FriendlyName} at {FormatOffset(offset)} ({reason}).");
+            }
         }
         else if (result.Outcome is SwitchOutcome.OpenFailed or SwitchOutcome.StartFailed)
         {
@@ -171,7 +192,27 @@ internal sealed class CaptureSession(
 
         var offset = Clock.Elapsed;
         RecordDeviceChange(source, source.DeviceId, source.FriendlyName, offset, DeviceChangeReasons.Disconnect);
-        reconnectPolicies[source.Kind].Arm(source.DeviceId, source.FriendlyName, source.SupportsSwitching, offset);
+        var policy = reconnectPolicies[source.Kind];
+        policy.Arm(source.DeviceId, source.FriendlyName, source.SupportsSwitching, offset);
+        var rapidRedrops = policy.RapidRedrops;
+        if (rapidRedrops > DeviceReconnectPolicy.MaxReportedRapidRedrops)
+        {
+            // A flapping endpoint (a Bluetooth headset coming and going) would otherwise add a line per cycle.
+            // The log keeps every drop; the recording's issue list gets one summary when the run is recognised.
+            logger.LogInformation(
+                "{SourceName} dropped again at {OffsetSeconds:F1}s (rapid re-drop {Count}); next probe in {IntervalSeconds:F0}s",
+                source.Name,
+                offset.TotalSeconds,
+                rapidRedrops,
+                policy.CurrentInterval.TotalSeconds);
+            if (rapidRedrops == DeviceReconnectPolicy.MaxReportedRapidRedrops + 1)
+            {
+                reportIssue($"{source.Name} keeps disconnecting; retrying every {policy.CurrentInterval.TotalSeconds:F0} s", null);
+            }
+
+            return;
+        }
+
         if (CaptureFailure.IsDeviceInvalidated(exception))
         {
             reportIssue(

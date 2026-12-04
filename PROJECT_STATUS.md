@@ -951,6 +951,20 @@ Three findings from reviewing `b1badf1`, one commit each.
   entry (and, for a retired format, its buffer) is not freed until the writer is disposed.
   Tests: 1,500 sequential rebinds keep the input count at 2 and the timeline monotonic; queued tail audio
   survives retirement; same-format reuse. 463 tests after this fix.
+- Finding 2, no reconnect back-off: a source that dropped within 10 s of a successful automatic
+  reconnect (a flapping Bluetooth headset) used to be probed every 2 s forever, with an issue line, a
+  `deviceChanges` entry and a taskbar flash per cycle. `DeviceReconnectPolicy` now doubles the probe
+  interval on each such rapid re-drop (2, 4, 8, 16 s, capped at 30 s) and returns to 2 s once a
+  reconnected device has stayed up 60 s or the user picks a device. A drop 10-60 s after a reconnect
+  leaves the interval alone. The windows are injectable (`CaptureSession` constructor) for tests.
+  Noise: rapid re-drops 1-3 still get their normal issue line; the 4th adds one summary
+  ("<Source> keeps disconnecting; retrying every 30 s") and later drops and reconnects add no session
+  issue line (the log still records each). `deviceChanges` is not coalesced: every disconnect and
+  reconnect is kept, bounded by the back-off. `SourceDeviceStatus.RapidRedrop` tells
+  `LiveSourceViewModel` the source is mid-run, so the taskbar flash fires on the first drop only and an
+  already-open picker is not re-listed (which would reset the user's selection). The flag is set when
+  the policy is armed, a few instructions after `Disconnected`, so a UI poll landing in that gap could
+  still flash once; this was judged harmless. Tests: 468 after this fix.
 
 ## What currently works
 

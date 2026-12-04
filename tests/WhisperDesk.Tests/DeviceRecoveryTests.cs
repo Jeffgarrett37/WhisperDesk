@@ -56,6 +56,143 @@ public sealed class DeviceRecoveryTests
     }
 
     [Fact]
+    public void Policy_DoublesTheProbeInterval_WhenASourceDropsSoonAfterReconnecting_UpToTheCap()
+    {
+        var policy = new DeviceReconnectPolicy();
+        var now = TimeSpan.FromSeconds(100);
+        policy.Arm("mic-1", "Mic", canSwitch: true, now);
+        Assert.Equal(TimeSpan.FromSeconds(2), policy.CurrentInterval);
+        Assert.Equal(0, policy.RapidRedrops);
+
+        var expected = new[] { 4, 8, 16, 30, 30 };
+        for (var cycle = 0; cycle < expected.Length; cycle++)
+        {
+            now += TimeSpan.FromSeconds(1);
+            policy.NoteReconnected(now);
+            now += TimeSpan.FromSeconds(9.9); // dropped again inside the 10 s window
+            policy.Arm("mic-1", "Mic", canSwitch: true, now);
+            Assert.Equal(TimeSpan.FromSeconds(expected[cycle]), policy.CurrentInterval);
+            Assert.Equal(cycle + 1, policy.RapidRedrops);
+
+            // The next probe really is scheduled that far out.
+            Assert.False(policy.ShouldProbe(now + TimeSpan.FromSeconds(expected[cycle] - 0.1), out _));
+            Assert.True(policy.ShouldProbe(now + TimeSpan.FromSeconds(expected[cycle]), out _));
+        }
+
+        Assert.True(policy.IsFlapping);
+    }
+
+    [Fact]
+    public void Policy_ResetsTheBackoff_AfterTheDeviceStaysUp_OrTheUserPicks_ButNotInBetween()
+    {
+        var policy = new DeviceReconnectPolicy();
+        var now = TimeSpan.FromSeconds(10);
+        policy.Arm("mic-1", "Mic", canSwitch: true, now);
+        for (var cycle = 0; cycle < 2; cycle++)
+        {
+            policy.NoteReconnected(now);
+            now += TimeSpan.FromSeconds(3);
+            policy.Arm("mic-1", "Mic", canSwitch: true, now);
+        }
+
+        Assert.Equal(TimeSpan.FromSeconds(8), policy.CurrentInterval);
+
+        // Up for 30 s: neither a rapid re-drop nor stable, so nothing changes.
+        policy.NoteReconnected(now);
+        now += TimeSpan.FromSeconds(30);
+        policy.Arm("mic-1", "Mic", canSwitch: true, now);
+        Assert.Equal(TimeSpan.FromSeconds(8), policy.CurrentInterval);
+        Assert.Equal(2, policy.RapidRedrops);
+
+        // Up for a full minute: the run is over.
+        policy.NoteReconnected(now);
+        now += TimeSpan.FromSeconds(60);
+        policy.Arm("mic-1", "Mic", canSwitch: true, now);
+        Assert.Equal(TimeSpan.FromSeconds(2), policy.CurrentInterval);
+        Assert.Equal(0, policy.RapidRedrops);
+        Assert.False(policy.IsFlapping);
+
+        // A user pick also clears it.
+        policy.NoteReconnected(now);
+        now += TimeSpan.FromSeconds(1);
+        policy.Arm("mic-1", "Mic", canSwitch: true, now);
+        Assert.Equal(TimeSpan.FromSeconds(4), policy.CurrentInterval);
+        policy.ResetBackoff();
+        Assert.Equal(TimeSpan.FromSeconds(2), policy.CurrentInterval);
+        Assert.Equal(0, policy.RapidRedrops);
+    }
+
+    [Fact]
+    public async Task AFlappingDevice_IsBackedOffAndSummarisedOnce_WhileTheMetadataStaysAccurate()
+    {
+        using var temporary = new TemporaryDirectory();
+        await using var harness = SessionHarness.Create(
+            temporary,
+            rapidRedropWindow: TimeSpan.FromMinutes(1),
+            stableUptime: TimeSpan.FromMinutes(2),
+            maxReconnectInterval: TimeSpan.FromMilliseconds(320));
+        harness.Factory.Add("mic-new");
+        harness.Session.Start();
+        var current = harness.Mic;
+        current.Drop(new AudioDeviceDisconnectedException(unchecked((int)0x88890004)));
+        Assert.False(harness.Session.GetDeviceStatus(RecordingSourceKind.Microphone)!.RapidRedrop);
+
+        harness.Probe.Active.Add("mic-old");
+        for (var cycle = 0; cycle < 6; cycle++)
+        {
+            var fresh = harness.Factory.Add("mic-old");
+            await WaitUntil(() => harness.MicSource.Started && ReferenceEquals(harness.MicSource.Recorder, fresh));
+            fresh.Drop(new AudioDeviceDisconnectedException(unchecked((int)0x88890004)));
+        }
+
+        // Disconnect lines: the first drop and rapid re-drops 1-3, then one summary and silence.
+        var disconnects = harness.Issues.Where(issue => issue.Message.Contains("disconnected (", StringComparison.Ordinal)).ToList();
+        Assert.Equal(4, disconnects.Count);
+        var summary = Assert.Single(harness.Issues, issue => issue.Message.Contains("keeps disconnecting; retrying every", StringComparison.Ordinal));
+        Assert.StartsWith("Microphone", summary.Message, StringComparison.Ordinal);
+        Assert.Equal(5, harness.Issues.Count);
+
+        // Reconnect lines stop once the run is flapping (6 reconnects, the last two after the 4th rapid re-drop).
+        Assert.Equal(4, harness.Session.GetIssues().Count(line => line.Contains("(reconnect)", StringComparison.Ordinal)));
+
+        // Every drop and reconnect is still in the metadata.
+        var reasons = harness.Session.Metadata.DeviceChanges.Select(change => change.Reason).ToArray();
+        Assert.Equal(7, reasons.Count(reason => reason == DeviceChangeReasons.Disconnect));
+        Assert.Equal(6, reasons.Count(reason => reason == DeviceChangeReasons.Reconnect));
+        Assert.True(harness.Session.GetDeviceStatus(RecordingSourceKind.Microphone)!.RapidRedrop);
+
+        // Picking a device ends the run.
+        var picked = await harness.Session.SwitchSourceAsync(
+            RecordingSourceKind.Microphone, new AudioDeviceInfo("mic-new", "New mic"), DeviceChangeReasons.User, CancellationToken.None);
+        Assert.True(picked.Succeeded);
+        Assert.False(harness.Session.GetDeviceStatus(RecordingSourceKind.Microphone)!.RapidRedrop);
+        await harness.StopAsync();
+    }
+
+    [Fact]
+    public async Task ADeviceThatStaysUp_StartsAFreshRunOnItsNextDrop()
+    {
+        using var temporary = new TemporaryDirectory();
+        await using var harness = SessionHarness.Create(
+            temporary,
+            rapidRedropWindow: TimeSpan.FromMilliseconds(50),
+            stableUptime: TimeSpan.FromMilliseconds(150),
+            maxReconnectInterval: TimeSpan.FromMilliseconds(320));
+        harness.Session.Start();
+        harness.Mic.Drop(new AudioDeviceDisconnectedException(unchecked((int)0x88890004)));
+        harness.Probe.Active.Add("mic-old");
+        var returned = harness.Factory.Add("mic-old");
+        await WaitUntil(() => harness.MicSource.Started && ReferenceEquals(harness.MicSource.Recorder, returned));
+
+        await Task.Delay(400); // longer than the stable uptime
+        returned.Drop(new AudioDeviceDisconnectedException(unchecked((int)0x88890004)));
+
+        Assert.False(harness.Session.GetDeviceStatus(RecordingSourceKind.Microphone)!.RapidRedrop);
+        Assert.Equal(2, harness.Issues.Count(issue => issue.Message.Contains("disconnected (", StringComparison.Ordinal)));
+        await harness.StopAsync();
+    }
+
+    [Fact]
     public void Failure_IsClassifiedAsDeviceInvalidated_ByTypeOrHresult()
     {
         Assert.True(CaptureFailure.IsDeviceInvalidated(new AudioDeviceDisconnectedException(unchecked((int)0x88890004))));
@@ -241,7 +378,12 @@ public sealed class DeviceRecoveryTests
 
         public required List<(string Message, Exception? Exception)> Issues { get; init; }
 
-        public static SessionHarness Create(TemporaryDirectory temporary, bool processComputer = false)
+        public static SessionHarness Create(
+            TemporaryDirectory temporary,
+            bool processComputer = false,
+            TimeSpan? rapidRedropWindow = null,
+            TimeSpan? stableUptime = null,
+            TimeSpan? maxReconnectInterval = null)
         {
             var factory = new FakeEndpointFactory();
             var probe = new FakeEndpointProbe();
@@ -300,7 +442,10 @@ public sealed class DeviceRecoveryTests
                 NullLogger.Instance,
                 (message, exception) => issues.Add((message, exception)),
                 probe,
-                reconnectProbeInterval: FastProbe);
+                reconnectProbeInterval: FastProbe,
+                rapidRedropWindow: rapidRedropWindow,
+                stableUptime: stableUptime,
+                maxReconnectInterval: maxReconnectInterval);
 
             var harness = new SessionHarness
             {

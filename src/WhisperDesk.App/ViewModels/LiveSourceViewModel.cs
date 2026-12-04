@@ -96,6 +96,7 @@ public sealed partial class LiveSourceViewModel : ObservableObject
         DeviceName = status?.DeviceName ?? string.Empty;
         CanSwitch = status?.CanSwitch ?? false;
         IsDisconnected = recording && (status?.Disconnected ?? false);
+        var rapidRedrop = status?.RapidRedrop ?? false;
         if (!recording)
         {
             IsPickerOpen = false;
@@ -105,8 +106,13 @@ public sealed partial class LiveSourceViewModel : ObservableObject
         else if (IsDisconnected && !wasDisconnected)
         {
             wasDisconnected = true;
-            Disconnected?.Invoke(this, EventArgs.Empty);
-            if (CanSwitch)
+            if (!rapidRedrop)
+            {
+                // The endpoint that keeps reconnecting and dropping alerts once, on the first drop of the run.
+                Disconnected?.Invoke(this, EventArgs.Empty);
+            }
+
+            if (CanSwitch && !(rapidRedrop && IsPickerOpen))
             {
                 _ = OpenPickerObservedAsync();
             }
