@@ -278,6 +278,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         this.searchIndex = searchIndex;
         this.appVersionInfo = appVersionInfo;
         Transcription = transcription;
+        MicrophoneSource = new LiveSourceViewModel(RecordingSourceKind.Microphone, deviceService, recordingService, logger);
+        ComputerSource = new LiveSourceViewModel(RecordingSourceKind.ComputerAudio, deviceService, recordingService, logger);
+        MicrophoneSource.SetComputerCompanion(ComputerSource);
         Transcription.PropertyChanged += OnTranscriptionPropertyChanged;
         Transcription.TranscriptSaved += OnTranscriptSaved;
         Transcription.TranscriptionCompleted += OnTranscriptionCompleted;
@@ -318,6 +321,12 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     public Task LibrarySearchCompletion { get; private set; } = Task.CompletedTask;
 
     public TranscriptionViewModel Transcription { get; }
+
+    /// <summary>The microphone row of the recording view, with its mid-recording device picker.</summary>
+    public LiveSourceViewModel MicrophoneSource { get; }
+
+    /// <summary>The computer-audio row of the recording view, with its mid-recording device picker.</summary>
+    public LiveSourceViewModel ComputerSource { get; }
 
     public bool IsSystemMode => ComputerAudioMode == ComputerAudioMode.System;
 
@@ -1949,6 +1958,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             : progress.ComputerActive ? "Active" : IsRecordingVisible ? "Stopped" : "Ready";
         StatusMessage = progress.Status;
         RecordingDestination = progress.Destination;
+        var isRecording = progress.State == RecordingState.Recording;
+        MicrophoneSource.Update(progress.MicrophoneDevice, isRecording);
+        ComputerSource.Update(progress.ComputerDevice, isRecording);
         RefreshPlaybackValues();
     }
 

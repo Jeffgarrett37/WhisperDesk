@@ -12,6 +12,27 @@ public sealed class WindowsAudioDeviceService(ILogger<WindowsAudioDeviceService>
     public Task<IReadOnlyList<AudioDeviceInfo>> GetOutputDevicesAsync(CancellationToken cancellationToken = default) =>
         EnumerateAsync(DataFlow.Render, cancellationToken);
 
+    // PKEY_Device_ContainerId: the same value on a headset's capture and render endpoints.
+    private static readonly PropertyKey ContainerIdKey = new(new Guid("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c"), 2);
+
+    // Windows gives every non-removable endpoint (the built-in microphone array and speakers) this
+    // placeholder rather than a real container id, so it says nothing about two endpoints belonging together.
+    private static readonly Guid BuiltInContainerId = new("00000000-0000-0000-ffff-ffffffffffff");
+
+    private static string? TryReadContainerId(MMDevice device)
+    {
+        try
+        {
+            return device.Properties.TryGetValue<Guid>(ContainerIdKey, out var id) && id != Guid.Empty && id != BuiltInContainerId
+                ? id.ToString("D")
+                : null;
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
     private Task<IReadOnlyList<AudioDeviceInfo>> EnumerateAsync(DataFlow dataFlow, CancellationToken cancellationToken)
     {
         return Task.Run<IReadOnlyList<AudioDeviceInfo>>(() =>
@@ -24,7 +45,7 @@ public sealed class WindowsAudioDeviceService(ILogger<WindowsAudioDeviceService>
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    results.Add(new AudioDeviceInfo(device.ID, device.FriendlyName));
+                    results.Add(new AudioDeviceInfo(device.ID, device.FriendlyName, ContainerId: TryReadContainerId(device)));
                     logger.LogInformation("Enumerated {Flow} endpoint {DeviceName} ({DeviceId})", dataFlow, device.FriendlyName, device.ID);
                 }
                 finally
