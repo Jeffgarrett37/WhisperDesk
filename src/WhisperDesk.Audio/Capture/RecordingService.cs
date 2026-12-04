@@ -11,10 +11,12 @@ public sealed class RecordingService(
     IRecordingStorage storage,
     RecordingStateMachine stateMachine,
     ILogger<RecordingService> logger,
-    ICaptureEndpointFactory? endpointFactory = null) : IRecordingService
+    ICaptureEndpointFactory? endpointFactory = null,
+    IAudioEndpointProbe? endpointProbe = null) : IRecordingService
 {
     private readonly SemaphoreSlim operationGate = new(1, 1);
     private readonly ICaptureEndpointFactory endpoints = endpointFactory ?? new WasapiCaptureEndpointFactory();
+    private readonly IAudioEndpointProbe probe = endpointProbe ?? new WindowsAudioEndpointProbe();
     private CaptureSession? session;
     private string status = "Ready to record";
     private bool disposed;
@@ -88,7 +90,7 @@ public sealed class RecordingService(
                     throw new InvalidOperationException("No selected audio source could be opened. See the log for device errors.");
                 }
 
-                pendingSession = new CaptureSession(recordingPaths, request, metadata, sources, logger, ReportSourceIssue);
+                pendingSession = new CaptureSession(recordingPaths, request, metadata, sources, logger, ReportSourceIssue, probe);
                 session = pendingSession;
                 var started = pendingSession.Start();
                 if (started == 0)
@@ -435,8 +437,14 @@ public sealed class RecordingService(
 
     private void OnSourceDropped(CaptureSource source, Exception? exception)
     {
-        // Wired up in the recovery step; until then an unexpected stop is reported as it always was.
-        ReportSourceIssue($"{source.Name} stopped unexpectedly", exception);
+        var currentSession = session;
+        if (currentSession is null)
+        {
+            ReportSourceIssue($"{source.Name} stopped unexpectedly", exception);
+            return;
+        }
+
+        currentSession.HandleSourceDropped(source, exception);
     }
 
     private void ReportSourceIssue(string message, Exception? exception)

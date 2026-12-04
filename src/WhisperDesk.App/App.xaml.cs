@@ -119,6 +119,7 @@ public partial class App : Application, IDisposable
                 services.AddSingleton<IThemeService>(_ => new ThemeService(this));
                 services.AddSingleton<IDesktopDialogService, DesktopDialogService>();
                 services.AddSingleton<IClipboardService, WpfClipboardService>();
+                services.AddSingleton<IWindowAlertService, WindowAlertService>();
                 services.AddSingleton<TranscriptionViewModel>();
                 services.AddSingleton<MainWindowViewModel>();
                 services.AddSingleton<MainWindow>();

@@ -157,7 +157,15 @@ internal sealed class CaptureSource : IAsyncDisposable
     /// The new endpoint is opened first, so a device that cannot be opened leaves the current one
     /// recording. The old recorder's stop is expected and is not reported as an unexpected stop.
     /// </summary>
-    public async Task<CaptureSwitchResult> SwitchToAsync(string deviceId, string? friendlyName, CancellationToken cancellationToken)
+    /// <param name="isStillWanted">
+    /// Re-checked once this switch holds the source's gate; <see langword="false"/> abandons it. An
+    /// automatic reconnect uses it so it cannot undo a device the user picked while it was queued.
+    /// </param>
+    public async Task<CaptureSwitchResult> SwitchToAsync(
+        string deviceId,
+        string? friendlyName,
+        CancellationToken cancellationToken,
+        Func<bool>? isStillWanted = null)
     {
         if (endpointFactory is null || DeviceId is null)
         {
@@ -167,7 +175,7 @@ internal sealed class CaptureSource : IAsyncDisposable
         await switchGate.WaitAsync(cancellationToken);
         try
         {
-            if (isSessionStopping())
+            if (isSessionStopping() || (isStillWanted is not null && !isStillWanted()))
             {
                 return new CaptureSwitchResult(SwitchOutcome.Abandoned);
             }

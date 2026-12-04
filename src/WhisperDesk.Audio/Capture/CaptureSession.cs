@@ -13,12 +13,17 @@ internal sealed class CaptureSession(
     RecordingMetadata metadata,
     IReadOnlyList<CaptureSource> sources,
     ILogger logger,
-    Action<string, Exception?> reportIssue) : IDisposable
+    Action<string, Exception?> reportIssue,
+    IAudioEndpointProbe endpointProbe,
+    TimeSpan? reconnectProbeInterval = null) : IDisposable
 {
     private readonly CancellationTokenSource sessionCancellation = new();
     private readonly ConcurrentQueue<string> issues = new();
+    private readonly Dictionary<RecordingSourceKind, DeviceReconnectPolicy> reconnectPolicies =
+        sources.ToDictionary(source => source.Kind, _ => new DeviceReconnectPolicy(reconnectProbeInterval));
     private Task? pumpTask;
     private Task? processMonitorTask;
+    private Task? reconnectTask;
     private int stopping;
 
     public RecordingPaths Paths { get; } = paths;
@@ -72,9 +77,30 @@ internal sealed class CaptureSession(
             return new CaptureSwitchResult(SwitchOutcome.Abandoned);
         }
 
-        var result = await source.SwitchToAsync(device.Id!, device.FriendlyName, cancellationToken);
+        var policy = reconnectPolicies[kind];
+        var isUserPick = reason == DeviceChangeReasons.User;
+        var rearm = (Id: policy.TargetDeviceId, Name: policy.TargetFriendlyName);
+        if (isUserPick)
+        {
+            // Choosing a device is the user taking over: stop waiting for the dropped one to return.
+            policy.Cancel();
+        }
+
+        var deviceId = device.Id!;
+        var result = await source.SwitchToAsync(
+            deviceId,
+            device.FriendlyName,
+            cancellationToken,
+            isUserPick ? null : () => policy.Wants(deviceId));
+        if (isUserPick && !result.Succeeded && rearm.Id is not null && source.Disconnected)
+        {
+            // The pick did not work and the source is still without a device, so keep waiting for the original.
+            policy.Arm(rearm.Id, rearm.Name, source.SupportsSwitching, Clock.Elapsed);
+        }
+
         if (result.Outcome == SwitchOutcome.Switched)
         {
+            policy.Cancel();
             var offset = Clock.Elapsed;
             RecordDeviceChange(source, device.Id, device.FriendlyName, offset, reason);
             logger.LogInformation(
@@ -89,10 +115,56 @@ internal sealed class CaptureSession(
         }
         else if (result.Outcome is SwitchOutcome.OpenFailed or SwitchOutcome.StartFailed)
         {
-            reportIssue($"{source.Name} could not switch to {device.FriendlyName}: {result.Error}", null);
+            if (isUserPick)
+            {
+                reportIssue($"{source.Name} could not switch to {device.FriendlyName}: {result.Error}", null);
+            }
+            else
+            {
+                // An automatic retry repeats every probe interval; keep it out of the recording's issue list.
+                logger.LogInformation(
+                    "{SourceName} could not reconnect to {DeviceName}: {Error}; will retry",
+                    source.Name,
+                    device.FriendlyName,
+                    result.Error);
+            }
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Handles a recorder that stopped by itself. A vanished device is expected (an unplugged headset),
+    /// so it is a warning, not an error; the track carries silence while the user picks another device
+    /// or the original returns. A source that follows an application has no device to return to and
+    /// keeps the plain unexpected-stop report.
+    /// </summary>
+    public void HandleSourceDropped(CaptureSource source, Exception? exception)
+    {
+        if (IsStopping)
+        {
+            return;
+        }
+
+        if (!source.SupportsSwitching)
+        {
+            reportIssue($"{source.Name} stopped unexpectedly", exception);
+            return;
+        }
+
+        var offset = Clock.Elapsed;
+        RecordDeviceChange(source, source.DeviceId, source.FriendlyName, offset, DeviceChangeReasons.Disconnect);
+        reconnectPolicies[source.Kind].Arm(source.DeviceId, source.FriendlyName, source.SupportsSwitching, offset);
+        if (CaptureFailure.IsDeviceInvalidated(exception))
+        {
+            reportIssue(
+                $"{source.Name} disconnected ({source.FriendlyName}) at {FormatOffset(offset)}; its track is silent until a device is chosen or it returns.",
+                null);
+        }
+        else
+        {
+            reportIssue($"{source.Name} stopped unexpectedly at {FormatOffset(offset)}; its track is silent until a device is chosen or it returns", exception);
+        }
     }
 
     public void RecordDeviceChange(CaptureSource source, string? deviceId, string? friendlyName, TimeSpan offset, string reason)
@@ -134,6 +206,7 @@ internal sealed class CaptureSession(
         if (startedCount > 0)
         {
             pumpTask = Task.Run(() => PumpAsync(sessionCancellation.Token));
+            reconnectTask = Task.Run(() => ReconnectLoopAsync(sessionCancellation.Token));
             StartProcessMonitorIfNeeded();
         }
         else
@@ -168,6 +241,7 @@ internal sealed class CaptureSession(
             // header stale until finalization.
             sessionCancellation.Cancel();
             await AwaitQuietly(pumpTask);
+            await AwaitQuietly(reconnectTask);
             await AwaitQuietly(processMonitorTask);
 
             foreach (var source in Sources)
@@ -226,6 +300,50 @@ internal sealed class CaptureSession(
     public IReadOnlyList<string> GetIssues() => issues.ToArray();
 
     public void Dispose() => sessionCancellation.Dispose();
+
+    /// <summary>
+    /// Every probe interval, looks for a dropped endpoint that has come back and, if the user has not
+    /// picked something else, rebinds the source to it. Never lets an exception escape unobserved.
+    /// </summary>
+    private async Task ReconnectLoopAsync(CancellationToken cancellationToken)
+    {
+        var interval = reconnectProbeInterval ?? DeviceReconnectPolicy.ProbeInterval;
+        var tick = TimeSpan.FromMilliseconds(Math.Clamp(interval.TotalMilliseconds / 4, 10, 500));
+        using var timer = new PeriodicTimer(tick);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                foreach (var source in Sources)
+                {
+                    var policy = reconnectPolicies[source.Kind];
+                    if (!policy.ShouldProbe(Clock.Elapsed, out var deviceId) || IsStopping)
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        if (!endpointProbe.IsActive(deviceId))
+                        {
+                            continue;
+                        }
+
+                        var name = policy.TargetFriendlyName ?? source.FriendlyName ?? deviceId;
+                        await SwitchSourceAsync(source.Kind, new AudioDeviceInfo(deviceId, name), DeviceChangeReasons.Reconnect, cancellationToken);
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        logger.LogWarning(exception, "Reconnecting {SourceName} failed; it will be retried", source.Name);
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Orderly shutdown.
+        }
+    }
 
     private async Task PumpAsync(CancellationToken cancellationToken)
     {

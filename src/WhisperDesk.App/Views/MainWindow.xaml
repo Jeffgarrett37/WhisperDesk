@@ -348,6 +348,12 @@
                 <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,26,0,0"
                         Visibility="{Binding IsRecordingVisible, Converter={StaticResource BooleanToVisibility}}">
                     <StackPanel>
+                        <!-- Raised when a capture device drops; the matching picker is open below its meter. -->
+                        <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="10" Padding="14,10" Margin="0,0,0,16"
+                                Visibility="{Binding RecordingAlertText, Converter={StaticResource StringToVisibility}}">
+                            <TextBlock Text="{Binding RecordingAlertText}" Foreground="{DynamicResource NoticeBrush}"
+                                       FontWeight="SemiBold" TextWrapping="Wrap" />
+                        </Border>
                         <TextBlock Text="Recording" Foreground="{DynamicResource DangerBrush}" FontSize="14" FontWeight="SemiBold"
                                    HorizontalAlignment="Center" />
                         <TextBlock Text="{Binding ElapsedText}" FontSize="56" FontWeight="SemiBold" HorizontalAlignment="Center"

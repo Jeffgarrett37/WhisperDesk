@@ -29,6 +29,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly IAudioDeviceService deviceService;
     private readonly IProcessApplicationService processService;
     private readonly IRecordingService recordingService;
+    private readonly IWindowAlertService? windowAlertService;
     private readonly IRecordingRecoveryService recoveryService;
     private readonly IPlaybackService playbackService;
     private readonly ISettingsStore settingsStore;
@@ -257,9 +258,12 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         ILogger<MainWindowViewModel> logger,
         // Optional so the headless tests can construct this view model without a WPF application;
         // with no service the theme simply is not switched.
-        IThemeService? themeService = null)
+        IThemeService? themeService = null,
+        // Optional for the same reason: tests have no window to flash.
+        IWindowAlertService? windowAlertService = null)
     {
         this.themeService = themeService;
+        this.windowAlertService = windowAlertService;
         this.deviceService = deviceService;
         this.processService = processService;
         this.recordingService = recordingService;
@@ -281,6 +285,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         MicrophoneSource = new LiveSourceViewModel(RecordingSourceKind.Microphone, deviceService, recordingService, logger);
         ComputerSource = new LiveSourceViewModel(RecordingSourceKind.ComputerAudio, deviceService, recordingService, logger);
         MicrophoneSource.SetComputerCompanion(ComputerSource);
+        MicrophoneSource.Disconnected += OnSourceDisconnected;
+        ComputerSource.Disconnected += OnSourceDisconnected;
         Transcription.PropertyChanged += OnTranscriptionPropertyChanged;
         Transcription.TranscriptSaved += OnTranscriptSaved;
         Transcription.TranscriptionCompleted += OnTranscriptionCompleted;
@@ -292,6 +298,12 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         };
         uiTimer.Tick += (_, _) => RefreshLiveValues();
     }
+
+    /// <summary>
+    /// A persistent warning above the live recording while a source has lost its device (null otherwise).
+    /// </summary>
+    [ObservableProperty]
+    private string? recordingAlertText;
 
     public ObservableCollection<AudioDeviceInfo> Microphones { get; } = [];
 
@@ -1961,7 +1973,22 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         var isRecording = progress.State == RecordingState.Recording;
         MicrophoneSource.Update(progress.MicrophoneDevice, isRecording);
         ComputerSource.Update(progress.ComputerDevice, isRecording);
+        RecordingAlertText = isRecording ? RecordingAlerts.Describe(progress.MicrophoneDevice, progress.ComputerDevice) : null;
         RefreshPlaybackValues();
+    }
+
+    private void OnSourceDisconnected(object? sender, EventArgs e)
+    {
+        _ = sender;
+        _ = e;
+        try
+        {
+            windowAlertService?.FlashTaskbarOnce();
+        }
+        catch (Exception exception)
+        {
+            logger.LogDebug(exception, "Could not flash the taskbar button");
+        }
     }
 
     private void RefreshPlaybackValues()

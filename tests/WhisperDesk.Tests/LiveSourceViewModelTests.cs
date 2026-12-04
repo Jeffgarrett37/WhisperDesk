@@ -119,6 +119,55 @@ public sealed class LiveSourceViewModelTests
     }
 
     [Fact]
+    public async Task ADroppedDevice_RaisesTheAlertOnce_AndOpensThePickerByItself()
+    {
+        var harness = new Harness();
+        var alerts = 0;
+        harness.Microphone.Disconnected += (_, _) => alerts++;
+        harness.Update();
+
+        var dropped = new SourceDeviceStatus("mic-old", "Old headset", CanSwitch: true, Disconnected: true);
+        harness.Microphone.Update(dropped, recording: true);
+        harness.Microphone.Update(dropped, recording: true); // the next UI tick must not re-alert
+        await WaitUntilAsync(() => harness.Microphone.IsPickerOpen);
+
+        Assert.Equal(1, alerts);
+        Assert.True(harness.Microphone.IsDisconnected);
+        Assert.Equal([OldMic, PolyMic], harness.Microphone.Devices);
+
+        // A second drop after recovery alerts again.
+        harness.Microphone.Update(harness.MicStatus(), recording: true);
+        Assert.False(harness.Microphone.IsDisconnected);
+        harness.Microphone.Update(dropped, recording: true);
+        Assert.Equal(2, alerts);
+    }
+
+    [Fact]
+    public void Banner_NamesWhichSourceLostItsDevice()
+    {
+        var ok = new SourceDeviceStatus("a", "A", true, false);
+        var lost = new SourceDeviceStatus("b", "Poly V4310", true, true);
+
+        Assert.Null(RecordingAlerts.Describe(ok, ok));
+        Assert.Null(RecordingAlerts.Describe(null, null));
+        Assert.Equal(
+            "Microphone disconnected (Poly V4310) — pick another device or wait for it to come back.",
+            RecordingAlerts.Describe(lost, ok));
+        Assert.StartsWith("Computer audio disconnected", RecordingAlerts.Describe(ok, lost), StringComparison.Ordinal);
+        Assert.StartsWith("Microphone and computer audio disconnected", RecordingAlerts.Describe(lost, lost), StringComparison.Ordinal);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "Timed out waiting for the condition.");
+            await Task.Delay(10);
+        }
+    }
+
+    [Fact]
     public async Task Controls_AreHiddenAfterTheRecordingEnds()
     {
         var harness = new Harness();
