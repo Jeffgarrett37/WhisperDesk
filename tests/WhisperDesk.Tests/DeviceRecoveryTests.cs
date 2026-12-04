@@ -285,6 +285,29 @@ public sealed class DeviceRecoveryTests
     }
 
     [Fact]
+    public async Task PickingTheWorkingDeviceAgain_ChangesNothing()
+    {
+        using var temporary = new TemporaryDirectory();
+        await using var harness = SessionHarness.Create(temporary);
+        harness.Session.Start();
+        var opensBefore = harness.Factory.Opened.Count;
+
+        var result = await harness.Session.SwitchSourceAsync(
+            RecordingSourceKind.Microphone,
+            new AudioDeviceInfo("mic-old", "Old mic"),
+            DeviceChangeReasons.User,
+            CancellationToken.None);
+
+        Assert.Equal(SwitchOutcome.AlreadyActive, result.Outcome);
+        Assert.Equal(opensBefore, harness.Factory.Opened.Count);
+        Assert.Equal(0, harness.Mic.StopCalls);
+        Assert.Empty(harness.Session.Metadata.DeviceChanges);
+        Assert.Empty(harness.Session.GetIssues());
+        Assert.True(harness.MicSource.Started);
+        await harness.StopAsync();
+    }
+
+    [Fact]
     public async Task AFailedUserPick_KeepsWaitingForTheOriginalDevice()
     {
         using var temporary = new TemporaryDirectory();

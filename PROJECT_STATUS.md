@@ -965,6 +965,15 @@ Three findings from reviewing `b1badf1`, one commit each.
   already-open picker is not re-listed (which would reset the user's selection). The flag is set when
   the policy is armed, a few instructions after `Disconnected`, so a UI poll landing in that gap could
   still flash once; this was judged harmless. Tests: 468 after this fix.
+- Finding 3, re-picking the current device: the picker preselects the working device and Apply on it
+  tore down and reopened a healthy endpoint (a short silent gap). `LiveSourceViewModel.CanApplySwitch` is
+  now false while the selection is the current device and the source is not disconnected; a disconnected
+  source may pick its own device (a manual "retry now"). The one exception is a microphone whose paired
+  output is offered and ticked: Apply then moves only the computer track and skips the microphone switch.
+  Engine guard: `CaptureSession.SwitchSourceAsync` and (re-checked under the gate)
+  `CaptureSource.SwitchToAsync` return the new `SwitchOutcome.AlreadyActive` (counts as `Succeeded`) for a
+  running, connected source on that id, without opening, stopping or recording anything.
+  Tests: 474 after this fix.
 
 ## What currently works
 

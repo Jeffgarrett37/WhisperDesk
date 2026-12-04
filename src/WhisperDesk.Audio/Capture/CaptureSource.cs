@@ -8,6 +8,9 @@ internal enum SwitchOutcome
     /// <summary>The source now captures from the new endpoint.</summary>
     Switched,
 
+    /// <summary>The source is already capturing from that endpoint, so nothing was touched.</summary>
+    AlreadyActive,
+
     /// <summary>This source is not bound to a switchable endpoint (process loopback, or no factory).</summary>
     NotSupported,
 
@@ -23,7 +26,7 @@ internal enum SwitchOutcome
 
 internal sealed record CaptureSwitchResult(SwitchOutcome Outcome, string? Error = null)
 {
-    public bool Succeeded => Outcome == SwitchOutcome.Switched;
+    public bool Succeeded => Outcome is SwitchOutcome.Switched or SwitchOutcome.AlreadyActive;
 }
 
 /// <summary>
@@ -99,6 +102,14 @@ internal sealed class CaptureSource : IAsyncDisposable
 
     /// <summary>True from an unexpected stop until a switch succeeds.</summary>
     public bool Disconnected => Volatile.Read(ref disconnected) != 0;
+
+    /// <summary>
+    /// True when this source is running and bound to <paramref name="deviceId"/>, so switching to it
+    /// would only tear down a working endpoint and leave a silent gap. A dropped source is never
+    /// "already active": re-picking its device is how the user asks for an immediate retry.
+    /// </summary>
+    public bool IsCapturingFrom(string deviceId) =>
+        Started && !Disconnected && string.Equals(DeviceId, deviceId, StringComparison.OrdinalIgnoreCase);
 
     public void ArmTimeline() => Writer.Start();
 
@@ -178,6 +189,12 @@ internal sealed class CaptureSource : IAsyncDisposable
             if (isSessionStopping() || (isStillWanted is not null && !isStillWanted()))
             {
                 return new CaptureSwitchResult(SwitchOutcome.Abandoned);
+            }
+
+            if (IsCapturingFrom(deviceId))
+            {
+                // Re-checked under the gate: a working endpoint is left alone, not reopened.
+                return new CaptureSwitchResult(SwitchOutcome.AlreadyActive);
             }
 
             CaptureEndpoint endpoint;

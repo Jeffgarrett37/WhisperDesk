@@ -104,6 +104,12 @@ internal sealed class CaptureSession(
             return new CaptureSwitchResult(SwitchOutcome.Abandoned);
         }
 
+        if (device.Id is not null && source.IsCapturingFrom(device.Id))
+        {
+            // Already recording from it: leave the working endpoint, the back-off and the metadata alone.
+            return new CaptureSwitchResult(SwitchOutcome.AlreadyActive);
+        }
+
         var policy = reconnectPolicies[kind];
         var isUserPick = reason == DeviceChangeReasons.User;
         var rearm = (Id: policy.TargetDeviceId, Name: policy.TargetFriendlyName);

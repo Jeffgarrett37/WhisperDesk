@@ -39,6 +39,64 @@ public sealed class LiveSourceViewModelTests
     }
 
     [Fact]
+    public async Task ApplyIsDisabled_WhileThePickerStillShowsTheWorkingDevice()
+    {
+        var harness = new Harness();
+        harness.Update();
+        await harness.Microphone.TogglePickerCommand.ExecuteAsync(null);
+
+        // The current device is preselected: applying it would only reopen a working endpoint.
+        Assert.Equal(OldMic, harness.Microphone.SelectedDevice);
+        Assert.False(harness.Microphone.ApplySwitchCommand.CanExecute(null));
+
+        harness.Microphone.SelectedDevice = PolyMic;
+        Assert.True(harness.Microphone.ApplySwitchCommand.CanExecute(null));
+
+        harness.Microphone.SelectedDevice = OldMic;
+        Assert.False(harness.Microphone.ApplySwitchCommand.CanExecute(null));
+        Assert.Empty(harness.Recording.Calls);
+    }
+
+    [Fact]
+    public async Task ADroppedSource_MayPickItsOwnDeviceAgain_AsARetryNow()
+    {
+        var harness = new Harness();
+        harness.Update();
+        harness.Microphone.Update(new SourceDeviceStatus("mic-old", "Old headset", CanSwitch: true, Disconnected: true), recording: true);
+        await WaitUntilAsync(() => harness.Microphone.IsPickerOpen);
+        Assert.Equal(OldMic, harness.Microphone.SelectedDevice);
+        Assert.True(harness.Microphone.ApplySwitchCommand.CanExecute(null));
+
+        await harness.Microphone.ApplySwitchCommand.ExecuteAsync(null);
+        Assert.Equal([(RecordingSourceKind.Microphone, "mic-old")], harness.Recording.Calls);
+
+        // Once it is back, the same selection is the working device again.
+        harness.Microphone.Update(harness.MicStatus(), recording: true);
+        harness.Microphone.SelectedDevice = OldMic;
+        Assert.False(harness.Microphone.ApplySwitchCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task ReapplyingTheWorkingMicrophone_OnlyMovesThePairedOutput_WhenOneIsOffered()
+    {
+        var harness = new Harness();
+        harness.Microphone.Update(new SourceDeviceStatus("mic-poly", "Poly V4310 mic", true, false), recording: true);
+        harness.Computer.Update(new SourceDeviceStatus("out-old", "Old speakers", true, false), recording: true);
+        await harness.Microphone.TogglePickerCommand.ExecuteAsync(null);
+        Assert.Equal(PolyMic, harness.Microphone.SelectedDevice);
+
+        // Microphone already on the Poly headset, computer audio is not: moving the speakers is worthwhile.
+        Assert.True(harness.Microphone.OffersPairedOutput);
+        Assert.True(harness.Microphone.ApplySwitchCommand.CanExecute(null));
+        await harness.Microphone.ApplySwitchCommand.ExecuteAsync(null);
+
+        Assert.Equal([(RecordingSourceKind.ComputerAudio, "out-poly")], harness.Recording.Calls);
+
+        harness.Microphone.AlsoSwitchOutput = false;
+        Assert.False(harness.Microphone.ApplySwitchCommand.CanExecute(null));
+    }
+
+    [Fact]
     public async Task SwitchingTheMicrophone_OffersTheSameHeadsetsOutput_AndSwitchesBothTogether()
     {
         var harness = new Harness();

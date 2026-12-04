@@ -172,6 +172,42 @@ public sealed class CaptureSourceSwitchTests
     }
 
     [Fact]
+    public async Task SwitchingALiveSourceToItsOwnDevice_ReturnsWithoutTouchingTheRecorder()
+    {
+        using var temporary = new TemporaryDirectory();
+        await using var harness = Harness.Create(temporary, "old", "new");
+        Assert.True(harness.Source.TryStart());
+
+        var result = await harness.Source.SwitchToAsync("OLD", "Old headset", CancellationToken.None);
+
+        Assert.Equal(SwitchOutcome.AlreadyActive, result.Outcome);
+        Assert.True(result.Succeeded);
+        Assert.Empty(harness.Factory.Opened);
+        Assert.Equal(0, harness.Old.StopCalls);
+        Assert.False(harness.Old.Disposed);
+        Assert.Same(harness.Old, harness.Source.Recorder);
+        Assert.True(harness.Source.Started);
+        Assert.False(harness.Source.Disconnected);
+    }
+
+    [Fact]
+    public async Task SwitchingADroppedSourceToItsOwnDevice_StillReopensIt()
+    {
+        using var temporary = new TemporaryDirectory();
+        await using var harness = Harness.Create(temporary, "old", "new");
+        Assert.True(harness.Source.TryStart());
+        harness.Old.Drop(new InvalidOperationException("gone"));
+        Assert.True(harness.Source.Disconnected);
+        var returned = harness.Factory.Add("old");
+
+        var result = await harness.Source.SwitchToAsync("old", "Old headset", CancellationToken.None);
+
+        Assert.Equal(SwitchOutcome.Switched, result.Outcome);
+        Assert.Same(returned, harness.Source.Recorder);
+        Assert.False(harness.Source.Disconnected);
+    }
+
+    [Fact]
     public async Task UserSwitch_IsNotReportedAsAnUnexpectedStop_AndRebindsToTheNewEndpoint()
     {
         using var temporary = new TemporaryDirectory();

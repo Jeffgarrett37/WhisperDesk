@@ -150,11 +150,16 @@ public sealed partial class LiveSourceViewModel : ObservableObject
         ErrorText = null;
         try
         {
-            var result = await recordingService.SwitchSourceDeviceAsync(Kind, target);
-            if (!result.Succeeded)
+            // Re-picking the working device only matters for the paired output below; the source itself
+            // is left alone (the engine would also refuse, so no silent gap either way).
+            if (!IsCurrentLiveDevice(target))
             {
-                ErrorText = result.Error ?? "The device could not be used.";
-                return;
+                var result = await recordingService.SwitchSourceDeviceAsync(Kind, target);
+                if (!result.Succeeded)
+                {
+                    ErrorText = result.Error ?? "The device could not be used.";
+                    return;
+                }
             }
 
             if (Kind == RecordingSourceKind.Microphone && OffersPairedOutput && AlsoSwitchOutput &&
@@ -181,7 +186,22 @@ public sealed partial class LiveSourceViewModel : ObservableObject
         }
     }
 
-    private bool CanApplySwitch() => isRecording && CanSwitch && !IsSwitching && SelectedDevice?.Id is not null;
+    /// <summary>
+    /// Applying is pointless when the picker still shows the device the source is working on (it is
+    /// preselected), unless a paired output is offered to move along with it. A dropped source may pick
+    /// its own device again: that is the manual "retry now".
+    /// </summary>
+    private bool CanApplySwitch() =>
+        isRecording && CanSwitch && !IsSwitching && SelectedDevice?.Id is not null
+        && (!IsCurrentLiveDevice(SelectedDevice) || WouldSwitchPairedOutput());
+
+    private bool IsCurrentLiveDevice(AudioDeviceInfo? device) =>
+        !IsDisconnected && device?.Id is not null
+        && string.Equals(device.Id, currentDeviceId, StringComparison.OrdinalIgnoreCase);
+
+    private bool WouldSwitchPairedOutput() =>
+        Kind == RecordingSourceKind.Microphone && OffersPairedOutput && AlsoSwitchOutput
+        && computerCompanion is { CanSwitch: true };
 
     /// <summary>The fire-and-forget entry point for opening the picker on a drop; every exception is handled here.</summary>
     private async Task OpenPickerObservedAsync()
@@ -259,6 +279,12 @@ public sealed partial class LiveSourceViewModel : ObservableObject
     }
 
     partial void OnIsSwitchingChanged(bool value)
+    {
+        _ = value;
+        RefreshAvailability();
+    }
+
+    partial void OnAlsoSwitchOutputChanged(bool value)
     {
         _ = value;
         RefreshAvailability();
