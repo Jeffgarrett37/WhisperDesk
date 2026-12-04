@@ -933,6 +933,25 @@ pick, unplug and replug, five dead minutes). Nothing was tried against real hard
 id pairing on a real headset, the invalidated-device behaviour and the replug re-enumeration timing are
 unverified.
 
+### Code-review follow-ups to mid-recording device switching (2026-12-04)
+
+Three findings from reviewing `b1badf1`, one commit each.
+
+- Finding 1, mixer input leak: `RealtimeSourceWriter.Rebind` used to add a mixer input per switch or
+  reconnect and never remove the old one, so every past endpoint stayed resampled and mixed for the rest of
+  the recording, and NAudio's `MixingSampleProvider` throws `InvalidOperationException("Too many mixer
+  inputs")` at 1024. Now a rebind to the same capture format (the usual reconnect of one device) reuses the
+  existing input and meter; a different format retires the old binding. The pump removes a retired input
+  from `RealtimeCaptureMixer.Output` (a `MixingSampleProvider`) at the start of `DrainUpTo`, once
+  `BufferedFrames == 0` (or after 2 s regardless), so its queued tail is still written and only the
+  resampler's few-sample tail can be lost. The object removed is the `PeakTrackingSampleProvider` tap that
+  `AddInput` returned to the mixer, not `CaptureMixerInput.SampleProvider`; a test pins that against NAudio
+  3.1.0. `RealtimeCaptureMixer` keeps its own private input list for first-sample anchoring; a stale
+  entry cannot block or skew output because the anchor input anchored the timeline at `Start`. That list
+  entry (and, for a retired format, its buffer) is not freed until the writer is disposed.
+  Tests: 1,500 sequential rebinds keep the input count at 2 and the timeline monotonic; queued tail audio
+  survives retirement; same-format reuse. 463 tests after this fix.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.

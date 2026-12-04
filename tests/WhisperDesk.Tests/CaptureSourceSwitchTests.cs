@@ -58,6 +58,120 @@ public sealed class CaptureSourceSwitchTests
     }
 
     [Fact]
+    public async Task ManySequentialRebinds_NeverAccumulateMixerInputs_AndKeepTheTimelineIntact()
+    {
+        // The mixer throws at 1024 inputs, so a retired endpoint's input must leave it.
+        using var temporary = new TemporaryDirectory();
+        var file = Path.Combine(temporary.Path, "mic.wav");
+        using var writer = new RealtimeSourceWriter(Stereo48, file);
+        var clock = new Stopwatch();
+        writer.Start();
+        clock.Start();
+        Assert.Equal(2, writer.MixerInputCount); // the timeline anchor and the first endpoint
+
+        var formats = new[]
+        {
+            WaveFormat.CreateIeeeFloatWaveFormat(44_100, 2),
+            WaveFormat.CreateIeeeFloatWaveFormat(16_000, 1),
+            WaveFormat.CreateIeeeFloatWaveFormat(48_000, 4),
+        };
+        var previousFrames = 0L;
+        var highestCount = 0;
+        for (var index = 0; index < 1_500; index++)
+        {
+            writer.Rebind(formats[index % formats.Length]);
+            writer.DrainUpTo(FramesAt(clock, 0));
+            highestCount = Math.Max(highestCount, writer.MixerInputCount);
+            Assert.True(writer.FramesWritten >= previousFrames, "FramesWritten went backwards");
+            previousFrames = writer.FramesWritten;
+        }
+
+        Assert.True(highestCount <= 4, $"mixer inputs accumulated: {highestCount}");
+        Assert.Equal(2, writer.MixerInputCount); // the timeline anchor and the current endpoint
+
+        // The surviving endpoint still delivers, and the output is still the 48 kHz stereo timeline.
+        writer.AddSamples(FloatTone(48_000, 4, seconds: 0.4, amplitude: 0.5f));
+        var startSeconds = clock.Elapsed.TotalSeconds;
+        await Pump(writer, clock, 600);
+        var target = FramesAt(clock, 0);
+        writer.CompleteTo(target);
+        writer.Dispose();
+
+        using var reader = new WaveFileReader(file);
+        Assert.Equal(48_000, reader.WaveFormat.SampleRate);
+        Assert.Equal(2, reader.WaveFormat.Channels);
+        Assert.Equal(target, reader.SampleCount);
+        var tone = Rms(ReadAll(file), startSeconds + 0.05, startSeconds + 0.35);
+        Assert.True(tone > 0.2, $"audio after the rebinds is missing (rms {tone})");
+    }
+
+    [Fact]
+    public void NAudioMixer_AddsTheTapResult_NotTheInputProvider_ToItsOutput()
+    {
+        // Pins the NAudio 3.1.0 contract RealtimeSourceWriter relies on to retire an input: Output is
+        // the MixingSampleProvider, and the object AddInput put in it is whatever the tap returned.
+        var mixer = new NAudio.Extras.RealtimeCaptureMixer(WaveFormat.CreateIeeeFloatWaveFormat(48_000, 2));
+        var output = Assert.IsType<NAudio.Wave.SampleProviders.MixingSampleProvider>(mixer.Output);
+        PeakTrackingSampleProvider? tapped = null;
+        var input = mixer.AddInput(Stereo48, provider => tapped = new PeakTrackingSampleProvider(provider), TimeSpan.FromSeconds(1));
+
+        Assert.NotNull(tapped);
+        Assert.Contains(tapped, output.MixerInputs);
+        Assert.DoesNotContain(input.SampleProvider, output.MixerInputs);
+
+        output.RemoveMixerInput(tapped);
+        Assert.Empty(output.MixerInputs);
+    }
+
+    [Fact]
+    public async Task ARetiredInput_IsRemovedOnceItsBufferHasDrained_AndItsTailIsStillWritten()
+    {
+        using var temporary = new TemporaryDirectory();
+        var file = Path.Combine(temporary.Path, "mic.wav");
+        using var writer = new RealtimeSourceWriter(Stereo48, file);
+        var clock = new Stopwatch();
+        writer.Start();
+        clock.Start();
+        await Pump(writer, clock, 100);
+
+        // Buffer half a second on the first endpoint, then replace it while that audio is still queued.
+        writer.AddSamples(FloatTone(48_000, 2, seconds: 0.5, amplitude: 0.5f));
+        var toneStart = clock.Elapsed.TotalSeconds;
+        writer.Rebind(WaveFormat.CreateIeeeFloatWaveFormat(44_100, 2));
+        Assert.Equal(3, writer.MixerInputCount); // anchor, new endpoint, and the old one draining
+
+        await Pump(writer, clock, 900);
+        Assert.Equal(2, writer.MixerInputCount);
+
+        var target = FramesAt(clock, 0);
+        writer.CompleteTo(target);
+        writer.Dispose();
+        var tail = Rms(ReadAll(file), toneStart + 0.05, toneStart + 0.45);
+        Assert.True(tail > 0.2, $"the retired endpoint's queued audio was lost (rms {tail})");
+    }
+
+    [Fact]
+    public async Task ReboundToTheSameCaptureFormat_ReusesTheMixerInput()
+    {
+        using var temporary = new TemporaryDirectory();
+        using var writer = new RealtimeSourceWriter(Stereo48, Path.Combine(temporary.Path, "mic.wav"));
+        var clock = new Stopwatch();
+        writer.Start();
+        clock.Start();
+
+        for (var index = 0; index < 50; index++)
+        {
+            writer.AddSamples(FloatTone(48_000, 2, seconds: 0.02, amplitude: 0.3f));
+            writer.Rebind(Stereo48);
+            Assert.Equal(2, writer.MixerInputCount);
+        }
+
+        await Pump(writer, clock, 200);
+        Assert.Equal(2, writer.MixerInputCount);
+        Assert.True(writer.FramesWritten > 0);
+    }
+
+    [Fact]
     public async Task UserSwitch_IsNotReportedAsAnUnexpectedStop_AndRebindsToTheNewEndpoint()
     {
         using var temporary = new TemporaryDirectory();

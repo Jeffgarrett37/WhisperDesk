@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using NAudio.Extras;
 using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
 
 namespace WhisperDesk.Audio.Capture;
 
@@ -10,16 +12,22 @@ internal sealed class RealtimeSourceWriter : IDisposable
 
     private static readonly WaveFormat TargetFormat = WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, Channels);
     private readonly RealtimeCaptureMixer mixer = new(TargetFormat, TimeSpan.FromMilliseconds(50));
+    // RealtimeCaptureMixer.Output is declared ISampleProvider but is the MixingSampleProvider that
+    // AddInput adds each (tapped) input to; it is the only place an input can be removed from.
+    private readonly MixingSampleProvider mixerOutput;
     private readonly CaptureMixerInput timelineAnchor;
     private readonly WaveFileWriter writer;
     private readonly float[] buffer = new float[SampleRate * Channels / 10];
     private readonly float[] silence = new float[SampleRate * Channels / 10];
+    private readonly object retiredGate = new();
+    private readonly List<RetiredBinding> retired = [];
     private SourceBinding binding;
     private bool disposed;
     private int bufferPressureDetected;
 
     public RealtimeSourceWriter(WaveFormat sourceFormat, string filePath)
     {
+        mixerOutput = (MixingSampleProvider)mixer.Output;
         timelineAnchor = mixer.AddInput(TargetFormat, bufferDuration: TimeSpan.FromSeconds(1));
         binding = CreateBinding(sourceFormat);
         writer = new WaveFileWriter(filePath, TargetFormat);
@@ -30,12 +38,15 @@ internal sealed class RealtimeSourceWriter : IDisposable
     /// to the working format, and the level meter. Replaced as a unit by <see cref="Rebind"/>.
     /// </summary>
     private sealed class SourceBinding(
+        WaveFormat sourceFormat,
         CaptureChannelDownmixer? downmixer,
         CaptureMixerInput input,
         PeakTrackingSampleProvider meter,
         WaveFormat mixerInputFormat,
         int bufferPressureThresholdFrames)
     {
+        public WaveFormat SourceFormat { get; } = sourceFormat;
+
         public CaptureChannelDownmixer? Downmixer { get; } = downmixer;
 
         public CaptureMixerInput Input { get; } = input;
@@ -47,23 +58,50 @@ internal sealed class RealtimeSourceWriter : IDisposable
         public int BufferPressureThresholdFrames { get; } = bufferPressureThresholdFrames;
     }
 
-    private SourceBinding CreateBinding(WaveFormat sourceFormat)
+    /// <summary>A replaced binding whose mixer input is still playing out its last buffered audio.</summary>
+    private sealed record RetiredBinding(SourceBinding Binding, long RetiredAtTimestamp);
+
+    /// <summary>
+    /// How long a replaced input may stay in the mixer if its buffer never reaches empty. Normally it
+    /// drains within tens of milliseconds; this only bounds the pathological case.
+    /// </summary>
+    private static readonly TimeSpan RetiredInputMaxAge = TimeSpan.FromSeconds(2);
+
+    private SourceBinding CreateBinding(WaveFormat sourceFormat, SourceBinding? reusable = null)
     {
         // A source wider than the stereo working format (a four-channel microphone array, a
         // surround endpoint captured through loopback) is folded down here: the mixer input
         // only adapts a matching channel count or mono-to-stereo.
         var downmixer = CaptureChannelDownmixer.IsRequired(sourceFormat) ? new CaptureChannelDownmixer(sourceFormat) : null;
         var mixerInputFormat = downmixer?.OutputFormat ?? sourceFormat;
+        if (reusable is not null && SameCaptureFormat(reusable.SourceFormat, sourceFormat))
+        {
+            // The same format as before (the usual reconnect of one device): keep the mixer input and
+            // meter rather than adding another. Only the fold-down is fresh, so a half frame carried
+            // over from the old stream can never misalign the new one.
+            return new SourceBinding(sourceFormat, downmixer, reusable.Input, reusable.Meter, mixerInputFormat, reusable.BufferPressureThresholdFrames);
+        }
+
         PeakTrackingSampleProvider? createdMeter = null;
         var input = mixer.AddInput(
             mixerInputFormat,
             provider => createdMeter = new PeakTrackingSampleProvider(provider),
             TimeSpan.FromSeconds(4));
         var meter = createdMeter ?? throw new InvalidOperationException("The source meter could not be created.");
-        return new SourceBinding(downmixer, input, meter, mixerInputFormat, sourceFormat.SampleRate * 3);
+        return new SourceBinding(sourceFormat, downmixer, input, meter, mixerInputFormat, sourceFormat.SampleRate * 3);
     }
 
+    private static bool SameCaptureFormat(WaveFormat left, WaveFormat right) =>
+        left.SampleRate == right.SampleRate
+        && left.Channels == right.Channels
+        && left.BitsPerSample == right.BitsPerSample
+        && left.Encoding == right.Encoding
+        && (left as WaveFormatExtensible)?.ChannelMask == (right as WaveFormatExtensible)?.ChannelMask;
+
     public static WaveFormat WorkingFormat => TargetFormat;
+
+    /// <summary>Inputs currently feeding the mixer's output (the timeline anchor, the live one, any still draining). Diagnostics and tests.</summary>
+    internal int MixerInputCount => mixerOutput.MixerInputs.Count();
 
     /// <summary>
     /// The format actually fed to the mixer input: the capture format itself, or the stereo
@@ -84,15 +122,54 @@ internal sealed class RealtimeSourceWriter : IDisposable
 
     /// <summary>
     /// Points the writer at a new capture endpoint without touching the WAV file or the clock. The old
-    /// input simply runs dry; the stopwatch-paced pump keeps the track on the shared timeline, so the
-    /// time between the old endpoint's last packet and the new one's first is written as silence.
+    /// input is retired: it stays in the mixer only until its buffer has drained (the pump removes it,
+    /// see <see cref="ReapRetiredInputs"/>), so a long recording with many switches or reconnects never
+    /// accumulates inputs (the mixer throws at 1024). When the new endpoint has the same capture format
+    /// the existing input is simply reused. The stopwatch-paced pump keeps the track on the shared
+    /// timeline, so the time between the old endpoint's last packet and the new one's first is written
+    /// as silence.
     /// The new endpoint may differ in sample rate or channel count. Call only after the old recorder
     /// has stopped delivering and before the new one starts, so no packet is added concurrently.
     /// </summary>
     public void Rebind(WaveFormat newSourceFormat)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        Volatile.Write(ref binding, CreateBinding(newSourceFormat));
+        var old = Volatile.Read(ref binding);
+        var created = CreateBinding(newSourceFormat, old);
+        Volatile.Write(ref binding, created);
+        if (!ReferenceEquals(created.Input, old.Input))
+        {
+            lock (retiredGate)
+            {
+                retired.Add(new RetiredBinding(old, Stopwatch.GetTimestamp()));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Runs on the pump thread, just before it reads the mixer. Removes the exact provider that
+    /// <c>AddInput</c> added to <c>Output</c> (the metering tap, not the <see cref="CaptureMixerInput"/>
+    /// itself) once the retired input has played out its buffer. The old recorder has already stopped
+    /// when <see cref="Rebind"/> ran, so nothing more arrives; the cost of removing it is at most the
+    /// resampler's few-sample tail. <c>RealtimeCaptureMixer</c> also keeps a private list of every input
+    /// for first-sample anchoring; the anchor input has long been anchored, so a stale entry there
+    /// cannot block or skew the output (covered by a test).
+    /// </summary>
+    private void ReapRetiredInputs()
+    {
+        lock (retiredGate)
+        {
+            for (var index = retired.Count - 1; index >= 0; index--)
+            {
+                var entry = retired[index];
+                var expired = Stopwatch.GetElapsedTime(entry.RetiredAtTimestamp) >= RetiredInputMaxAge;
+                if (entry.Binding.Input.BufferedFrames == 0 || expired)
+                {
+                    mixerOutput.RemoveMixerInput(entry.Binding.Meter);
+                    retired.RemoveAt(index);
+                }
+            }
+        }
     }
 
     public void AddSamples(ReadOnlySpan<byte> samples)
@@ -120,6 +197,7 @@ internal sealed class RealtimeSourceWriter : IDisposable
     public void DrainUpTo(long targetFrames)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        ReapRetiredInputs();
         while (FramesWritten < targetFrames)
         {
             var remainingSamples = checked((targetFrames - FramesWritten) * Channels);
