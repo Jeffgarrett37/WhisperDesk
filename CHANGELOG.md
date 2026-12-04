@@ -4,6 +4,19 @@ All notable user-visible changes to WhisperDesk are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Switch the microphone or computer-audio device while a recording is running: each source on the
+  recording view shows its device and a **Switch…** picker. The same `mic.wav` / `computer.wav`
+  continues, with silence for any gap. If the chosen microphone belongs to the same headset as an
+  output device, one tick box moves computer audio to it as well.
+- A device that disappears mid-recording (an unplugged or powered-off headset) now raises a persistent
+  banner with the picker open, flashes the taskbar button once, and is reconnected automatically if the
+  same device comes back and nothing else was picked. Previously the track silently recorded nothing
+  until the recording was stopped by hand.
+- A recording whose every source has been dead for five minutes stops itself and saves normally, with a
+  note in the recording's issues; the banner counts down to it.
+
 ## [0.6.0-beta.1] - 2026-11-25
 
 ### Added

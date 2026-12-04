@@ -902,6 +902,37 @@ the clusterer's 15 s absolute cap, which a 19 s speaker clears in a 30 minute re
 Not verified: the diarizer log warning runs only inside the native sherpa-onnx path, so it is covered
 through the shared rule, not by running a real diarization (NOT RUN).
 
+### Work-laptop log review fixes: switch capture devices mid-recording (2026-12-04)
+
+Fix 1 of the log-review plan, landed as four commits (1a-1d). Before it, an unplugged headset left the
+track recording nothing until the recording was stopped by hand.
+
+- 1a (engine): `ICaptureRecorder` / `ICaptureEndpointFactory` / `IAudioEndpointProbe` put the NAudio
+  `WasapiRecorder` builder chains behind small interfaces (chains unchanged). `CaptureSource.SwitchToAsync`
+  opens the new endpoint first, stops the old recorder (an expected stop, never reported as unexpected)
+  and calls `RealtimeSourceWriter.Rebind`, so the same `mic.wav` / `computer.wav`, mixer and stopwatch
+  timeline continue and the gap is silence. `recording.json` gained an optional `deviceChanges` array.
+- 1b (UI): per-source device row with a **Switch...** picker under each meter, an "also switch computer
+  audio" tick when the chosen microphone shares a Windows container id with an output device
+  (`AudioDevicePairing`), `LiveSourceViewModel`, `RecordingAlerts`, and a banner. Existing theme keys only.
+- 1c (recovery): a drop is a Warning, a `disconnect` entry, a taskbar flash (`IWindowAlertService`) and an
+  open picker. `DeviceReconnectPolicy` probes the dropped endpoint every 2 s and reconnects unless the user
+  picked something else.
+- 1d (auto-stop): `NoSourceWatchdog` stops the recording after 5 minutes with no live source, through the
+  normal stop path, with the issue `Stopped automatically: no audio source for 5 minutes.`; the banner
+  counts down.
+- Deviations from the plan: the new endpoint is opened before the old one is stopped (a failed open leaves
+  the old device recording); "original endpoint" means the endpoint that dropped; disconnects are also
+  recorded as `deviceChanges` with reason `disconnect`; the built-in container id placeholder is treated as
+  none; a public `RecordingSourceKind` replaced the internal enum.
+- Tests are hardware-free (fake recorders, endpoint factory, probe and clock): 425 after 1a, 434 after 1b,
+  449 after 1c, 459 after 1d.
+
+NOT RUN: manual rows S7-S10 in `docs/manual-test-plan.md` (switch with both devices attached, unplug and
+pick, unplug and replug, five dead minutes). Nothing was tried against real hardware, so Windows container
+id pairing on a real headset, the invalidated-device behaviour and the replug re-enumeration timing are
+unverified.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -929,7 +960,7 @@ through the shared rule, not by running a real diarization (NOT RUN).
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
 - Latest Release x64 solution build: 0 warnings, 0 errors (now also `-warnaserror` locally via `Directory.Build.props`).
-- Latest test run: 363 passed, 0 failed, 0 skipped (rerun 2026-11-25 after the transcript-editing /
+- Latest test run: 459 passed, 0 failed, 0 skipped (2026-12-04, after the device-switching work; the earlier history follows). Before that: 363 passed, 0 failed, 0 skipped (rerun 2026-11-25 after the transcript-editing /
   find-and-replace feature; 339 before it, +24 - see that section above. Before that, 339 after the multi-channel capture
   fold-down fix; 320 before it, +19 - see that section above. Before that, 320 after checkpoint 10's silence
   detection/cleanup; 290 before it, +30 — see that section above for names. Before that, 290 passed

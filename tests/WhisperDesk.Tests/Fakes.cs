@@ -139,7 +139,20 @@ internal sealed class StubRecordingService : IRecordingService
 
     public RecordingProgress Progress => new(state, TimeSpan.Zero, 0f, 0f, false, false, "Ready to record", null);
 
-    public RecordingCatalogItem? LastRecording => StopResult;
+    /// <summary>How many times the view model asked for the finished recording (only an automatic stop does).</summary>
+    public int LastRecordingReads { get; private set; }
+
+    public RecordingCatalogItem? LastRecording
+    {
+        get
+        {
+            LastRecordingReads++;
+            return StopResult;
+        }
+    }
+
+    /// <summary>Lets a test move the service on by itself, as an automatic stop does.</summary>
+    public void SetState(RecordingState value) => state = value;
 
     public Task StartAsync(RecordingRequest request, CancellationToken cancellationToken = default)
     {

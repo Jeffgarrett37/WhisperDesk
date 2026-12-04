@@ -62,6 +62,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     // Set while the user drags the playback position slider so the 40 ms UI timer does not fight the
     // drag by writing the play cursor back over it. The view relays Thumb.DragStarted/DragCompleted.
     private bool isScrubbingPlayback;
+    private bool userStopRequested;
+    private bool handlingAutoStop;
 
     [ObservableProperty]
     private AudioDeviceInfo? selectedMicrophone;
@@ -558,6 +560,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     public async Task ShutdownAsync(Rect restoreBounds, bool maximized)
     {
         uiTimer.Stop();
+        userStopRequested = true;
         if (CurrentState is RecordingState.Preparing or RecordingState.Recording or RecordingState.Stopping)
         {
             try
@@ -743,6 +746,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             }
 
             var request = new RecordingRequest(SelectedMicrophone, ComputerAudioMode, SelectedOutputDevice, SelectedApplication);
+            userStopRequested = false;
             await recordingService.StartAsync(request);
             RefreshLiveValues();
         }
@@ -766,21 +770,14 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        userStopRequested = true;
         IsBusy = true;
         try
         {
             var recording = await recordingService.StopAsync();
             if (recording is not null)
             {
-                await OpenRecordingAsync(recording);
-                await RefreshHistoryAsync();
-
-                // Post-stop only, and CanTranscribe already requires an installed model, so this never
-                // triggers a download and never loads Whisper during capture.
-                if (AutoTranscribeAfterRecording && Transcription.CanTranscribe)
-                {
-                    await Transcription.TranscribeCommand.ExecuteAsync(null);
-                }
+                await FinishStoppedRecordingAsync(recording);
             }
         }
         catch (Exception exception)
@@ -791,6 +788,49 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         finally
         {
             IsBusy = false;
+            RefreshLiveValues();
+        }
+    }
+
+    private async Task FinishStoppedRecordingAsync(RecordingCatalogItem recording)
+    {
+        await OpenRecordingAsync(recording);
+        await RefreshHistoryAsync();
+
+        // Post-stop only, and CanTranscribe already requires an installed model, so this never
+        // triggers a download and never loads Whisper during capture.
+        if (AutoTranscribeAfterRecording && Transcription.CanTranscribe)
+        {
+            await Transcription.TranscribeCommand.ExecuteAsync(null);
+        }
+    }
+
+    /// <summary>
+    /// The recording ended without the user pressing Stop (every source was dead for five minutes), so
+    /// nothing is waiting on the stop command to open the finished recording. Called from the UI timer;
+    /// it never lets an exception escape, so starting it without awaiting is safe.
+    /// </summary>
+    private async Task HandleAutoStoppedRecordingAsync()
+    {
+        handlingAutoStop = true;
+        IsBusy = true;
+        try
+        {
+            var recording = recordingService.LastRecording;
+            if (recording is not null)
+            {
+                await FinishStoppedRecordingAsync(recording);
+            }
+        }
+        catch (Exception exception)
+        {
+            ErrorMessage = exception.Message;
+            logger.LogError(exception, "Opening the automatically stopped recording failed");
+        }
+        finally
+        {
+            IsBusy = false;
+            handlingAutoStop = false;
             RefreshLiveValues();
         }
     }
@@ -1953,10 +1993,23 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             ? model
             : TranscriptionModel.SmallEn;
 
-    private void RefreshLiveValues()
+    /// <summary>
+    /// Polls the recording service and refreshes everything the live views show. The UI timer calls this
+    /// about 25 times a second; it is public so tests can drive it without a running dispatcher.
+    /// </summary>
+    public void RefreshLiveValues()
     {
         var progress = recordingService.Progress;
+        var previousState = CurrentState;
         CurrentState = progress.State;
+        if (previousState is RecordingState.Recording or RecordingState.Stopping &&
+            progress.State == RecordingState.Completed &&
+            !userStopRequested &&
+            !handlingAutoStop)
+        {
+            _ = HandleAutoStoppedRecordingAsync();
+        }
+
         ElapsedText = progress.Elapsed.TotalHours >= 1
             ? progress.Elapsed.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture)
             : progress.Elapsed.ToString(@"mm\:ss", CultureInfo.InvariantCulture);
@@ -1973,7 +2026,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         var isRecording = progress.State == RecordingState.Recording;
         MicrophoneSource.Update(progress.MicrophoneDevice, isRecording);
         ComputerSource.Update(progress.ComputerDevice, isRecording);
-        RecordingAlertText = isRecording ? RecordingAlerts.Describe(progress.MicrophoneDevice, progress.ComputerDevice) : null;
+        RecordingAlertText = isRecording
+            ? RecordingAlerts.Describe(progress.MicrophoneDevice, progress.ComputerDevice, progress.AutoStopRemaining)
+            : null;
         RefreshPlaybackValues();
     }
 

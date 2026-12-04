@@ -157,6 +157,24 @@ public sealed class LiveSourceViewModelTests
         Assert.StartsWith("Microphone and computer audio disconnected", RecordingAlerts.Describe(lost, lost), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Banner_AddsTheAutoStopCountdown_WhenNoSourceIsRunning()
+    {
+        var lost = new SourceDeviceStatus("a", "Poly V4310", true, true);
+        var processLost = new SourceDeviceStatus(null, "Teams", false, true);
+        var remaining = TimeSpan.FromSeconds(252);
+
+        Assert.EndsWith(
+            "Recording stops in 4:12 unless a device is selected.",
+            RecordingAlerts.Describe(lost, lost, remaining),
+            StringComparison.Ordinal);
+
+        // A track that follows an application cannot be re-pointed, so the wording does not offer a picker.
+        var text = RecordingAlerts.Describe(null, processLost);
+        Assert.Contains("will be silent", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("pick another device", text, StringComparison.Ordinal);
+    }
+
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(5);

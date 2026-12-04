@@ -300,7 +300,7 @@ public sealed class DeviceRecoveryTests
                 NullLogger.Instance,
                 (message, exception) => issues.Add((message, exception)),
                 probe,
-                FastProbe);
+                reconnectProbeInterval: FastProbe);
 
             var harness = new SessionHarness
             {

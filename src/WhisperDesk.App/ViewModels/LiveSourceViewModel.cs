@@ -106,7 +106,10 @@ public sealed partial class LiveSourceViewModel : ObservableObject
         {
             wasDisconnected = true;
             Disconnected?.Invoke(this, EventArgs.Empty);
-            _ = OpenPickerObservedAsync();
+            if (CanSwitch)
+            {
+                _ = OpenPickerObservedAsync();
+            }
         }
         else if (!IsDisconnected)
         {

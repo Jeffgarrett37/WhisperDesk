@@ -374,6 +374,59 @@ public sealed class MainWindowViewModelTests
     }
 
     [Fact]
+    public async Task ARecordingThatStopsItself_IsOpenedLikeAnyFinishedRecording()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Stopped by the watchdog");
+        fixture.RecordingService.StopResult = recording;
+        await fixture.ViewModel.InitializeAsync();
+        fixture.RecordingService.SetState(RecordingState.Recording);
+        fixture.ViewModel.RefreshLiveValues();
+        Assert.Equal(RecordingState.Recording, fixture.ViewModel.CurrentState);
+
+        // The service finishes on its own (no Stop command was pressed).
+        fixture.RecordingService.SetState(RecordingState.Completed);
+        fixture.ViewModel.RefreshLiveValues();
+        await WaitUntilAsync(() => fixture.ViewModel.CurrentRecording is not null && !fixture.ViewModel.IsBusy);
+
+        Assert.Equal(recording.Metadata.Id, fixture.ViewModel.CurrentRecording!.Metadata.Id);
+        Assert.Contains(fixture.ViewModel.Recordings, row => row.Item.Metadata.Id == recording.Metadata.Id);
+        Assert.Equal(1, fixture.RecordingService.LastRecordingReads);
+
+        // The next ticks must not open it again.
+        fixture.ViewModel.RefreshLiveValues();
+        fixture.ViewModel.RefreshLiveValues();
+        Assert.Equal(1, fixture.RecordingService.LastRecordingReads);
+    }
+
+    [Fact]
+    public async Task ARecordingTheUserStopped_IsNotHandledAgainAsAnAutomaticStop()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Stopped by the user");
+        fixture.RecordingService.StopResult = recording;
+        await fixture.ViewModel.InitializeAsync();
+        fixture.RecordingService.SetState(RecordingState.Recording);
+        fixture.ViewModel.RefreshLiveValues();
+
+        await fixture.ViewModel.StopRecordingCommand.ExecuteAsync(null);
+        fixture.ViewModel.RefreshLiveValues();
+
+        Assert.Equal(0, fixture.RecordingService.LastRecordingReads);
+        Assert.NotNull(fixture.ViewModel.CurrentRecording);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "Timed out waiting for the condition.");
+            await Task.Delay(10);
+        }
+    }
+
+    [Fact]
     public async Task StopRecording_AutoTranscribe_DoesNotFireWhenDisabled()
     {
         await using var fixture = await Fixture.CreateAsync();

@@ -15,12 +15,16 @@ internal sealed class CaptureSession(
     ILogger logger,
     Action<string, Exception?> reportIssue,
     IAudioEndpointProbe endpointProbe,
-    TimeSpan? reconnectProbeInterval = null) : IDisposable
+    Action? onNoSourceTimeout = null,
+    TimeSpan? reconnectProbeInterval = null,
+    TimeSpan? noSourceTimeout = null) : IDisposable
 {
     private readonly CancellationTokenSource sessionCancellation = new();
     private readonly ConcurrentQueue<string> issues = new();
     private readonly Dictionary<RecordingSourceKind, DeviceReconnectPolicy> reconnectPolicies =
         sources.ToDictionary(source => source.Kind, _ => new DeviceReconnectPolicy(reconnectProbeInterval));
+    private readonly NoSourceWatchdog noSourceWatchdog = new(noSourceTimeout);
+    private long autoStopRemainingTicks = -1;
     private Task? pumpTask;
     private Task? processMonitorTask;
     private Task? reconnectTask;
@@ -41,6 +45,19 @@ internal sealed class CaptureSession(
     public float MicrophoneLevel => Sources.FirstOrDefault(source => source.Kind == RecordingSourceKind.Microphone)?.Writer.Level ?? 0f;
 
     public float ComputerLevel => Sources.FirstOrDefault(source => source.Kind == RecordingSourceKind.ComputerAudio)?.Writer.Level ?? 0f;
+
+    /// <summary>
+    /// How long until the recording is stopped automatically because no source is running, or
+    /// <see langword="null"/> while at least one source is live. Updated by the pump.
+    /// </summary>
+    public TimeSpan? AutoStopRemaining
+    {
+        get
+        {
+            var ticks = Interlocked.Read(ref autoStopRemainingTicks);
+            return ticks < 0 ? null : TimeSpan.FromTicks(ticks);
+        }
+    }
 
     public bool MicrophoneActive => Sources.Any(source => source.Kind == RecordingSourceKind.Microphone && source.Started);
 
@@ -345,13 +362,33 @@ internal sealed class CaptureSession(
         }
     }
 
+    /// <summary>
+    /// Runs on the pump. Asks for the recording to be stopped once every source has been dead for the
+    /// whole timeout; the request must not be awaited here, because stopping waits for this pump to end.
+    /// </summary>
+    private void CheckNoSourceTimeout(TimeSpan now)
+    {
+        var timedOut = noSourceWatchdog.Update(Sources.Any(source => source.Started), now);
+        var remaining = noSourceWatchdog.Remaining(now);
+        Interlocked.Exchange(ref autoStopRemainingTicks, remaining?.Ticks ?? -1);
+        if (timedOut && !IsStopping)
+        {
+            logger.LogWarning(
+                "No audio source has been running for {TimeoutMinutes:F0} minutes; stopping the recording",
+                noSourceWatchdog.Timeout.TotalMinutes);
+            onNoSourceTimeout?.Invoke();
+        }
+    }
+
     private async Task PumpAsync(CancellationToken cancellationToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(20));
         var nextFlush = TimeSpan.FromSeconds(5);
         while (await timer.WaitForNextTickAsync(cancellationToken))
         {
-            var targetFrames = (long)Math.Floor(Clock.Elapsed.TotalSeconds * RealtimeSourceWriter.SampleRate);
+            var elapsed = Clock.Elapsed;
+            CheckNoSourceTimeout(elapsed);
+            var targetFrames = (long)Math.Floor(elapsed.TotalSeconds * RealtimeSourceWriter.SampleRate);
             foreach (var source in Sources)
             {
                 source.Writer.DrainUpTo(targetFrames);

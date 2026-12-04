@@ -12,11 +12,14 @@ public sealed class RecordingService(
     RecordingStateMachine stateMachine,
     ILogger<RecordingService> logger,
     ICaptureEndpointFactory? endpointFactory = null,
-    IAudioEndpointProbe? endpointProbe = null) : IRecordingService
+    IAudioEndpointProbe? endpointProbe = null,
+    TimeSpan? noSourceTimeout = null,
+    TimeSpan? reconnectProbeInterval = null) : IRecordingService
 {
     private readonly SemaphoreSlim operationGate = new(1, 1);
     private readonly ICaptureEndpointFactory endpoints = endpointFactory ?? new WasapiCaptureEndpointFactory();
     private readonly IAudioEndpointProbe probe = endpointProbe ?? new WindowsAudioEndpointProbe();
+    private Task? autoStopTask;
     private CaptureSession? session;
     private string status = "Ready to record";
     private bool disposed;
@@ -36,7 +39,8 @@ public sealed class RecordingService(
                 Volatile.Read(ref status),
                 currentSession?.Paths.DirectoryPath ?? LastRecording?.DirectoryPath,
                 currentSession?.GetDeviceStatus(RecordingSourceKind.Microphone),
-                currentSession?.GetDeviceStatus(RecordingSourceKind.ComputerAudio));
+                currentSession?.GetDeviceStatus(RecordingSourceKind.ComputerAudio),
+                currentSession?.AutoStopRemaining);
         }
     }
 
@@ -90,7 +94,7 @@ public sealed class RecordingService(
                     throw new InvalidOperationException("No selected audio source could be opened. See the log for device errors.");
                 }
 
-                pendingSession = new CaptureSession(recordingPaths, request, metadata, sources, logger, ReportSourceIssue, probe);
+                pendingSession = new CaptureSession(recordingPaths, request, metadata, sources, logger, ReportSourceIssue, probe, OnNoSourceTimeout, reconnectProbeInterval, noSourceTimeout);
                 session = pendingSession;
                 var started = pendingSession.Start();
                 if (started == 0)
@@ -148,7 +152,14 @@ public sealed class RecordingService(
         }
     }
 
-    public async Task<RecordingCatalogItem?> StopAsync(CancellationToken cancellationToken = default)
+    public Task<RecordingCatalogItem?> StopAsync(CancellationToken cancellationToken = default) =>
+        StopCoreAsync(automaticStopIssue: null, cancellationToken);
+
+    /// <param name="automaticStopIssue">
+    /// Recorded in the metadata when this stop was not the user's, and only if this call is the one that
+    /// actually ends the recording (a user stop that got there first leaves it out).
+    /// </param>
+    private async Task<RecordingCatalogItem?> StopCoreAsync(string? automaticStopIssue, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         await operationGate.WaitAsync(cancellationToken);
@@ -162,6 +173,10 @@ public sealed class RecordingService(
             stateMachine.TransitionTo(RecordingState.Stopping);
             Volatile.Write(ref status, "Finalizing recording…");
             var currentSession = session;
+            if (automaticStopIssue is not null)
+            {
+                currentSession.AddIssue(automaticStopIssue);
+            }
 
             try
             {
@@ -264,6 +279,29 @@ public sealed class RecordingService(
         }
     }
 
+    /// <summary>The metadata issue written when the recording ended because no source was running.</summary>
+    public const string NoSourceStopIssue = "Stopped automatically: no audio source for 5 minutes.";
+
+    /// <summary>
+    /// Called from the capture pump when every source has been dead for the timeout. The stop itself goes
+    /// through <see cref="StopCoreAsync"/> (and so the operation gate) on a pool thread, because the stop
+    /// waits for the very pump that raised this. Every exception is observed here.
+    /// </summary>
+    private void OnNoSourceTimeout()
+    {
+        autoStopTask = Task.Run(async () =>
+        {
+            try
+            {
+                await StopCoreAsync(NoSourceStopIssue, CancellationToken.None);
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "Automatic stop after losing every audio source failed");
+            }
+        });
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (disposed)
@@ -274,6 +312,11 @@ public sealed class RecordingService(
         if (stateMachine.State is RecordingState.Recording or RecordingState.Preparing)
         {
             await StopAsync();
+        }
+
+        if (autoStopTask is not null)
+        {
+            await autoStopTask;
         }
 
         await operationGate.WaitAsync();

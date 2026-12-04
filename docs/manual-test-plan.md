@@ -176,6 +176,62 @@ Subjective check: Speech is intelligible, at a sane level, and not obviously pha
 
 Record: device name and reported channel count, logged capture format, verifier numbers, PASS/FAIL.
 
+### S7 — Switch headsets mid-recording, old one still connected [BLOCKING]
+
+Status: **NOT RUN** (written 2026-12-04 with the device-switching work; no hardware test has been performed).
+
+Preconditions: Two audio devices that stay connected for the whole test (for example the laptop's built-in microphone and a USB or Bluetooth headset), with **All system audio** selected for computer audio on the first device's speakers. If the headset has both a microphone and speakers, use it as the second device.
+
+Steps: Start recording on the first device and speak for about 20 seconds with some system sound playing. Without stopping, press **Switch…** under the microphone meter, choose the headset's microphone, leave **Also switch computer audio to …** checked, and apply. Speak and play sound for another 20 seconds. Switch the microphone back to the first device (clear the pairing check box this time) and record 20 more seconds, then stop.
+
+Objective check: no "stopped unexpectedly" line appears in the log or in the recording's issues; each switch logs `switched to … at …s; capture format …; reason user`; `recording.json` has three `deviceChanges` entries with `reason` `user` and increasing `offsetMs`, while `microphone.deviceId` still names the device the recording started with; `mic.wav`, `computer.wav` and `mix.wav` are one file each, about 60 s, 48 kHz stereo float, with the `.\scripts\verify-recording.ps1` verifier exiting 0; the audio from all three stretches is present in `mic.wav` and there is no more than a brief silent gap at each switch.
+
+Subjective check: Switching feels instant and safe, nothing needed to be restarted, and the speech on either side of each switch is aligned with the system audio in `mix.wav`.
+
+Record: devices used, the three `deviceChanges` offsets, the gap length at each switch (from the waveform), verifier numbers, PASS/FAIL.
+
+### S8 — Unplug a device and pick a new one [BLOCKING]
+
+Status: **NOT RUN** (written 2026-12-04; no hardware test has been performed).
+
+Preconditions: A removable microphone (USB or Bluetooth headset) as the recording microphone and a second microphone that stays connected.
+
+Steps: Start recording, speak for 15 seconds, then unplug (or power off) the recording microphone. Watch the window and the taskbar. Without replugging, open the picker (it should already be open), choose the second microphone, and apply. Speak for 15 more seconds and stop.
+
+Objective check: within about a second of the unplug the taskbar button flashes once and a warning banner names the microphone as disconnected with the picker open under its meter; the log records the disconnect at Warning (not Error); the meter and status show the track stopped; after the pick the banner clears, capture continues, and `recording.json` has a `disconnect` entry followed by a `user` entry; the recording finalizes with `mic.wav` about 30 s and a silent stretch between the unplug and the pick.
+
+Subjective check: The warning is impossible to miss without being alarming, and recovering needed only the picker.
+
+Record: time from unplug to banner, log level of the disconnect line, the two `deviceChanges` entries, verifier numbers, PASS/FAIL.
+
+### S9 — Unplug and replug the same device [BLOCKING]
+
+Status: **NOT RUN** (written 2026-12-04; no hardware test has been performed).
+
+Preconditions: A removable microphone as the recording microphone; computer audio on **All system audio** using its speakers if it has them (so both tracks are exercised).
+
+Steps: Start recording and speak. Unplug the device, wait about 10 seconds without touching the window, replug it, and wait for the banner to clear on its own. Speak for 15 more seconds and stop.
+
+Objective check: after the replug and within a few seconds (Windows must re-enumerate the endpoint, then the 2 s probe finds it) capture resumes on the same endpoint without any click; the log shows the disconnect at Warning and then `switched to … reason reconnect`; `recording.json` has a `disconnect` then a `reconnect` entry; the track holds silence for the unplugged interval and speech after it; the verifier exits 0. Repeat once, but pick a different microphone while the first is unplugged and then replug the first: it must **not** take capture back.
+
+Subjective check: The recovery needs no attention from the user.
+
+Record: unplug-to-resume time, both `deviceChanges` sequences, whether the second run stayed on the picked device, PASS/FAIL.
+
+### S10 — Leave every source dead for five minutes [BLOCKING]
+
+Status: **NOT RUN** (written 2026-12-04; no hardware test has been performed).
+
+Preconditions: A removable microphone as the only enabled source (computer audio **None**), so unplugging it leaves no live source.
+
+Steps: Start recording, speak for 10 seconds, unplug the microphone and do nothing. Watch the banner for the countdown. Once, in a second run, replug the device (or pick another) with about a minute left and confirm the countdown disappears.
+
+Objective check: the banner shows "Recording stops in m:ss unless a device is selected" counting down from about 5:00; at zero the recording stops by itself through the normal path: `mix.wav` is built, the recording opens in the library, and `recording.json` has the issue `Stopped automatically: no audio source for 5 minutes.`; the duration is about 5 minutes after the unplug, not unbounded; in the second run the countdown disappears the moment a source is live again and recording continues past the original deadline.
+
+Subjective check: The countdown is clear, and the automatically stopped recording is easy to find and open afterwards.
+
+Record: banner wording, stop time relative to the unplug, the metadata issue text, second-run result, PASS/FAIL.
+
 ## Transcription acceleration
 
 ### X1 — Automatic GPU backend selection [BLOCKING]
