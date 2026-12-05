@@ -399,3 +399,19 @@ Controlled WPF startup/shutdown smoke test on the Release exe: a live `WhisperDe
 `CloseMainWindow()` exited cleanly, and the day's log had zero Error/Fatal entries across the new
 lines the smoke test produced. Not run: the UI-driven cancel-during-diarization flow (manual row
 T8) and the consolidated manual acceptance gate.
+
+## Transcript follows playback (2026-12-05)
+
+Highlight of the playing paragraph/segment, follow-scroll with a "Back to playing" button, and a test
+that playback is not blocked while a transcription runs. Details, the design, and the validation
+numbers are in `PROJECT_STATUS.md` ("Transcript follows playback, and a scroll-jump investigation").
+
+- Playing-row state lives in `TranscriptionViewModel` (`UpdatePlaybackPosition`, `PlayingRowChanged`,
+  `IsFollowingPlayback`, `IsBackToPlayingVisible`, `ResumeFollowingCommand`, `PauseFollowing`);
+  `MainWindow.xaml.cs` holds only scroll plumbing and input detection.
+- The reported "glitches back to the top while scrolling during playback" was **not reproduced**:
+  `TranscriptScrollTests` (real window, off-screen) shows no backward jump, so the root cause is
+  **unconfirmed**. A Debug-level scroll trace was added (`WHISPERDESK_LOG_LEVEL=Debug`) for the owner
+  to capture it; manual row T12 covers it. Do not record this as fixed.
+- Validation: Release x64 build 0 warnings; 503 tests passed, 0 failed, 0 skipped; WPF startup/shutdown
+  smoke test clean. Manual row T12 NOT RUN.

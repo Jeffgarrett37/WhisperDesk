@@ -565,6 +565,43 @@ public sealed class MainWindowViewModelTests
     }
 
     [Fact]
+    public async Task PlayPause_IsNotDisabledWhileATranscriptionRuns()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Playing during transcription");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+
+        fixture.ViewModel.Transcription.IsTranscribing = true;
+
+        Assert.True(fixture.ViewModel.PlayPauseCommand.CanExecute(null));
+        fixture.ViewModel.PlayPauseCommand.Execute(null);
+        Assert.True(fixture.Playback.IsPlaying);
+        Assert.True(fixture.ViewModel.StopPlaybackCommand.CanExecute(null));
+        fixture.ViewModel.Transcription.IsTranscribing = false;
+    }
+
+    [Fact]
+    public async Task PlaybackTicks_MoveTheTranscriptsPlayingRow_AndStopLeavesItInPlace()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Highlight follows");
+        await fixture.TranscriptRepository.SaveAsync(recording.DirectoryPath, BuildTranscript(recording.Metadata.Id, "hello world"));
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+
+        fixture.ViewModel.PlayPauseCommand.Execute(null);
+        fixture.Playback.Seek(TimeSpan.FromSeconds(2));
+        fixture.ViewModel.RefreshLiveValues();
+        Assert.Equal("seg-1", fixture.ViewModel.Transcription.PlayingSegment?.Id);
+
+        fixture.ViewModel.StopPlaybackCommand.Execute(null);
+        fixture.ViewModel.RefreshLiveValues();
+        Assert.Equal("seg-1", fixture.ViewModel.Transcription.PlayingSegment?.Id);
+        Assert.False(fixture.ViewModel.Transcription.IsPlaybackActive);
+    }
+
+    [Fact]
     public async Task OpeningRecordingWithoutTranscript_SelectsRecordingTab()
     {
         await using var fixture = await Fixture.CreateAsync();
@@ -765,7 +802,7 @@ public sealed class MainWindowViewModelTests
         writer.Write(new byte[16_000 * sizeof(short)]);
     }
 
-    private sealed class Fixture : IAsyncDisposable
+    internal sealed class Fixture : IAsyncDisposable
     {
         private Fixture(
             TemporaryDirectory temporary,

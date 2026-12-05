@@ -22,6 +22,10 @@ public partial class TranscriptSegmentViewModel : ObservableObject
     [ObservableProperty]
     private bool isCurrentMatch;
 
+    /// <summary>True for the segment that contains the current playback position (set by <see cref="TranscriptionViewModel"/> only when the playing row changes, never per tick).</summary>
+    [ObservableProperty]
+    private bool isPlaying;
+
     public TranscriptSegmentViewModel(
         TranscriptSegment segment,
         Func<string?, string> resolveSpeakerName,

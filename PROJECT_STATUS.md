@@ -978,6 +978,60 @@ Three findings from reviewing `b1badf1`, one commit each.
   recording because `Started` is briefly 0. `CaptureSource.IsLive` (`Started` or a switch in flight) now
   feeds the no-source watchdog; a failed switch is not live afterwards. Tests: 475 after this.
 
+### Transcript follows playback, and a scroll-jump investigation (2026-12-05)
+
+The owner asked for three things in the Transcript tab: stop it "glitching back to the top" when
+scrolling during playback, highlight the part being played and scroll along with it, and be able to
+play while a transcription runs.
+
+- **Playing-row highlight.** `TranscriptionViewModel.UpdatePlaybackPosition(position, isPlaying)` is
+  called from `MainWindowViewModel.RefreshPlaybackValues()` on every UI tick. It binary-searches a
+  start-ordered copy of the segments for the last one that has started (a gap keeps the previous
+  segment), and marks exactly one `TranscriptSegmentViewModel` and one `SpeakerTurnViewModel`
+  `IsPlaying`. Properties and `PlayingRowChanged` are touched only when the playing row changes,
+  never per tick. The Speakers view highlights the whole paragraph, the Segments view the segment; no
+  word-level highlight. Before audio has played, merely opening a recording highlights nothing; after
+  a Stop (which resets the service position to zero) the highlight stays where it was
+  (`NotifyPlaybackStopped`); scrubbing while paused moves it. `RebuildTurns()` and a transcript
+  replacement re-resolve the playing row against the new instances, as `SelectedTurn` is. The row
+  colours are the new `PlaybackRowBrush`/`PlaybackRowBorderBrush` (a calm teal) in both themes, with
+  precedence search current match > playing > search match > hover.
+- **Follow mode.** `IsFollowingPlayback` (default true), `IsBackToPlayingVisible`,
+  `ResumeFollowingCommand`, `PauseFollowing()`. Code-behind only turns `PlayingRowChanged` into a
+  scroll (the row is left alone if already fully visible, else placed about a third of the way down,
+  with one retry after layout settles) and real wheel / scrollbar / PageUp-PageDown-arrow input into
+  `PauseFollowing()`. A floating **Back to playing** pill appears while playing with following
+  paused; clicking it, or a timestamp, resumes following.
+- **Play during transcription.** Code review found nothing blocking it and a test now pins it:
+  `PlayPauseCommand` stays executable while `Transcription.IsTranscribing` is true. The transcript
+  still appears only when transcription finishes; there is no streaming.
+- **Scroll-jump root cause: UNCONFIRMED.** Nothing in the code scrolls the list on a playback tick,
+  and a headless reproduction did not find a jump. `TranscriptScrollTests` hosts the real
+  `MainWindow` (real XAML, themes and view models over fakes) off-screen on an STA dispatcher, with
+  a 600-segment transcript of variable-height wrapping paragraphs, the Speakers list, playback "playing", the
+  view model's own 40 ms timer running and extra `RefreshLiveValues` ticks, and drives 80 real
+  `MouseWheel` events through the list's `ScrollViewer`, once plain and once with a paragraph focus
+  attempted (focus was requested, not confirmed). The offset never moved backwards. The
+  test is kept as a regression guard, but it is a negative result, not a fix. What it did show: a
+  large programmatic jump into rows the virtualizing panel has only estimated moves the offset by a
+  further amount once those rows are measured (about 1,300 px on a 66,000 px extent, with no input at
+  all), which the follow code compensates for with its one retry. That is the same panel behaviour
+  that was suspect 1, but it happens paused too, and the owner reports only playing, so it is not
+  shown to be the cause. To catch the real one, the code-behind now logs a Debug line (offsets only,
+  never text) for any list scroll over 200 px, saying whether the app scrolled itself and whether
+  playback was active; set the environment variable `WHISPERDESK_LOG_LEVEL=Debug` to include Debug
+  lines in the log. Manual row **T12** asks the owner to reproduce with it.
+
+Validation (2026-12-05): Release x64 build 0 warnings, 0 errors; 503 tests passed, 0 failed, 0
+skipped (about 30 new, in `TranscriptPlaybackFollowTests`, `TranscriptScrollTests` and two in
+`MainWindowViewModelTests`). Controlled WPF startup/shutdown smoke test on the Release exe (XAML and
+theme dictionaries changed): a live window titled `WhisperDesk`, `CloseMainWindow()` returned true
+and the process exited with code 0, and the 11 log lines the run added had no Warning, Error or Fatal
+entry. **Not seen on screen:** the highlight, the follow-scroll, the Back to playing button and the
+absence of the jump were never viewed by the assistant, which cannot see the GUI; manual row **T12 is
+NOT RUN**. The headless window test exercises layout and scrolling for real but is not a substitute
+for the owner watching it.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -1005,7 +1059,7 @@ Three findings from reviewing `b1badf1`, one commit each.
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
 - Latest Release x64 solution build: 0 warnings, 0 errors (now also `-warnaserror` locally via `Directory.Build.props`).
-- Latest test run: 459 passed, 0 failed, 0 skipped (2026-12-04, after the device-switching work; the earlier history follows). Before that: 363 passed, 0 failed, 0 skipped (rerun 2026-11-25 after the transcript-editing /
+- Latest test run: 503 passed, 0 failed, 0 skipped (2026-12-05, after the transcript-follows-playback work; 459 on 2026-12-04 after the device-switching work, and the earlier history follows). Before that: 363 passed, 0 failed, 0 skipped (rerun 2026-11-25 after the transcript-editing /
   find-and-replace feature; 339 before it, +24 - see that section above. Before that, 339 after the multi-channel capture
   fold-down fix; 320 before it, +19 - see that section above. Before that, 320 after checkpoint 10's silence
   detection/cleanup; 290 before it, +30 — see that section above for names. Before that, 290 passed
@@ -1042,6 +1096,8 @@ Not tested: the real tag-triggered publishing path, installer lifecycle or user-
 - Current Whisper.net documentation should be rechecked for Windows 10 CPU-runtime support during release validation; recording itself targets Windows 10 build 19041+.
 - Source builds remain framework-dependent, while checkpoint-4 release artifacts are self-contained. A clean-machine launch without an installed .NET Desktop Runtime is still a required manual test.
 - No silence-detection model was downloaded and no real recording was re-transcribed through it in this environment; the VAD gating, region building, and cleanup rules are covered by unit tests against synthetic data only. Whether the gating and cleanup actually eliminate the owner's observed hallucination patterns on the real 2026-09-14 recording is unvalidated.
+
+- The transcript-follows-playback feature and its unconfirmed scroll-jump fix have not been viewed on screen (row T12 is NOT RUN). Whether the owner's "snaps back to the top while scrolling during playback" report is fixed is unknown: the cause was not reproduced.
 
 ## Important technical decisions and rationale
 

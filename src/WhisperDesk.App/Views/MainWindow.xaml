@@ -1063,6 +1063,8 @@
                              MaxWidth="740" HorizontalAlignment="Center"
                              ItemsSource="{Binding Turns}" SelectedItem="{Binding SelectedTurn, Mode=OneWay}"
                              SelectionChanged="OnTranscriptListSelectionChanged"
+                             PreviewMouseWheel="OnTranscriptListUserScroll" PreviewMouseDown="OnTranscriptListPreviewMouseDown"
+                             PreviewKeyDown="OnTranscriptListPreviewKeyDown" ScrollViewer.ScrollChanged="OnTranscriptListScrollChanged"
                              Visibility="{Binding IsSpeakerView, Converter={StaticResource BooleanToVisibility}}">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
@@ -1085,6 +1087,10 @@
                                                 </Trigger>
                                                 <DataTrigger Binding="{Binding IsMatch}" Value="True">
                                                     <Setter Property="Background" Value="{DynamicResource SearchMatchRowBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsPlaying}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource PlaybackRowBrush}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource PlaybackRowBorderBrush}" />
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
                                                     <Setter Property="Background" Value="{DynamicResource RowSelectedBrush}" />
@@ -1126,6 +1132,8 @@
                              MaxWidth="820" HorizontalAlignment="Center"
                              ItemsSource="{Binding Segments}" SelectedItem="{Binding SelectedTranscriptSegment, Mode=OneWay}"
                              SelectionChanged="OnTranscriptListSelectionChanged"
+                             PreviewMouseWheel="OnTranscriptListUserScroll" PreviewMouseDown="OnTranscriptListPreviewMouseDown"
+                             PreviewKeyDown="OnTranscriptListPreviewKeyDown" ScrollViewer.ScrollChanged="OnTranscriptListScrollChanged"
                              Visibility="{Binding IsSegmentsView, Converter={StaticResource BooleanToVisibility}}">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
@@ -1141,6 +1149,10 @@
                                                 </Trigger>
                                                 <DataTrigger Binding="{Binding IsMatch}" Value="True">
                                                     <Setter Property="Background" Value="{DynamicResource SearchMatchRowBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsPlaying}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource PlaybackRowBrush}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource PlaybackRowBorderBrush}" />
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding IsCurrentMatch}" Value="True">
                                                     <Setter Property="Background" Value="{DynamicResource RowSelectedBrush}" />
@@ -1180,6 +1192,14 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
+
+                    <!-- Shown only while audio plays and the user has scrolled away from the playing row. -->
+                    <Button Style="{StaticResource FloatingPillButton}" Content="↓  Back to playing"
+                            HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,20"
+                            Command="{Binding ResumeFollowingCommand}"
+                            Visibility="{Binding IsBackToPlayingVisible, Converter={StaticResource BooleanToVisibility}}"
+                            AutomationProperties.Name="Back to playing"
+                            ToolTip="Scroll back to the part that is playing and keep following it" />
                 </Grid>
 
                 <!-- Options panel: the speakers list, with the transcript summary pinned at the foot. -->

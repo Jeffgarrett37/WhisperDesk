@@ -35,6 +35,19 @@ public partial class TranscriptionViewModel(
     private readonly Dictionary<string, string?> generatedSpeakerIdsBySegmentId = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> generatedSpeakerNamesById = new(StringComparer.Ordinal);
 
+    // Playback-follow state. segmentsByStart is the Segments collection ordered by start time (stable),
+    // rebuilt whenever the transcript changes, so the playing row can be found by binary search on
+    // every UI tick. turnBySegmentId is rebuilt with the turns.
+    private TranscriptSegmentViewModel[] segmentsByStart = [];
+    private readonly Dictionary<string, SpeakerTurnViewModel> turnBySegmentId = new(StringComparer.Ordinal);
+    private TimeSpan lastPlaybackPosition;
+    private bool isPlaybackActive;
+
+    // Whether the playing-row highlight is live for this transcript: true once audio has played (or a
+    // timestamp was clicked) since the transcript loaded, so merely opening a recording does not
+    // highlight its first row.
+    private bool playbackEngaged;
+
     /// <summary>
     /// Raised after a transcript edit is successfully persisted, so <see cref="MainWindowViewModel"/>
     /// can re-index this recording's transcript text without polling or re-reading the file itself.
@@ -49,6 +62,16 @@ public partial class TranscriptionViewModel(
     /// how <see cref="MainWindowViewModel"/> knows to jump to the Transcript tab for a fresh result.
     /// </summary>
     public event EventHandler? TranscriptionCompleted;
+
+    /// <summary>
+    /// Raised when the playing paragraph or segment changes, or is re-resolved after the turns were
+    /// rebuilt. The view follows it with a scroll while <see cref="IsFollowingPlayback"/> is true and
+    /// audio is playing. Never raised per tick, only when the playing row actually changes.
+    /// </summary>
+    public event EventHandler? PlayingRowChanged;
+
+    /// <summary>Raised by <see cref="ResumeFollowingCommand"/> so the view scrolls the playing row into view now.</summary>
+    public event EventHandler? ScrollToPlayingRequested;
 
     [ObservableProperty]
     private ModelOptionViewModel? selectedModel;
@@ -123,6 +146,25 @@ public partial class TranscriptionViewModel(
     /// <summary>The turn that contains <see cref="SelectedTranscriptSegment"/>, kept in step with search/seek selection so the transcript reading view can highlight it.</summary>
     [ObservableProperty]
     private SpeakerTurnViewModel? selectedTurn;
+
+    /// <summary>
+    /// Whether the reading view keeps the playing row in view. Cleared by <see cref="PauseFollowing"/>
+    /// when the user scrolls by hand, set again by <see cref="ResumeFollowingCommand"/> or a seek.
+    /// </summary>
+    [ObservableProperty]
+    private bool isFollowingPlayback = true;
+
+    /// <summary>The paragraph the Speakers view highlights as playing, or null before playback reaches the first segment.</summary>
+    public SpeakerTurnViewModel? PlayingTurn { get; private set; }
+
+    /// <summary>The segment the Segments view highlights as playing, or null before playback reaches the first segment.</summary>
+    public TranscriptSegmentViewModel? PlayingSegment { get; private set; }
+
+    /// <summary>Whether audio is playing right now, as last reported by <see cref="UpdatePlaybackPosition"/>.</summary>
+    public bool IsPlaybackActive => isPlaybackActive;
+
+    /// <summary>Shows the floating "Back to playing" button: the user scrolled away from a playing row.</summary>
+    public bool IsBackToPlayingVisible => PlayingSegment is not null && !IsFollowingPlayback && isPlaybackActive;
 
     public ObservableCollection<ModelOptionViewModel> Models { get; } = [];
 
@@ -463,6 +505,9 @@ public partial class TranscriptionViewModel(
         }
 
         playbackService.Seek(turn.Start);
+        playbackEngaged = true;
+        IsFollowingPlayback = true;
+        HighlightAt(turn.Start);
     }
 
     [RelayCommand]
@@ -620,7 +665,140 @@ public partial class TranscriptionViewModel(
         }
 
         playbackService.Seek(segment.Segment.Start);
+        playbackEngaged = true;
+        IsFollowingPlayback = true;
+        HighlightAt(segment.Segment.Start);
         SelectedTranscriptSegment = segment;
+    }
+
+    /// <summary>The "Back to playing" button: resume following and scroll the playing row into view now.</summary>
+    [RelayCommand]
+    private void ResumeFollowing()
+    {
+        IsFollowingPlayback = true;
+        ScrollToPlayingRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Called by the view when the user scrolls the transcript by hand; the highlight keeps moving but the view stops following it.</summary>
+    public void PauseFollowing() => IsFollowingPlayback = false;
+
+    /// <summary>
+    /// Moves the playing-row highlight to the segment (and paragraph) that contains
+    /// <paramref name="position"/>: the last segment that starts at or before it, so a gap keeps the
+    /// previous segment until the next one starts. Called on every UI tick, so it does a binary search
+    /// and touches properties only when the playing row actually changes. While playback is idle the
+    /// highlight moves only when the position itself changes (a scrub), so a Stop, which resets the
+    /// position to zero, is announced with <see cref="NotifyPlaybackStopped"/> and leaves it where it was.
+    /// </summary>
+    public void UpdatePlaybackPosition(TimeSpan position, bool isPlaying)
+    {
+        var activeChanged = isPlaying != isPlaybackActive;
+        var moved = position != lastPlaybackPosition;
+        isPlaybackActive = isPlaying;
+        lastPlaybackPosition = position;
+        playbackEngaged |= isPlaying;
+
+        if (playbackEngaged && (isPlaying || moved))
+        {
+            SetPlayingSegment(FindSegmentAt(position));
+        }
+
+        if (activeChanged)
+        {
+            OnPropertyChanged(nameof(IsPlaybackActive));
+            OnPropertyChanged(nameof(IsBackToPlayingVisible));
+        }
+    }
+
+    /// <summary>A timestamp was clicked: highlight its row at once instead of waiting for the next tick, even when playback is idle.</summary>
+    private void HighlightAt(TimeSpan position)
+    {
+        lastPlaybackPosition = position;
+        SetPlayingSegment(FindSegmentAt(position));
+    }
+
+    /// <summary>Playback was stopped: it is no longer playing, and the reset position must not move the highlight.</summary>
+    public void NotifyPlaybackStopped()
+    {
+        lastPlaybackPosition = TimeSpan.Zero;
+        if (isPlaybackActive)
+        {
+            isPlaybackActive = false;
+            OnPropertyChanged(nameof(IsPlaybackActive));
+            OnPropertyChanged(nameof(IsBackToPlayingVisible));
+        }
+    }
+
+    private TranscriptSegmentViewModel? FindSegmentAt(TimeSpan position)
+    {
+        // Upper bound: the first segment starting after the position; the answer is the one before it.
+        int low = 0, high = segmentsByStart.Length;
+        while (low < high)
+        {
+            var middle = low + ((high - low) / 2);
+            if (segmentsByStart[middle].Segment.Start <= position)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        return low == 0 ? null : segmentsByStart[low - 1];
+    }
+
+    private void SetPlayingSegment(TranscriptSegmentViewModel? segment)
+    {
+        if (ReferenceEquals(segment, PlayingSegment))
+        {
+            return;
+        }
+
+        if (PlayingSegment is { } previous)
+        {
+            previous.IsPlaying = false;
+        }
+
+        PlayingSegment = segment;
+        if (segment is not null)
+        {
+            segment.IsPlaying = true;
+        }
+
+        var turn = segment is not null && turnBySegmentId.TryGetValue(segment.Id, out var found) ? found : null;
+        SetPlayingTurn(turn);
+        OnPropertyChanged(nameof(PlayingSegment));
+        OnPropertyChanged(nameof(IsBackToPlayingVisible));
+        PlayingRowChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void SetPlayingTurn(SpeakerTurnViewModel? turn)
+    {
+        if (ReferenceEquals(turn, PlayingTurn))
+        {
+            return;
+        }
+
+        if (PlayingTurn is { } previous)
+        {
+            previous.IsPlaying = false;
+        }
+
+        PlayingTurn = turn;
+        if (turn is not null)
+        {
+            turn.IsPlaying = true;
+        }
+
+        OnPropertyChanged(nameof(PlayingTurn));
+    }
+
+    partial void OnIsFollowingPlaybackChanged(bool value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(IsBackToPlayingVisible));
     }
 
     /// <summary>
@@ -826,6 +1004,12 @@ public partial class TranscriptionViewModel(
         generatedSpeakerIdsBySegmentId.Clear();
         generatedSpeakerNamesById.Clear();
 
+        // The playing-row view models are about to be discarded; drop them quietly (their IsPlaying is
+        // irrelevant once they leave the lists) and re-resolve against the new instances below.
+        PlayingSegment = null;
+        PlayingTurn = null;
+        playbackEngaged = isPlaybackActive;
+
         if (value is not null)
         {
             foreach (var speaker in value.Speakers)
@@ -845,6 +1029,7 @@ public partial class TranscriptionViewModel(
             }
         }
 
+        segmentsByStart = [.. Segments.OrderBy(segment => segment.Segment.Start)];
         RebuildTurns();
         ApplySearch();
         OnPropertyChanged(nameof(HasTranscript));
@@ -956,9 +1141,11 @@ public partial class TranscriptionViewModel(
     private void RebuildTurns()
     {
         Turns.Clear();
+        turnBySegmentId.Clear();
         if (Transcript is null)
         {
             SelectedTurn = null;
+            ResolvePlayingRowAfterRebuild();
             return;
         }
 
@@ -967,7 +1154,13 @@ public partial class TranscriptionViewModel(
             var turnViewModel = new SpeakerTurnViewModel(turn, ResolveSpeakerName, ResolveSpeakerColorIndex);
             turnViewModel.TextEdited += OnTurnTextEdited;
             Turns.Add(turnViewModel);
+            foreach (var segment in turn.Segments)
+            {
+                turnBySegmentId[segment.Id] = turnViewModel;
+            }
         }
+
+        ResolvePlayingRowAfterRebuild();
 
         // Turn objects are recreated above, so a turn highlighted for the current search/seek
         // selection must be re-resolved against the new instances (e.g. after a speaker reassignment)
@@ -976,6 +1169,34 @@ public partial class TranscriptionViewModel(
         SelectedTurn = selectedSegment is null
             ? null
             : Turns.FirstOrDefault(candidate => candidate.Turn.Segments.Any(segment => ReferenceEquals(segment, selectedSegment.Segment) || segment.Id == selectedSegment.Segment.Id));
+    }
+
+    /// <summary>
+    /// Turn view models were just recreated (or the whole transcript was replaced), so the playing
+    /// turn must be re-resolved against the new instances, the same way <see cref="SelectedTurn"/> is.
+    /// The playing segment is re-resolved too when the transcript itself changed. Rebuilding the
+    /// <see cref="Turns"/> collection resets the list's scroll, so the view is told to follow again.
+    /// </summary>
+    private void ResolvePlayingRowAfterRebuild()
+    {
+        PlayingTurn = null;
+        if (Transcript is null)
+        {
+            PlayingSegment = null;
+            OnPropertyChanged(nameof(PlayingTurn));
+            OnPropertyChanged(nameof(PlayingSegment));
+            OnPropertyChanged(nameof(IsBackToPlayingVisible));
+            return;
+        }
+
+        // After a transcript replacement the old PlayingSegment instance was dropped; otherwise it is
+        // still one of the live segments.
+        var segment = playbackEngaged ? PlayingSegment ?? FindSegmentAt(lastPlaybackPosition) : null;
+        PlayingSegment = null;
+        SetPlayingSegment(segment);
+        OnPropertyChanged(nameof(PlayingTurn));
+        OnPropertyChanged(nameof(PlayingSegment));
+        OnPropertyChanged(nameof(IsBackToPlayingVisible));
     }
 
     private void OnSpeakerNameChanged(object? sender, EventArgs e)

@@ -432,6 +432,26 @@ Subjective check: editing a paragraph in the reading view feels like editing a d
 
 Record: the kind of edit made (not the transcript text itself), replace counts reported in the status line, confirmation of persistence across restart, SRT cue numbering, PASS/FAIL.
 
+### T12 — Transcript follows playback [BLOCKING]
+
+Status: **NOT RUN.** Written 2026-12-05 alongside the feature; nobody has seen it on screen.
+
+Preconditions: Open a recording of a few minutes that has a saved transcript with at least two speakers, on the Transcript tab, with the window large enough that the transcript needs scrolling. Run it from a build you can leave running; to capture a trace for step 5, start WhisperDesk with the environment variable `WHISPERDESK_LOG_LEVEL=Debug` (Serilog then also writes Debug lines, which for this feature are scroll offsets only, never transcript text).
+
+Steps:
+1. Press **Play** with the **Speakers** view showing. Watch the paragraph being spoken, then let it play across several paragraph changes. Repeat in the **Segments** view.
+2. While it plays, scroll away by mouse wheel, then by dragging the scrollbar, then by PageDown, one at a time. Each time, note whether the list stays where you put it, keeps scrolling without jumping back to the top or to another place, and whether a **Back to playing** button appears over the bottom of the reading area while the highlight keeps moving off-screen.
+3. Click **Back to playing**. Then scroll away again and instead click a timestamp.
+4. Press **Pause**, scroll around, then **Stop**. Then press **Play** again.
+5. With a recording that has no transcript yet, start **Transcribe**, and while it runs go to the Recording tab and press **Play**. When transcription finishes (it jumps to the Transcript tab), watch the highlight.
+6. If the list ever jumps while you scroll during playback, note the time and open today's log in `%LOCALAPPDATA%\WhisperDesk\Logs`: the `Transcript list ... scrolled ... px` Debug lines show the size of each jump, whether the app itself scrolled (`programmatic True`), and whether playback was active.
+
+Objective check: the paragraph (Speakers) or segment (Segments) containing the playback position has a calm teal highlight that moves as the audio moves, distinct from the violet selected row and the amber search-match tint, in both the Light and Dark themes; while following, the playing row is kept in view without jumping when it is already visible; any manual scroll (wheel, scrollbar, PageUp/PageDown) stops the following and shows **Back to playing**, and the list never snaps back to the top or elsewhere on its own while you scroll during playback; **Back to playing** brings the playing row into view and following continues; clicking a timestamp also resumes following; pausing or stopping leaves the highlight on the last row and does not scroll; **Play** is available and works while a transcription is running, and a transcript that finishes mid-playback keeps highlighting the right row; **Stop** does not move the highlight to the first row.
+
+Subjective check: following feels steady (no twitching on short rows, no sudden large jumps), and the Back to playing button is easy to notice without covering the text you are reading.
+
+Record: which input stopped following (wheel, scrollbar, key), whether any jump was seen and at what moment, the Debug trace lines for any jump, theme(s) checked, whether play during transcription worked, PASS/FAIL.
+
 ### T1 — Native inference and source merge [BLOCKING]
 
 Preconditions: Install `small.en`; choose a real microphone-plus-computer recording with overlapping speech.

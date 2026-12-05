@@ -40,6 +40,10 @@ public sealed partial class SpeakerTurnViewModel(
     [ObservableProperty]
     private bool isMatch;
 
+    /// <summary>True for the paragraph that contains the current playback position (set by <see cref="TranscriptionViewModel"/> only when the playing row changes, never per tick).</summary>
+    [ObservableProperty]
+    private bool isPlaying;
+
     partial void OnTextChanged(string value)
     {
         _ = value;

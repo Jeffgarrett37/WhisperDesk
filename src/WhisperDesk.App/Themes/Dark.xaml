@@ -45,6 +45,8 @@
     <SolidColorBrush x:Key="RowSelectedBrush" Color="#2A2648" />
     <SolidColorBrush x:Key="RowHoverBrush" Color="#232220" />
     <SolidColorBrush x:Key="SearchMatchRowBrush" Color="#2A2619" />
+    <SolidColorBrush x:Key="PlaybackRowBrush" Color="#1A2E2A" />
+    <SolidColorBrush x:Key="PlaybackRowBorderBrush" Color="#2F6B5F" />
 
     <!-- Speaker colours, resolved by SpeakerColorConverter. -->
     <SolidColorBrush x:Key="SpeakerBrush0" Color="#8E84F0" />

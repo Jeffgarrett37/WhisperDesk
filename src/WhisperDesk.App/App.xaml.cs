@@ -67,7 +67,10 @@ public partial class App : Application, IDisposable
         var paths = new AppDataPaths();
         paths.EnsureCreated();
         Log.Logger = new LoggerConfiguration()
-            .MinimumLevel.Information()
+            .MinimumLevel.Is(
+                string.Equals(Environment.GetEnvironmentVariable("WHISPERDESK_LOG_LEVEL"), "Debug", StringComparison.OrdinalIgnoreCase)
+                    ? Serilog.Events.LogEventLevel.Debug
+                    : Serilog.Events.LogEventLevel.Information)
             .Enrich.FromLogContext()
             .WriteTo.File(
                 new JsonFormatter(),

@@ -44,6 +44,9 @@
     <SolidColorBrush x:Key="RowSelectedBrush" Color="#EDEAFA" />
     <SolidColorBrush x:Key="RowHoverBrush" Color="#F0EEEA" />
     <SolidColorBrush x:Key="SearchMatchRowBrush" Color="#FAF6E8" />
+    <!-- The transcript row playback is currently on: a calm teal, apart from the violet selection and the amber search tint. -->
+    <SolidColorBrush x:Key="PlaybackRowBrush" Color="#E7F3F0" />
+    <SolidColorBrush x:Key="PlaybackRowBorderBrush" Color="#9FD0C5" />
 
     <!--
         Speaker colours, resolved by SpeakerColorConverter. These are foreground colours for speaker

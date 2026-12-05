@@ -879,6 +879,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private void StopPlayback()
     {
         playbackService.Stop();
+        Transcription.NotifyPlaybackStopped();
         RefreshPlaybackValues();
     }
 
@@ -2059,6 +2060,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(PlaybackPositionText));
         OnPropertyChanged(nameof(PlaybackDurationText));
         OnPropertyChanged(nameof(PlayPauseLabel));
+
+        // Keeps the transcript's playing-row highlight in step. It only touches properties when the
+        // playing row changes, so this is cheap to call on every tick.
+        Transcription.UpdatePlaybackPosition(playbackService.Position, playbackService.IsPlaying);
     }
 
     private void NotifyDerivedProperties()

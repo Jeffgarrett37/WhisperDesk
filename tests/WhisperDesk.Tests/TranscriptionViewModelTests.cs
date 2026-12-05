@@ -1006,7 +1006,7 @@ public sealed class TranscriptionViewModelTests
         viewModel.Dispose();
     }
 
-    private sealed class Fixture : IAsyncDisposable
+    internal sealed class Fixture : IAsyncDisposable
     {
         private Fixture(
             TemporaryDirectory temporary,
