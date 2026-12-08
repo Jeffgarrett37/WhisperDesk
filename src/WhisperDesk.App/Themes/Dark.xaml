@@ -28,7 +28,7 @@
     <SolidColorBrush x:Key="AccentSoftBrush" Color="#2A2648" />
     <SolidColorBrush x:Key="DangerBrush" Color="#E0594C" />
     <SolidColorBrush x:Key="DangerSoftBrush" Color="#38211E" />
-    <SolidColorBrush x:Key="DangerTextBrush" Color="#F2A9A1" />
+    <SolidColorBrush x:Key="DangerTextBrush" Color="#F0A39A" />
     <SolidColorBrush x:Key="NoticeBrush" Color="#E3B869" />
     <SolidColorBrush x:Key="ComputerTrackBrush" Color="#4FB8A5" />
     <SolidColorBrush x:Key="SuccessBrush" Color="#86CFAC" />
@@ -50,9 +50,100 @@
 
     <!-- Speaker colours, resolved by SpeakerColorConverter. -->
     <SolidColorBrush x:Key="SpeakerBrush0" Color="#8E84F0" />
-    <SolidColorBrush x:Key="SpeakerBrush1" Color="#7CB4FF" />
+    <SolidColorBrush x:Key="SpeakerBrush1" Color="#7FCFC2" />
     <SolidColorBrush x:Key="SpeakerBrush2" Color="#F3B562" />
     <SolidColorBrush x:Key="SpeakerBrush3" Color="#E58BE0" />
     <SolidColorBrush x:Key="SpeakerBrush4" Color="#FF8A80" />
     <SolidColorBrush x:Key="SpeakerBrush5" Color="#9CD86B" />
+
+    <!-- Stage A tokens (docs/redesign-mock-fidelity-plan.md). Named for role, never hue. -->
+
+    <!-- Text roles -->
+    <SolidColorBrush x:Key="LabelTextBrush" Color="#A09A92" />
+    <SolidColorBrush x:Key="FaintTextBrush" Color="#8A847C" />
+    <SolidColorBrush x:Key="TimestampTextBrush" Color="#8A847C" />
+    <SolidColorBrush x:Key="ControlTextBrush" Color="#E8E5DF" />
+    <SolidColorBrush x:Key="IconForegroundBrush" Color="#BDB8B0" />
+    <SolidColorBrush x:Key="TranscriptTextBrush" Color="#E8E5DF" />
+
+    <!-- Borders -->
+    <SolidColorBrush x:Key="ControlBorderBrush" Color="#38362F" />
+    <SolidColorBrush x:Key="InnerCardBorderBrush" Color="#2E2D2A" />
+
+    <!-- Buttons and icons -->
+    <SolidColorBrush x:Key="IconHoverBrush" Color="#262522" />
+    <SolidColorBrush x:Key="PrimaryButtonBrush" Color="#6F63E6" />
+    <SolidColorBrush x:Key="PrimaryButtonHoverBrush" Color="#7D72EC" />
+    <SolidColorBrush x:Key="PrimaryButtonTextBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="DangerOutlineBorderBrush" Color="#5A2A25" />
+    <SolidColorBrush x:Key="CaptionCloseHoverBrush" Color="#C42B1C" />
+    <SolidColorBrush x:Key="CaptionCloseHoverTextBrush" Color="#FFFFFF" />
+
+    <!-- Segmented control -->
+    <SolidColorBrush x:Key="SegmentedTrackBrush" Color="#211F1D" />
+    <SolidColorBrush x:Key="SegmentedSelectedBrush" Color="#312F2B" />
+    <SolidColorBrush x:Key="SegmentedTextBrush" Color="#A09A92" />
+    <SolidColorBrush x:Key="SegmentedSelectedTextBrush" Color="#F3F1EC" />
+
+    <!-- List rows -->
+    <SolidColorBrush x:Key="ListRowHoverBrush" Color="#232220" />
+    <SolidColorBrush x:Key="ListRowSelectedBrush" Color="#1C1C1B" />
+
+    <!-- Chips -->
+    <SolidColorBrush x:Key="ChipNeutralBrush" Color="#262522" />
+    <SolidColorBrush x:Key="ChipNeutralTextBrush" Color="#B7B1A8" />
+    <SolidColorBrush x:Key="ChipAccentBrush" Color="#2A2648" />
+    <SolidColorBrush x:Key="ChipAccentTextBrush" Color="#B3AAF7" />
+    <SolidColorBrush x:Key="ChipSuccessBrush" Color="#1E3329" />
+    <SolidColorBrush x:Key="ChipSuccessTextBrush" Color="#86CFAC" />
+    <SolidColorBrush x:Key="ChipWarningBrush" Color="#38291A" />
+    <SolidColorBrush x:Key="ChipWarningTextBrush" Color="#DDA86A" />
+    <SolidColorBrush x:Key="ChipAmberBrush" Color="#33291A" />
+    <SolidColorBrush x:Key="ChipAmberTextBrush" Color="#DDB86A" />
+    <SolidColorBrush x:Key="ChipDangerBrush" Color="#3A1E1B" />
+    <SolidColorBrush x:Key="ChipDangerTextBrush" Color="#F0A39A" />
+    <SolidColorBrush x:Key="ChipComputerBrush" Color="#17302D" />
+    <SolidColorBrush x:Key="ChipComputerTextBrush" Color="#7FCFC2" />
+
+    <!-- Live recording card -->
+    <SolidColorBrush x:Key="LiveRecordingBorderBrush" Color="#5A2A25" />
+    <SolidColorBrush x:Key="LiveRecordingFillBrush" Color="#2A1A18" />
+
+    <!-- Search and transcript -->
+    <SolidColorBrush x:Key="SearchSnippetTextBrush" Color="#CFC9C0" />
+    <SolidColorBrush x:Key="TranscriptOtherMatchBrush" Color="#3A3016" />
+    <SolidColorBrush x:Key="TranscriptToolbarBrush" Color="#191918" />
+    <SolidColorBrush x:Key="TranscriptDividerBrush" Color="#2E2D2A" />
+    <SolidColorBrush x:Key="TurnHoverBrush" Color="#222220" />
+    <SolidColorBrush x:Key="EditFocusRingBrush" Color="#4A4390" />
+
+    <!-- Meters, waveform, switch, transport, record -->
+    <SolidColorBrush x:Key="MeterMicBrush" Color="#8E84F0" />
+    <SolidColorBrush x:Key="MeterMicRecentBrush" Color="#5B52A8" />
+    <SolidColorBrush x:Key="MeterComputerBrush" Color="#4FB8A5" />
+    <SolidColorBrush x:Key="MeterComputerRecentBrush" Color="#2E6E64" />
+    <SolidColorBrush x:Key="WaveformPlayedBrush" Color="#36305F" />
+    <SolidColorBrush x:Key="WaveformUnplayedBrush" Color="#2B2A26" />
+    <SolidColorBrush x:Key="ToggleOnBrush" Color="#8E84F0" />
+    <SolidColorBrush x:Key="ToggleOffBrush" Color="#4A4741" />
+    <SolidColorBrush x:Key="ToggleKnobBrush" Color="#F3F1EC" />
+    <SolidColorBrush x:Key="TransportPlayBrush" Color="#F3F1EC" />
+    <SolidColorBrush x:Key="TransportPlayGlyphBrush" Color="#141413" />
+    <SolidColorBrush x:Key="RecordButtonBrush" Color="#E0594C" />
+
+    <!-- App mark bars -->
+    <SolidColorBrush x:Key="AppMarkBrush" Color="#8E84F0" />
+    <SolidColorBrush x:Key="AppMarkSoftBrush" Color="#5B52A8" />
+
+    <!-- Speaker dots (the names use SpeakerBrush0-5) -->
+    <SolidColorBrush x:Key="SpeakerDotBrush0" Color="#8E84F0" />
+    <SolidColorBrush x:Key="SpeakerDotBrush1" Color="#7FCFC2" />
+    <SolidColorBrush x:Key="SpeakerDotBrush2" Color="#F3B562" />
+    <SolidColorBrush x:Key="SpeakerDotBrush3" Color="#E58BE0" />
+    <SolidColorBrush x:Key="SpeakerDotBrush4" Color="#FF8A80" />
+    <SolidColorBrush x:Key="SpeakerDotBrush5" Color="#9CD86B" />
+
+    <!-- Shadow colours (Color resources, so a DropShadowEffect can follow the theme). Dark draws no shadow. -->
+    <Color x:Key="RaisedShadowColor">Transparent</Color>
+    <Color x:Key="RecordShadowColor">#E0594C</Color>
 </ResourceDictionary>

@@ -101,6 +101,53 @@ public sealed class ThemeDictionaryTests
     }
 
     /// <summary>
+    /// Stage A of docs/redesign-mock-fidelity-plan.md: the mock's design tokens are all present, by role,
+    /// in both themes (the parity test above proves both; this proves none was dropped).
+    /// </summary>
+    [Theory]
+    [InlineData("ControlBorderBrush")]
+    [InlineData("InnerCardBorderBrush")]
+    [InlineData("IconHoverBrush")]
+    [InlineData("PrimaryButtonBrush")]
+    [InlineData("PrimaryButtonHoverBrush")]
+    [InlineData("DangerOutlineBorderBrush")]
+    [InlineData("SegmentedTrackBrush")]
+    [InlineData("SegmentedSelectedBrush")]
+    [InlineData("ListRowSelectedBrush")]
+    [InlineData("ChipNeutralBrush")]
+    [InlineData("ChipAccentBrush")]
+    [InlineData("ChipSuccessBrush")]
+    [InlineData("ChipWarningBrush")]
+    [InlineData("ChipAmberBrush")]
+    [InlineData("ChipDangerBrush")]
+    [InlineData("ChipComputerBrush")]
+    [InlineData("LiveRecordingBorderBrush")]
+    [InlineData("LiveRecordingFillBrush")]
+    [InlineData("TranscriptToolbarBrush")]
+    [InlineData("TurnHoverBrush")]
+    [InlineData("EditFocusRingBrush")]
+    [InlineData("MeterMicBrush")]
+    [InlineData("MeterMicRecentBrush")]
+    [InlineData("MeterComputerBrush")]
+    [InlineData("MeterComputerRecentBrush")]
+    [InlineData("WaveformPlayedBrush")]
+    [InlineData("WaveformUnplayedBrush")]
+    [InlineData("ToggleOnBrush")]
+    [InlineData("ToggleOffBrush")]
+    [InlineData("ToggleKnobBrush")]
+    [InlineData("TransportPlayBrush")]
+    [InlineData("RecordButtonBrush")]
+    [InlineData("AppMarkBrush")]
+    [InlineData("SpeakerDotBrush0")]
+    [InlineData("RaisedShadowColor")]
+    [InlineData("RecordShadowColor")]
+    public void StageATokenIsDefinedInBothThemes(string key)
+    {
+        Assert.Contains(key, BrushKeys("Light.xaml"));
+        Assert.Contains(key, BrushKeys("Dark.xaml"));
+    }
+
+    /// <summary>
     /// A misspelled style key is the same class of failure as a missing brush: XAML compiles, and
     /// the window throws a <c>XamlParseException</c> the first time that element is realised - which,
     /// inside a DataTemplate, can be the first time a transcript is opened rather than at startup.

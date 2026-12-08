@@ -61,7 +61,7 @@ public sealed class TranscriptScrollTests
             .SetValue(null, typeof(MainWindow).Assembly);
         var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         application.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(Path.Combine(themes, "Light.xaml")) });
-        application.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(Path.Combine(themes, "Controls.xaml")) });
+        application.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = LooseXaml.ControlsUri() });
 
         await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync();
         var recording = await fixture.CreateCompletedRecordingAsync("Long transcript");

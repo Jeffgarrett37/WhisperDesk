@@ -64,7 +64,7 @@ Dependency injection uses `Microsoft.Extensions.Hosting`. Local structured logs 
 
 - `Directory.Build.props` is the only canonical application-version source. Do not duplicate a version string in UI, scripts, installer, or workflows.
 - Package versions belong in `Directory.Packages.props`; use stable releases and verify APIs before coding.
-- Do not commit `bin`, `obj`, `.dotnet`, `artifacts`, `dist`, models, recordings, logs, secrets, certificates, or `.part` files. The only permitted committed binary is `src/WhisperDesk.App/Assets/whisperdesk.ico`, reproducible from `tools/WhisperDesk.IconGenerator`.
+- Do not commit `bin`, `obj`, `.dotnet`, `artifacts`, `dist`, models, recordings, logs, secrets, certificates, or `.part` files. The only permitted committed binaries are `src/WhisperDesk.App/Assets/whisperdesk.ico` (reproducible from `tools/WhisperDesk.IconGenerator`) and the four static Inter 4.1 TTFs (`Inter-Regular/Medium/SemiBold/Bold.ttf`) under `src/WhisperDesk.App/Assets/Fonts/`, which ship with their SIL OFL 1.1 notice `Inter-OFL.txt` (copied to `Licenses\` in the build and publish output). Use static TTFs, never the variable font, which WPF cannot drive.
 - `.claude/` is user-owned: never commit or delete anything beneath it, and never run `git clean -fdx` or `git clean -fX` in this repository.
 - The root ignores `/models/` and `/recordings/` only. Never broaden those patterns to `models/` or `recordings/`; Windows Git would hide legitimate `src/**/Models` source directories.
 - Remote: `origin` is the private repository `https://github.com/Jeffgarrett37/WhisperDesk` on branch `main`.
@@ -116,4 +116,4 @@ Rules that follow from it, for any change touching the WPF layer:
 - Run a WPF startup/shutdown smoke test for any resource-dictionary change: a missing or misspelled
   key is a runtime `XamlParseException`, not a build error.
 
-The application icon at `src/WhisperDesk.App/Assets/whisperdesk.ico` is the one deliberately committed binary; regenerate it only with `tools/WhisperDesk.IconGenerator` (kept out of `WhisperDesk.sln` on purpose).
+The application icon at `src/WhisperDesk.App/Assets/whisperdesk.ico` is a deliberately committed binary (the bundled Inter fonts are the only others); regenerate the icon only with `tools/WhisperDesk.IconGenerator` (kept out of `WhisperDesk.sln` on purpose).

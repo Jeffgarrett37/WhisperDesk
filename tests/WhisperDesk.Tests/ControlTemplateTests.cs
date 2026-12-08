@@ -54,6 +54,114 @@ public sealed class ControlTemplateTests
         Assert.Equal("Center", setters.GetValueOrDefault("VerticalContentAlignment"));
     }
 
+    /// <summary>
+    /// Stage A of docs/redesign-mock-fidelity-plan.md: every style the later stages build on must exist
+    /// under its documented key. A missing key is a runtime XamlParseException, not a build error.
+    /// </summary>
+    [Theory]
+    [InlineData("Button", "PrimaryButton")]
+    [InlineData("Button", "DangerOutlineButton")]
+    [InlineData("Button", "CompactButton")]
+    [InlineData("Button", "SettingsButton")]
+    [InlineData("Button", "SmallButton")]
+    [InlineData("Button", "IconButton")]
+    [InlineData("Button", "IconButtonOutlined")]
+    [InlineData("Button", "IconButtonSmall")]
+    [InlineData("Button", "CaptionButton")]
+    [InlineData("Button", "CaptionCloseButton")]
+    [InlineData("Button", "ChipButton")]
+    [InlineData("ContentControl", "ChipNeutral")]
+    [InlineData("ContentControl", "ChipAccent")]
+    [InlineData("ContentControl", "ChipSuccess")]
+    [InlineData("ContentControl", "ChipWarning")]
+    [InlineData("ContentControl", "ChipAmber")]
+    [InlineData("ContentControl", "ChipDanger")]
+    [InlineData("ContentControl", "ChipComputer")]
+    [InlineData("Border", "SegmentedTrack")]
+    [InlineData("Border", "SegmentedTrackCompact")]
+    [InlineData("RadioButton", "SegmentedItem")]
+    [InlineData("RadioButton", "SegmentedItemCompact")]
+    [InlineData("CheckBox", "ToggleSwitch")]
+    [InlineData("ListBoxItem", "ListRowItem")]
+    [InlineData("TextBox", "SearchBox")]
+    [InlineData("TextBox", "CompactTextBox")]
+    [InlineData("TextBox", "SmallTextBox")]
+    [InlineData("ComboBox", "CompactComboBox")]
+    [InlineData("ComboBox", "SmallComboBox")]
+    public void StageAStylesExist(string targetType, string key)
+    {
+        var document = XDocument.Load(Path.Combine(RepositoryPaths.Root, ControlsPath));
+
+        var style = Assert.Single(
+            document.Root!.Elements(Presentation + "Style"),
+            candidate => (string?)candidate.Attribute(Xaml + "Key") == key);
+        Assert.Equal(targetType, (string?)style.Attribute("TargetType"));
+    }
+
+    /// <summary>The default control scale from the plan: 40 standard, 36 compact, 34 settings, 28 small.</summary>
+    [Theory]
+    [InlineData("CompactButton", "36")]
+    [InlineData("SettingsButton", "34")]
+    [InlineData("SmallButton", "28")]
+    [InlineData("IconButton", "44")]
+    [InlineData("IconButtonOutlined", "36")]
+    [InlineData("CompactTextBox", "36")]
+    [InlineData("CompactComboBox", "36")]
+    [InlineData("SegmentedItem", "36")]
+    public void ControlStylesCarryTheirPlannedHeight(string key, string minHeight)
+    {
+        var document = XDocument.Load(Path.Combine(RepositoryPaths.Root, ControlsPath));
+        var style = Assert.Single(
+            document.Root!.Elements(Presentation + "Style"),
+            candidate => (string?)candidate.Attribute(Xaml + "Key") == key);
+
+        var setter = Assert.Single(
+            style.Elements(Presentation + "Setter"),
+            candidate => (string?)candidate.Attribute("Property") == "MinHeight");
+        Assert.Equal(minHeight, (string?)setter.Attribute("Value"));
+    }
+
+    [Fact]
+    public void DefaultButtonIsFortyHighWithRadiusEleven()
+    {
+        var setters = ImplicitButtonStyle()
+            .Elements(Presentation + "Setter")
+            .ToDictionary(
+                setter => (string?)setter.Attribute("Property") ?? string.Empty,
+                setter => (string?)setter.Attribute("Value"));
+
+        Assert.Equal("40", setters["MinHeight"]);
+        Assert.Equal("11", setters["ctl:ControlChrome.CornerRadius"]);
+        Assert.Equal("Medium", setters["FontWeight"]);
+    }
+
+    /// <summary>Inter ships as four static faces plus its licence, embedded as resources, never ignored by Git.</summary>
+    [Fact]
+    public void InterFontsAreBundledAndNotIgnored()
+    {
+        var fonts = Path.Combine(RepositoryPaths.Root, "src", "WhisperDesk.App", "Assets", "Fonts");
+        foreach (var file in new[] { "Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf", "Inter-Bold.ttf", "Inter-OFL.txt" })
+        {
+            Assert.True(File.Exists(Path.Combine(fonts, file)), $"{file} is missing from Assets/Fonts.");
+        }
+
+        var project = File.ReadAllText(Path.Combine(RepositoryPaths.Root, "src", "WhisperDesk.App", "WhisperDesk.App.csproj"));
+        Assert.Contains(@"<Resource Include=""Assets\Fonts\*.ttf"" />", project);
+        Assert.Contains("Inter-OFL.txt", project);
+
+        var gitignore = File.ReadAllText(Path.Combine(RepositoryPaths.Root, ".gitignore"));
+        Assert.DoesNotContain("*.ttf", gitignore);
+        Assert.DoesNotContain("Fonts", gitignore);
+    }
+
+    [Fact]
+    public void BaseWindowFontIsInterWithSegoeFallbacks()
+    {
+        var text = File.ReadAllText(Path.Combine(RepositoryPaths.Root, ControlsPath));
+
+        Assert.Contains("/WhisperDesk.App;component/Assets/Fonts/#Inter, Segoe UI Variable Text, Segoe UI", text);
+    }
+
     private static XElement ImplicitButtonContentPresenter()
     {
         var presenters = ImplicitButtonStyle()

@@ -60,7 +60,7 @@ public sealed class LiveSourceTemplateTests
         var merged = new XElement(
             presentation + "ResourceDictionary.MergedDictionaries",
             new XElement(presentation + "ResourceDictionary", new XAttribute("Source", new Uri(Path.Combine(themes, themeFile)).AbsoluteUri)),
-            new XElement(presentation + "ResourceDictionary", new XAttribute("Source", new Uri(Path.Combine(themes, "Controls.xaml")).AbsoluteUri)));
+            new XElement(presentation + "ResourceDictionary", new XAttribute("Source", LooseXaml.ControlsUri().AbsoluteUri)));
         var dictionary = new XElement(presentation + "ResourceDictionary", merged, windowResources.Nodes());
         foreach (var attribute in window.Root.Attributes().Where(attribute => attribute.IsNamespaceDeclaration))
         {
