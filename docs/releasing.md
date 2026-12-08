@@ -2,7 +2,7 @@
 
 `Directory.Build.props` is the only canonical application-version source. Git tags use `v<version>` and must match the MSBuild `Version` value exactly.
 
-The current release is `0.6.0-beta.1`. The owner waived the consolidated physical-hardware and manual acceptance gate for `0.5.0-beta.1` and authorized `0.5.1-beta.1` (a capture fix for devices wider than stereo) and `0.6.0-beta.1` (transcript editing, find/replace, and the speech-region packing speedup) on the same terms, so that gate remains unrun.
+The current release is `0.7.0-beta.1`. The owner waived the consolidated physical-hardware and manual acceptance gate for `0.5.0-beta.1` and authorized `0.5.1-beta.1` (a capture fix for devices wider than stereo), `0.6.0-beta.1` (transcript editing, find/replace, and the speech-region packing speedup) and `0.7.0-beta.1` (the UI redesign and close-to-tray) on the same terms, so that gate remains unrun.
 
 ## Build release artifacts
 
@@ -33,7 +33,7 @@ downloads both through the GitHub asset API, and verifies the installer hash bef
 
 1. Confirm `Directory.Build.props` contains the intended application version.
 2. Finalize `CHANGELOG.md`: rename `## [Unreleased]` to `## [<version>] - <YYYY-MM-DD>`, then add a fresh empty `## [Unreleased]` above it. Use the actual release date.
-3. Perform [the complete acceptance gate](manual-test-plan.md) and commit its version-specific record under [acceptance/](acceptance/), tied to the exact tested commit and artifacts. The owner may waive this step; `0.5.0-beta.1`, `0.5.1-beta.1`, and `0.6.0-beta.1` were all cut with the gate unrun.
+3. Perform [the complete acceptance gate](manual-test-plan.md) and commit its version-specific record under [acceptance/](acceptance/), tied to the exact tested commit and artifacts. The owner may waive this step; `0.5.0-beta.1`, `0.5.1-beta.1`, `0.6.0-beta.1`, and `0.7.0-beta.1` were all cut with the gate unrun.
 4. Verify the tag locally with `./scripts/verify-release-tag.ps1 v<version>`. The tag must be exactly `v` followed by the canonical version.
 5. Create and push only that tag: `git tag v<version>` followed by `git push origin v<version>`.
 6. Watch the **Release** workflow through completion.

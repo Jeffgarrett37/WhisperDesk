@@ -4,8 +4,12 @@ Status date: 2026-12-08
 
 Checkpoint 10 is implementation-complete for `0.5.0-beta.1`: silence-gated transcription and hallucination cleanup, on top of checkpoint 9 (`0.4.0-beta.1`: recording tags and a universal library search across recording names and transcript text), checkpoints 8 and 8b (`0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view, made chunk-parallel and promptly cancellable), and checkpoint 7 (`0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager). The owner explicitly authorized all five checkpoints ahead of the unrun `0.1.0-beta.1` gate. `0.5.1-beta.1` adds the capture fold-down for devices wider than stereo (see the post-checkpoint-10 fix section below). `0.6.0-beta.1` follows it with transcript editing in the reading view, find/replace, the speech-region packing speedup, and the `1` option in the speaker-count dropdown (all in the post-checkpoint-10 sections below). The consolidated gate (`docs/acceptance/0.5.1-beta.1.md`, superseding `0.5.0-beta.1.md`, adding row S6) has not been run; the owner waived it on 2026-11-11 and authorized the `v0.5.0-beta.1`, `v0.5.1-beta.1`, and `v0.6.0-beta.1` tags on those terms, so all three tags exist with the gate unrun. Use `git rev-parse HEAD` for the exact checked-out HEAD.
 
-**A UI redesign is on `main`, code-complete, and not in any release.** `main` is ahead of
-`v0.6.0-beta.1` by the restyle (`docs/redesign-theme-plan.md`, 2026-12-01) and the mock-fidelity
+**`0.7.0-beta.1` (2026-12-08) is the current release.** The owner authorized it with the gate unrun,
+the same terms as the earlier tags; it ships the UI redesign below and close-to-tray (see "Close to
+the system tray"), with manual rows R1-R12 and D3-D5 NOT RUN.
+
+**The UI redesign is code-complete and released in `0.7.0-beta.1`.** It came after
+`v0.6.0-beta.1`: the restyle (`docs/redesign-theme-plan.md`, 2026-12-01) and the mock-fidelity
 rebuild (`docs/redesign-mock-fidelity-plan.md`, stages A-E, 2026-12-08, through `2e533b8`), which
 also added idle input meters, a waveform player with ±15 s, pitch-preserving playback speed,
 "view original", per-speaker split and "identify speakers again". Manual rows R1-R12 are NOT RUN.

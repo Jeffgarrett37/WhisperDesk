@@ -4,7 +4,27 @@ All notable user-visible changes to WhisperDesk are documented here.
 
 ## [Unreleased]
 
+## [0.7.0-beta.1] - 2026-12-08
+
+Released with the manual acceptance gate unrun (owner-waived, as for 0.5.0 through 0.6.0). The
+redesign's on-screen rows R1-R12 and the tray rows D3-D5 are NOT RUN.
+
 ### Added
+
+- A redesigned interface: lighter, rounder surfaces with a violet accent, **Light**, **Dark** and
+  **Follow Windows** themes (Settings; Light is the default), the bundled Inter typeface, and a custom
+  title bar that keeps Windows 11 snap layouts.
+- Idle input meters on the recorder screen show the selected microphone and computer audio before
+  recording starts. Nothing is written; the meters stop before a recording opens its own capture.
+- The completed-recording player shows the recording's waveform, with ±15 s skip buttons and
+  pitch-preserving playback speeds.
+- In the Transcript tab: click a paragraph to edit it, **Edited · view original** shows Whisper's
+  wording, a speaker's paragraph can be split, and **Identify speakers again** re-runs only speaker
+  identification on an existing transcript.
+- While a recording plays, the paragraph being played is highlighted and the transcript scrolls along
+  with it; scrolling by hand pauses that, and **Back to playing** resumes it.
+- Settings is a list of sections, with a per-row model table (progress and Cancel) and toggle
+  switches.
 
 - Switch the microphone or computer-audio device while a recording is running: each source on the
   recording view shows its device and a **Switch…** picker. The same `mic.wav` / `computer.wav`
@@ -29,6 +49,16 @@ All notable user-visible changes to WhisperDesk are documented here.
 ### Changed
 
 - A new application icon in the redesign's style: the title bar's four-bar mark on a violet tile.
+- Asking for exactly one speaker skips speaker identification altogether (it used to spend many
+  minutes clustering only to put everything on one speaker), and needs no speaker models.
+
+### Fixed
+
+- Playback no longer dies when the output device changes (headset unplugged, default device
+  switched): it pauses at the same position on the new device.
+- A requested speaker who ends up with almost none of the speech (for example 19 s of a 30-minute
+  recording) now produces the "only N of M speakers could be told apart" hint.
+- Transcript rows and library rows line up with their columns again.
 
 ## [0.6.0-beta.1] - 2026-11-25
 
