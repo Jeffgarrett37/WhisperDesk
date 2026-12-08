@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using WhisperDesk.Transcription;
 
 namespace WhisperDesk.App.ViewModels;
@@ -33,6 +34,61 @@ public sealed partial class SpeakerTurnViewModel(
     /// <summary>Raised when <see cref="Text"/> is changed (from the reading view, on focus loss).</summary>
     public event EventHandler? TextEdited;
 
+    /// <summary>
+    /// The paragraph as Whisper first wrote it: the segments' <c>OriginalText</c> joined the same way
+    /// <see cref="SpeakerTurn.Text"/> joins <c>Text</c>. Never edited.
+    /// </summary>
+    public string OriginalText { get; } = string.Join(
+        ' ',
+        turn.Segments.Select(segment => segment.OriginalText.Trim()).Where(text => text.Length > 0));
+
+    /// <summary>The "view original" mode is on: <see cref="DisplayText"/> is <see cref="OriginalText"/> and the row cannot be edited.</summary>
+    public bool IsShowingOriginal { get; private set; }
+
+    /// <summary>What the read-only paragraph shows: the edited <see cref="Text"/>, or <see cref="OriginalText"/> while viewing the original.</summary>
+    public string DisplayText => IsShowingOriginal ? OriginalText : Text;
+
+    public bool CanEdit => !IsShowingOriginal;
+
+    /// <summary>The paragraph is swapped for its text box (a click, or Enter/F2 on the selected row). Focus loss ends it.</summary>
+    [ObservableProperty]
+    private bool isEditing;
+
+    /// <summary>
+    /// Which match inside <see cref="DisplayText"/> is the transcript's current search match, or
+    /// <see cref="TranscriptSegmentViewModel.NoCurrentMatch"/> when this paragraph does not hold it.
+    /// </summary>
+    [ObservableProperty]
+    private int highlightIndex = TranscriptSegmentViewModel.NoCurrentMatch;
+
+    /// <summary>Opens the paragraph for editing. Not available while the original text is shown.</summary>
+    [RelayCommand(CanExecute = nameof(CanEdit))]
+    private void BeginEdit() => IsEditing = true;
+
+    /// <summary>Closes the editor, keeping whatever was typed (the text box commits on focus loss).</summary>
+    [RelayCommand]
+    private void EndEdit() => IsEditing = false;
+
+    /// <summary>Switches between the edited and the original text; ends any edit in progress.</summary>
+    public void SetShowingOriginal(bool value)
+    {
+        if (IsShowingOriginal == value)
+        {
+            return;
+        }
+
+        IsShowingOriginal = value;
+        if (value)
+        {
+            IsEditing = false;
+        }
+
+        OnPropertyChanged(nameof(IsShowingOriginal));
+        OnPropertyChanged(nameof(DisplayText));
+        OnPropertyChanged(nameof(CanEdit));
+        BeginEditCommand.NotifyCanExecuteChanged();
+    }
+
     public TimeSpan Start => Turn.Start;
 
     public string TimestampLabel => TranscriptSegmentViewModel.FormatTimestamp(Turn.Start);
@@ -47,6 +103,7 @@ public sealed partial class SpeakerTurnViewModel(
     partial void OnTextChanged(string value)
     {
         _ = value;
+        OnPropertyChanged(nameof(DisplayText));
         TextEdited?.Invoke(this, EventArgs.Empty);
     }
 

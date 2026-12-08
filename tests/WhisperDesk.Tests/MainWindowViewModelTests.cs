@@ -1082,6 +1082,44 @@ public sealed class MainWindowViewModelTests
     }
 
     [Fact]
+    public async Task TranscriptToolbar_MetaLineFollowsTheTranscriptAndTheHeaderHidesOnTheTranscriptTab()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Toolbar");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+
+        Assert.Equal("3s", fixture.ViewModel.TranscriptMetaLine);
+        Assert.True(fixture.ViewModel.IsRecordingDetailsVisible);
+
+        var transcript = BuildTranscript(recording.Metadata.Id, "hello");
+        transcript.Speakers.Add(new TranscriptSpeaker { Id = "you", Name = "You", Source = TranscriptSource.You });
+        transcript.Speakers.Add(new TranscriptSpeaker { Id = "computer-1", Name = "Speaker 1", Source = TranscriptSource.Computer });
+        var changed = new List<string?>();
+        fixture.ViewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        fixture.ViewModel.Transcription.Transcript = transcript;
+
+        Assert.Contains(nameof(MainWindowViewModel.TranscriptMetaLine), changed);
+        Assert.StartsWith("3s · 2 speakers", fixture.ViewModel.TranscriptMetaLine);
+
+        // The completed header (title, meta, tabs) is the Recording tab's; the transcript pane replaces it.
+        fixture.ViewModel.ShowTranscriptTabCommand.Execute(null);
+        Assert.True(fixture.ViewModel.IsTranscriptPaneVisible);
+        Assert.False(fixture.ViewModel.IsRecordingDetailsVisible);
+        fixture.ViewModel.ShowRecordingTabCommand.Execute(null);
+        Assert.True(fixture.ViewModel.IsRecordingDetailsVisible);
+    }
+
+    [Fact]
+    public async Task PlaybackSpeedButton_IsAnInertPlaceholderUntilSpeedLands()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+
+        Assert.Equal("1.0×", fixture.ViewModel.PlaybackRateLabel);
+        Assert.False(fixture.ViewModel.CyclePlaybackRateCommand.CanExecute(null));
+    }
+
+    [Fact]
     public async Task TranscriptionCard_StatusChipAndActionsFollowTheState()
     {
         await using var fixture = await Fixture.CreateAsync();

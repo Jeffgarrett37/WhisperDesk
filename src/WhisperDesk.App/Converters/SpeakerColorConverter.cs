@@ -38,7 +38,11 @@ public sealed class SpeakerColorConverter : IValueConverter
             ? ((requested % PaletteCount) + PaletteCount) % PaletteCount
             : 0;
 
-        return Resolve(index);
+        // ConverterParameter "Dot" selects the saturated dot palette (SpeakerDotBrush0-5) the side panel's
+        // cards use; without it the result is the darker text palette used for speaker names.
+        return string.Equals(parameter as string, "Dot", StringComparison.Ordinal)
+            ? Application.Current?.TryFindResource(string.Create(CultureInfo.InvariantCulture, $"SpeakerDotBrush{index}")) as Brush ?? FallbackPalette[index]
+            : Resolve(index);
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>

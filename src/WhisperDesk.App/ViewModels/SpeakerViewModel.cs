@@ -21,6 +21,11 @@ public sealed partial class SpeakerViewModel : ObservableObject
 
     public string Id => Speaker.Id;
 
+    /// <summary>The microphone speaker ("You"): always a single known person, so it is labelled "mic" and cannot be split.</summary>
+    public bool IsMicrophone => Speaker.Source == TranscriptSource.You;
+
+    public bool CanSplit => !IsMicrophone;
+
     /// <summary>
     /// This speaker's position in <see cref="TranscriptionViewModel.Speakers"/> at the time it was
     /// added, used to pick a stable, consistent colour for its label (see

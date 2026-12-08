@@ -3,6 +3,7 @@ using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
+using WhisperDesk.App.Controls;
 using WhisperDesk.App.Services;
 using WhisperDesk.Audio.Playback;
 using WhisperDesk.Core.Models;
@@ -32,6 +33,7 @@ public partial class TranscriptionViewModel(
     private RecordingCatalogItem? recording;
     private bool lastProgressWasSpeakerIdentification;
     private bool isApplyingTurnEdit;
+    private bool suppressSpeakerRebuild;
     private readonly Dictionary<string, string?> generatedSpeakerIdsBySegmentId = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> generatedSpeakerNamesById = new(StringComparer.Ordinal);
 
@@ -274,8 +276,35 @@ public partial class TranscriptionViewModel(
 
     public bool HasSearchResults => Segments.Any(segment => segment.IsMatch);
 
-    /// <summary>Whether there is something to replace: a non-empty search with at least one match.</summary>
-    public bool CanReplace => SearchText.Trim().Length > 0 && HasSearchResults;
+    /// <summary>The text the rows highlight: <see cref="SearchText"/> trimmed, exactly as <c>ApplySearch</c> matches it.</summary>
+    public string SearchQuery => SearchText.Trim();
+
+    /// <summary>The find row's counter: "2 of 4" with a current match, "No matches", or empty with no search text.</summary>
+    [ObservableProperty]
+    private string searchCounter = string.Empty;
+
+    /// <summary>Whether there is something to replace: a non-empty search with at least one match (and the original text is not on show).</summary>
+    public bool CanReplace => !IsShowingOriginal && SearchText.Trim().Length > 0 && HasSearchResults;
+
+    // ---- View original --------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Renders every row from <c>OriginalText</c>, read-only: editing, replace and Save edits are disabled
+    /// until it is turned off again. Reset whenever a transcript is loaded.
+    /// </summary>
+    [ObservableProperty]
+    private bool isShowingOriginal;
+
+    /// <summary>Some segment's <c>Text</c> differs from its <c>OriginalText</c>.</summary>
+    public bool HasEdits => Segments.Any(segment => segment.HasEdit);
+
+    /// <summary>The amber chip is offered when there are edits to look behind, and stays while the original is showing.</summary>
+    public bool ShowViewOriginalChip => HasEdits || IsShowingOriginal;
+
+    public string ViewOriginalChipText => IsShowingOriginal ? "Showing original · back to edited" : "Edited · view original";
+
+    /// <summary>The transcript can be changed: there is one and the original text is not on show.</summary>
+    public bool CanEditTranscript => HasTranscript && !IsShowingOriginal;
 
     public bool AreSpeakerModelsInstalled => speakerModelManager.IsInstalled;
 
@@ -530,11 +559,14 @@ public partial class TranscriptionViewModel(
     }
 
     [RelayCommand]
-    private void AddSpeaker()
+    private void AddSpeaker() => CreateManualSpeaker(TranscriptSource.Computer);
+
+    /// <summary>Adds a hand-made speaker (id <c>manual-N</c>, the next free "Speaker N" name) to the transcript and the panel.</summary>
+    private SpeakerViewModel? CreateManualSpeaker(TranscriptSource source)
     {
         if (Transcript is null)
         {
-            return;
+            return null;
         }
 
         var manualNumber = 1;
@@ -547,12 +579,107 @@ public partial class TranscriptionViewModel(
         {
             Id = $"manual-{manualNumber}",
             Name = TranscriptSpeakers.NextSpeakerName(Transcript),
-            Source = TranscriptSource.Computer,
+            Source = source,
         };
         Transcript.Speakers.Add(speaker);
         var speakerViewModel = new SpeakerViewModel(speaker) { ColorIndex = Speakers.Count };
         speakerViewModel.NameChanged += OnSpeakerNameChanged;
         Speakers.Add(speakerViewModel);
+        return speakerViewModel;
+    }
+
+    /// <summary>
+    /// Splits a wrongly merged speaker: adds a new speaker on the same source and, when the selected
+    /// paragraph belongs to <paramref name="speaker"/>, moves that paragraph's segments to it. Only each
+    /// segment's <c>SpeakerId</c> changes (the same edit the Segments view's speaker picker makes), never
+    /// its text, <c>OriginalText</c> or timings. The microphone speaker cannot be split.
+    /// </summary>
+    [RelayCommand]
+    private void SplitSpeaker(SpeakerViewModel? speaker)
+    {
+        if (Transcript is null || speaker is null || !speaker.CanSplit)
+        {
+            return;
+        }
+
+        var created = CreateManualSpeaker(speaker.Speaker.Source);
+        if (created is null)
+        {
+            return;
+        }
+
+        var turn = SelectedTurn;
+        var moved = 0;
+        if (turn is not null && string.Equals(turn.SpeakerId, speaker.Id, StringComparison.Ordinal))
+        {
+            var ids = turn.Turn.Segments.Select(segment => segment.Id).ToHashSet(StringComparer.Ordinal);
+            suppressSpeakerRebuild = true;
+            try
+            {
+                foreach (var segment in Segments.Where(segment => ids.Contains(segment.Id)))
+                {
+                    segment.SpeakerId = created.Id;
+                    moved++;
+                }
+            }
+            finally
+            {
+                suppressSpeakerRebuild = false;
+            }
+
+            RebuildTurns();
+            ApplySearch();
+        }
+
+        StatusMessage = moved > 0
+            ? $"Moved {moved} segment{(moved == 1 ? string.Empty : "s")} to {created.Name}. Choose Save edits to keep it."
+            : $"Added {created.Name}. Choose Save edits to keep it.";
+    }
+
+    /// <summary>Whether "Identify speakers again" can run. False until it is implemented (stage D part 2).</summary>
+    public bool CanReidentifySpeakers => false;
+
+    /// <summary>Re-runs speaker identification on the existing transcript. A disabled placeholder so the side panel's layout is complete; part 2 implements it.</summary>
+    [RelayCommand(CanExecute = nameof(CanReidentifySpeakers))]
+    private void ReidentifySpeakers() => StatusMessage = "Identify speakers again is not available yet.";
+
+    /// <summary>The toolbar's "Speakers" segment: group the transcript into paragraphs by speaker.</summary>
+    [RelayCommand]
+    private void ShowSpeakersView() => IsSpeakerView = true;
+
+    /// <summary>The toolbar's "Segments" segment: one row per Whisper segment.</summary>
+    [RelayCommand]
+    private void ShowSegmentsView() => IsSpeakerView = false;
+
+    /// <summary>Switches the reading view between the edited and the original text.</summary>
+    [RelayCommand]
+    private void ToggleShowOriginal()
+    {
+        if (!HasEdits && !IsShowingOriginal)
+        {
+            return;
+        }
+
+        IsShowingOriginal = !IsShowingOriginal;
+    }
+
+    /// <summary>Enter or F2 on the selected row: opens its editor (Speakers view: the selected paragraph; Segments view: the selected segment).</summary>
+    [RelayCommand]
+    private void BeginEditSelected()
+    {
+        if (IsShowingOriginal)
+        {
+            return;
+        }
+
+        if (IsSpeakerView)
+        {
+            SelectedTurn?.BeginEditCommand.Execute(null);
+        }
+        else
+        {
+            SelectedTranscriptSegment?.BeginEditCommand.Execute(null);
+        }
     }
 
     [RelayCommand]
@@ -871,7 +998,7 @@ public partial class TranscriptionViewModel(
     private void ReplaceCurrentMatch()
     {
         var query = SearchText.Trim();
-        if (query.Length == 0)
+        if (query.Length == 0 || IsShowingOriginal)
         {
             return;
         }
@@ -902,7 +1029,7 @@ public partial class TranscriptionViewModel(
     private void ReplaceAllMatches()
     {
         var query = SearchText.Trim();
-        if (query.Length == 0)
+        if (query.Length == 0 || IsShowingOriginal)
         {
             return;
         }
@@ -934,7 +1061,7 @@ public partial class TranscriptionViewModel(
     [RelayCommand]
     private async Task SaveTranscriptAsync()
     {
-        if (Transcript is null || recording is null)
+        if (Transcript is null || recording is null || IsShowingOriginal)
         {
             return;
         }
@@ -1061,6 +1188,8 @@ public partial class TranscriptionViewModel(
 
     partial void OnTranscriptChanged(Transcript? value)
     {
+        // A different transcript always opens on its edited text.
+        IsShowingOriginal = false;
         Segments.Clear();
         Speakers.Clear();
         generatedSpeakerIdsBySegmentId.Clear();
@@ -1086,6 +1215,7 @@ public partial class TranscriptionViewModel(
             {
                 var segmentViewModel = new TranscriptSegmentViewModel(segment, ResolveSpeakerName, Speakers, ResolveSpeakerColorIndex);
                 segmentViewModel.SpeakerChanged += OnSegmentSpeakerChanged;
+                segmentViewModel.PropertyChanged += OnSegmentPropertyChanged;
                 Segments.Add(segmentViewModel);
                 generatedSpeakerIdsBySegmentId[segment.Id] = segment.SpeakerId;
             }
@@ -1098,7 +1228,42 @@ public partial class TranscriptionViewModel(
         OnPropertyChanged(nameof(HasSegments));
         OnPropertyChanged(nameof(IsTranscriptEmpty));
         OnPropertyChanged(nameof(TranscriptSummary));
+        NotifyEditStateProperties();
         NotifyCardProperties();
+    }
+
+    /// <summary>A segment's <c>HasEdit</c> moved, so whether the transcript has any edits (the view-original chip) may have too.</summary>
+    private void OnSegmentPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        _ = sender;
+        if (e.PropertyName == nameof(TranscriptSegmentViewModel.HasEdit))
+        {
+            NotifyEditStateProperties();
+        }
+    }
+
+    private void NotifyEditStateProperties()
+    {
+        OnPropertyChanged(nameof(HasEdits));
+        OnPropertyChanged(nameof(ShowViewOriginalChip));
+        OnPropertyChanged(nameof(ViewOriginalChipText));
+        OnPropertyChanged(nameof(CanEditTranscript));
+        OnPropertyChanged(nameof(CanReplace));
+    }
+
+    partial void OnIsShowingOriginalChanged(bool value)
+    {
+        foreach (var segment in Segments)
+        {
+            segment.SetShowingOriginal(value);
+        }
+
+        foreach (var turn in Turns)
+        {
+            turn.SetShowingOriginal(value);
+        }
+
+        NotifyEditStateProperties();
     }
 
     partial void OnTranscriptFontSizeChanged(double value)
@@ -1121,6 +1286,7 @@ public partial class TranscriptionViewModel(
     partial void OnSearchTextChanged(string value)
     {
         _ = value;
+        OnPropertyChanged(nameof(SearchQuery));
         ApplySearch();
     }
 
@@ -1270,6 +1436,7 @@ public partial class TranscriptionViewModel(
         {
             var turnViewModel = new SpeakerTurnViewModel(turn, ResolveSpeakerName, ResolveSpeakerColorIndex);
             turnViewModel.TextEdited += OnTurnTextEdited;
+            turnViewModel.SetShowingOriginal(IsShowingOriginal);
             Turns.Add(turnViewModel);
             foreach (var segment in turn.Segments)
             {
@@ -1397,10 +1564,56 @@ public partial class TranscriptionViewModel(
 
         next.IsCurrentMatch = true;
         SelectedTranscriptSegment = next;
+        RefreshSearchPresentation();
+    }
+
+    /// <summary>
+    /// Brings the find row's counter ("2 of 4") and each paragraph's current-match index in step with the
+    /// segments' <c>IsMatch</c>/<c>IsCurrentMatch</c> flags. The paragraph holding the current match
+    /// strengthens that one match; every other match in the transcript takes the lighter colour.
+    /// </summary>
+    private void RefreshSearchPresentation()
+    {
+        var query = SearchText.Trim();
+        var matches = Segments.Where(segment => segment.IsMatch).ToList();
+        var current = matches.FindIndex(segment => segment.IsCurrentMatch);
+        SearchCounter = query.Length == 0
+            ? string.Empty
+            : matches.Count == 0
+                ? "No matches"
+                : current < 0
+                    ? $"{matches.Count} match{(matches.Count == 1 ? string.Empty : "es")}"
+                    : $"{current + 1} of {matches.Count}";
+
+        foreach (var turn in Turns)
+        {
+            turn.HighlightIndex = TranscriptSegmentViewModel.NoCurrentMatch;
+        }
+
+        if (current >= 0 && turnBySegmentId.TryGetValue(matches[current].Id, out var holder))
+        {
+            var before = 0;
+            foreach (var segment in holder.Turn.Segments)
+            {
+                if (string.Equals(segment.Id, matches[current].Id, StringComparison.Ordinal))
+                {
+                    break;
+                }
+
+                before += HighlightSplitter.Split(segment.Text, query).Count(span => span.IsMatch);
+            }
+
+            holder.HighlightIndex = before;
+        }
     }
 
     private void OnSegmentSpeakerChanged(object? sender, EventArgs e)
     {
+        if (suppressSpeakerRebuild)
+        {
+            return;
+        }
+
         RebuildTurns();
         ApplySearch();
     }
@@ -1439,6 +1652,7 @@ public partial class TranscriptionViewModel(
         SearchStatus = query.Length == 0 ? string.Empty : $"{count} match{(count == 1 ? string.Empty : "es")}";
         OnPropertyChanged(nameof(HasSearchResults));
         OnPropertyChanged(nameof(CanReplace));
+        RefreshSearchPresentation();
     }
 
     private void MoveSearchResult(int direction)
@@ -1458,6 +1672,7 @@ public partial class TranscriptionViewModel(
 
         matches[next].IsCurrentMatch = true;
         SelectedTranscriptSegment = matches[next];
+        RefreshSearchPresentation();
     }
 
     private static string? ResolveSourcePath(string directory, string? fileName) =>

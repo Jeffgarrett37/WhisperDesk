@@ -40,6 +40,7 @@
         <converters:SpeakerColorConverter x:Key="SpeakerColor" />
         <converters:FractionToLengthConverter x:Key="FractionToLength" />
         <converters:WidthMinusConverter x:Key="WidthMinus" />
+        <converters:ScaleConverter x:Key="Scale" />
         <converters:ExportFormatLabelConverter x:Key="ExportFormatLabel" />
         <DataTemplate x:Key="ExportFormatItemTemplate">
             <TextBlock Text="{Binding Converter={StaticResource ExportFormatLabel}}" />
@@ -525,11 +526,11 @@
 
             <!--
                 Completed-recording header (mock 3): the title with an inline rename, the meta line, the
-                Open folder / Export / Delete actions and the Recording / Transcript tabs. It stays above
-                both tabs; the Transcript tab itself is restyled in stage D.
+                Open folder / Export / Delete actions and the Recording / Transcript tabs. It is hidden
+                while the Transcript tab shows: that pane fills the whole sheet and has its own Back.
             -->
             <Border Grid.Row="0" Padding="32,22,32,0"
-                    Visibility="{Binding IsCompletedVisible, Converter={StaticResource BooleanToVisibility}}">
+                    Visibility="{Binding IsRecordingDetailsVisible, Converter={StaticResource BooleanToVisibility}}">
                 <StackPanel>
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -1712,15 +1713,15 @@
         </Grid>
 
         <!--
-            Transcript reading tab. Restyled 2026-12-01 for stage 4 of docs/redesign-theme-plan.md:
-            find/replace moved onto its own strip under the toolbar, the display controls moved up
-            into the toolbar beside them, a 740 px reading measure with the timestamp in a left
-            gutter column, and the speakers panel rebuilt as cards with inline rename.
+            Transcript tab (stage D of docs/redesign-mock-fidelity-plan.md, mock 4). It fills the whole
+            content sheet: the completed-recording header and tabs are hidden while it shows, and its own
+            Back returns to the Recording tab. Toolbar rows reflow (ctl:FlowBarPanel) instead of clipping.
 
             Editing behaviour is deliberately untouched: a paragraph still commits on LostFocus and
-            writes Text only, never OriginalText, segment timings or speaker ids.
+            writes Text only, never OriginalText, segment timings or speaker ids. A row shows read-only
+            text until it is clicked (or Enter/F2 on the selected row), then swaps in its text box.
         -->
-        <Grid Grid.Row="1" Visibility="{Binding IsTranscriptPaneVisible, Converter={StaticResource BooleanToVisibility}}">
+        <Grid Grid.Row="0" Grid.RowSpan="2" Visibility="{Binding IsTranscriptPaneVisible, Converter={StaticResource BooleanToVisibility}}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -1728,74 +1729,146 @@
             </Grid.RowDefinitions>
 
             <!--
-                Toolbar. Both clusters are WrapPanels so a narrow window wraps them onto a second
-                line instead of clipping the right-hand buttons, which the old fixed 13-column grid
-                did below about 1100 px.
+                Toolbar. DataContext stays the window view model (Back and the title live there); the
+                transcript's own state is reached as Transcription.X. Corner radius 17 follows the
+                sheet's 18 less its 1 px border, so the ground does not poke out of the rounded corner.
             -->
-            <Border Grid.Row="0" Background="{DynamicResource CardAltBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}"
-                    BorderThickness="0,0,0,1" Padding="20,10" DataContext="{Binding Transcription}">
+            <Border Grid.Row="0" Background="{DynamicResource TranscriptToolbarBrush}" BorderBrush="{DynamicResource TranscriptDividerBrush}"
+                    BorderThickness="0,0,0,1" CornerRadius="17,17,0,0">
                 <StackPanel>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
+                    <!-- Row 1: Back + title on the left; view, display, copy, export and save on the right. -->
+                    <ctl:FlowBarPanel Gap="10" Margin="16,0" MinHeight="56">
+                        <Grid MinWidth="200" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Button Style="{StaticResource CompactButton}" Padding="13,0" Command="{Binding ShowRecordingTabCommand}"
+                                    AutomationProperties.Name="Back to the recording" ToolTip="Back to the recording">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M 9,3 L 5,7 L 9,11" Width="14" Height="14" Stretch="None" VerticalAlignment="Center"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                    <TextBlock Text="Back" Margin="7,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding CurrentRecording.DisplayName}" FontSize="13.5" FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding CurrentRecording.DisplayName}" />
+                                <TextBlock Text="{Binding TranscriptMetaLine}" FontSize="11" Margin="0,1,0,0"
+                                           Foreground="{DynamicResource FaintTextBrush}" Typography.NumeralAlignment="Tabular"
+                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding TranscriptMetaLine}" />
+                            </StackPanel>
+                        </Grid>
 
-                        <WrapPanel Grid.Column="0">
-                            <RadioButton Style="{StaticResource SegmentedTabToggle}" GroupName="TranscriptView" Content="Speakers"
-                                         IsChecked="{Binding IsSpeakerView}" Margin="0,0,6,0"
-                                         AutomationProperties.Name="Speaker view" ToolTip="Group the transcript into paragraphs by speaker" />
-                            <RadioButton Style="{StaticResource SegmentedTabToggle}" GroupName="TranscriptView" Content="Segments"
-                                         IsChecked="{Binding IsSpeakerView, Converter={StaticResource BooleanNot}}" Margin="0,0,16,0"
-                                         AutomationProperties.Name="Segments view" ToolTip="Show and edit one-line Whisper segments" />
-                            <CheckBox Content="Timestamps" IsChecked="{Binding ShowTimestamps}" Margin="0,0,16,0"
-                                      VerticalAlignment="Center" AutomationProperties.Name="Show timestamps" />
-                            <Button Style="{StaticResource IconButtonOutlined}" Content="A−" Command="{Binding DecreaseFontSizeCommand}"
-                                    AutomationProperties.Name="Decrease transcript font size" ToolTip="Decrease font size" />
-                            <TextBlock Text="{Binding FontSizeLabel}" MinWidth="26" TextAlignment="Center" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource SecondaryTextBrush}" Typography.NumeralAlignment="Tabular" />
-                            <Button Style="{StaticResource IconButtonOutlined}" Content="A+" Command="{Binding IncreaseFontSizeCommand}"
-                                    AutomationProperties.Name="Increase transcript font size" ToolTip="Increase font size" />
-                        </WrapPanel>
-
-                        <WrapPanel Grid.Column="1" HorizontalAlignment="Right">
-                            <Button Content="Copy" Command="{Binding CopyTranscriptCommand}" Margin="8,0,0,0"
+                        <WrapPanel Margin="-8,0,0,0">
+                            <Border Style="{StaticResource SegmentedTrackCompact}" Padding="3" Margin="8,3,0,3" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton Style="{StaticResource SegmentedItemCompact}" Content="Speakers"
+                                                 IsChecked="{Binding Transcription.IsSpeakerView, Mode=OneWay}"
+                                                 Command="{Binding Transcription.ShowSpeakersViewCommand}"
+                                                 AutomationProperties.Name="Speaker view" ToolTip="Group the transcript into paragraphs by speaker" />
+                                    <RadioButton Style="{StaticResource SegmentedItemCompact}" Content="Segments" Margin="3,0,0,0"
+                                                 IsChecked="{Binding Transcription.IsSegmentsView, Mode=OneWay}"
+                                                 Command="{Binding Transcription.ShowSegmentsViewCommand}"
+                                                 AutomationProperties.Name="Segments view" ToolTip="Show and edit one-line Whisper segments" />
+                                </StackPanel>
+                            </Border>
+                            <CheckBox Content="Timestamps" IsChecked="{Binding Transcription.ShowTimestamps}" Margin="8,3,0,3"
+                                      FontSize="12.5" Foreground="{DynamicResource IconForegroundBrush}" VerticalAlignment="Center"
+                                      AutomationProperties.Name="Show timestamps" />
+                            <Button Style="{StaticResource IconButtonOutlined}" Content="A−" FontSize="13" Margin="8,3,0,3"
+                                    Command="{Binding Transcription.DecreaseFontSizeCommand}"
+                                    AutomationProperties.Name="Decrease transcript font size"
+                                    ToolTip="{Binding Transcription.FontSizeLabel, StringFormat='Decrease font size (now {0})'}" />
+                            <Button Style="{StaticResource IconButtonOutlined}" Content="A+" FontSize="13" Margin="3,3,0,3"
+                                    Command="{Binding Transcription.IncreaseFontSizeCommand}"
+                                    AutomationProperties.Name="Increase transcript font size"
+                                    ToolTip="{Binding Transcription.FontSizeLabel, StringFormat='Increase font size (now {0})'}" />
+                            <Border Width="1" Height="24" Background="{DynamicResource ControlBorderBrush}" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            <Button Style="{StaticResource CompactButton}" Padding="13,0" Content="Copy" Margin="8,3,0,3"
+                                    Command="{Binding Transcription.CopyTranscriptCommand}"
                                     AutomationProperties.Name="Copy transcript with timestamps" ToolTip="Copy with timestamps" />
-                            <Button Content="Copy plain" Command="{Binding CopyPlainTextCommand}" Margin="8,0,0,0"
+                            <Button Style="{StaticResource CompactButton}" Padding="13,0" Content="Copy plain" Margin="8,3,0,3"
+                                    Command="{Binding Transcription.CopyPlainTextCommand}"
                                     AutomationProperties.Name="Copy transcript without timestamps" ToolTip="Copy plain text" />
-                            <ComboBox ItemsSource="{Binding ExportFormats}" ItemTemplate="{StaticResource ExportFormatItemTemplate}" SelectedItem="{Binding SelectedExportFormat}"
-                                      MinWidth="110" Margin="8,0,0,0" AutomationProperties.Name="Transcript export format" />
-                            <Button Content="Export" Command="{Binding ExportTranscriptCommand}" Margin="8,0,0,0"
-                                    AutomationProperties.Name="Export transcript" ToolTip="Export the transcript to a file" />
-                            <Button Style="{StaticResource PrimaryButton}" Content="Save edits" Command="{Binding SaveTranscriptCommand}"
-                                    Margin="8,0,0,0" AutomationProperties.Name="Save transcript edits" ToolTip="Save transcript edits" />
+                            <Button Style="{StaticResource CompactButton}" Padding="13,0" Margin="8,3,0,3" ctl:MenuOnClick.IsEnabled="True"
+                                    IsEnabled="{Binding Transcription.HasTranscript}"
+                                    AutomationProperties.Name="Export transcript" ToolTip="Export the transcript to a file">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Export" VerticalAlignment="Center" />
+                                    <Path Data="M 2,4 L 5,7 L 8,4" Width="10" Height="10" Margin="8,1,0,0" Stretch="None"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          VerticalAlignment="Center" />
+                                </StackPanel>
+                                <Button.ContextMenu>
+                                    <ContextMenu ItemsSource="{Binding Transcription.ExportFormats}">
+                                        <ContextMenu.ItemContainerStyle>
+                                            <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                                                <Setter Property="Command" Value="{Binding DataContext.ExportTranscriptAsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                <Setter Property="CommandParameter" Value="{Binding}" />
+                                                <Setter Property="Header" Value="{Binding Converter={StaticResource ExportFormatLabel}}" />
+                                            </Style>
+                                        </ContextMenu.ItemContainerStyle>
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
+                            <Button Style="{StaticResource PrimaryCompactButton}" Content="Save edits" Margin="8,3,0,3"
+                                    Command="{Binding Transcription.SaveTranscriptCommand}"
+                                    IsEnabled="{Binding Transcription.CanEditTranscript}"
+                                    AutomationProperties.Name="Save transcript edits" ToolTip="Save transcript edits" />
                         </WrapPanel>
-                    </Grid>
+                    </ctl:FlowBarPanel>
 
-                    <!-- Find and replace, on its own strip so the toolbar above stays readable. -->
-                    <WrapPanel Margin="0,10,0,0">
-                        <TextBox Width="230" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                                 AutomationProperties.Name="Search transcript text" ToolTip="Search transcript text" />
-                        <TextBlock Text="{Binding SearchStatus}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                   VerticalAlignment="Center" Margin="10,0,2,0" MinWidth="58"
-                                   Typography.NumeralAlignment="Tabular" />
-                        <Button Style="{StaticResource IconButtonOutlined}" Content="◀" Command="{Binding PreviousSearchResultCommand}"
-                                IsEnabled="{Binding HasSearchResults}"
-                                AutomationProperties.Name="Previous search match" ToolTip="Previous match" />
-                        <Button Style="{StaticResource IconButtonOutlined}" Content="▶" Command="{Binding NextSearchResultCommand}"
-                                IsEnabled="{Binding HasSearchResults}"
-                                AutomationProperties.Name="Next search match" ToolTip="Next match" />
-                        <Border Width="1" Height="22" Background="{DynamicResource BorderBrush}" Margin="10,0" VerticalAlignment="Center" />
-                        <TextBox Width="230" Text="{Binding ReplaceText, UpdateSourceTrigger=PropertyChanged}"
-                                 AutomationProperties.Name="Replacement text"
-                                 ToolTip="Replacement text (leave empty to delete the matched text)" />
-                        <Button Content="Replace" Command="{Binding ReplaceCurrentMatchCommand}"
-                                IsEnabled="{Binding CanReplace}" Margin="8,0,0,0"
-                                AutomationProperties.Name="Replace current match" ToolTip="Replace the current match" />
-                        <Button Content="Replace all" Command="{Binding ReplaceAllMatchesCommand}"
-                                IsEnabled="{Binding CanReplace}" Margin="8,0,0,0"
-                                AutomationProperties.Name="Replace all matches" ToolTip="Replace every match in this transcript" />
-                    </WrapPanel>
+                    <!-- Row 2: find and replace on the left; the view-original chip on the right. -->
+                    <ctl:FlowBarPanel Gap="8" Margin="16,0,16,10" MinHeight="50">
+                        <WrapPanel Margin="-8,0,0,0" MinWidth="520" VerticalAlignment="Center">
+                            <TextBox Style="{StaticResource SearchBox}" MinHeight="36" Width="230" Margin="8,3,0,3" Padding="32,0,10,0"
+                                     ctl:ControlChrome.Placeholder="Search this transcript"
+                                     Text="{Binding Transcription.SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="Search transcript text" ToolTip="Search transcript text" />
+                            <TextBlock Text="{Binding Transcription.SearchCounter}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource SecondaryTextBrush}" Typography.NumeralAlignment="Tabular"
+                                       AutomationProperties.Name="Search match counter" />
+                            <Button Style="{StaticResource IconButtonOutlined}" Margin="8,3,0,3"
+                                    Command="{Binding Transcription.PreviousSearchResultCommand}"
+                                    IsEnabled="{Binding Transcription.HasSearchResults}"
+                                    AutomationProperties.Name="Previous search match" ToolTip="Previous match">
+                                <Path Data="M 8,2 L 4,6 L 8,10" Width="12" Height="12" Stretch="None"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                            </Button>
+                            <Button Style="{StaticResource IconButtonOutlined}" Margin="8,3,0,3"
+                                    Command="{Binding Transcription.NextSearchResultCommand}"
+                                    IsEnabled="{Binding Transcription.HasSearchResults}"
+                                    AutomationProperties.Name="Next search match" ToolTip="Next match">
+                                <Path Data="M 4,2 L 8,6 L 4,10" Width="12" Height="12" Stretch="None"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                            </Button>
+                            <Border Width="1" Height="22" Background="{DynamicResource ControlBorderBrush}" Margin="10,0,2,0" VerticalAlignment="Center" />
+                            <TextBox MinHeight="36" Width="230" Margin="8,3,0,3" ctl:ControlChrome.Placeholder="Replace with…"
+                                     Text="{Binding Transcription.ReplaceText, UpdateSourceTrigger=PropertyChanged}"
+                                     IsEnabled="{Binding Transcription.CanEditTranscript}"
+                                     AutomationProperties.Name="Replacement text"
+                                     ToolTip="Replacement text (leave empty to delete the matched text)" />
+                            <Button Style="{StaticResource CompactButton}" Padding="13,0" Content="Replace" Margin="8,3,0,3"
+                                    Command="{Binding Transcription.ReplaceCurrentMatchCommand}"
+                                    IsEnabled="{Binding Transcription.CanReplace}"
+                                    AutomationProperties.Name="Replace current match" ToolTip="Replace the current match" />
+                            <Button Style="{StaticResource CompactButton}" Padding="13,0" Content="Replace all" Margin="8,3,0,3"
+                                    Command="{Binding Transcription.ReplaceAllMatchesCommand}"
+                                    IsEnabled="{Binding Transcription.CanReplace}"
+                                    AutomationProperties.Name="Replace all matches" ToolTip="Replace every match in this transcript" />
+                        </WrapPanel>
+
+                        <Button Style="{StaticResource ChipAmberButton}" Content="{Binding Transcription.ViewOriginalChipText}"
+                                Command="{Binding Transcription.ToggleShowOriginalCommand}"
+                                Visibility="{Binding Transcription.ShowViewOriginalChip, Converter={StaticResource BooleanToVisibility}}"
+                                AutomationProperties.Name="View original text"
+                                ToolTip="Switch between the edited text and what Whisper first wrote (read-only)" />
+                    </ctl:FlowBarPanel>
                 </StackPanel>
             </Border>
 
@@ -1818,68 +1891,118 @@
                                 AutomationProperties.Name="Go to Recording tab" />
                     </StackPanel>
 
-                    <ListBox x:Name="TurnList" Style="{StaticResource TranscriptListBox}" Padding="0,22,0,28"
+                    <ListBox x:Name="TurnList" Style="{StaticResource TranscriptListBox}" Padding="0,26,0,28"
                              MaxWidth="740" HorizontalAlignment="Center"
                              ItemsSource="{Binding Turns}" SelectedItem="{Binding SelectedTurn, Mode=OneWay}"
                              SelectionChanged="OnTranscriptListSelectionChanged"
                              PreviewMouseWheel="OnTranscriptListUserScroll" PreviewMouseDown="OnTranscriptListPreviewMouseDown"
                              PreviewKeyDown="OnTranscriptListPreviewKeyDown" ScrollViewer.ScrollChanged="OnTranscriptListScrollChanged"
                              Visibility="{Binding IsSpeakerView, Converter={StaticResource BooleanToVisibility}}">
+                        <ListBox.InputBindings>
+                            <KeyBinding Key="F2" Command="{Binding BeginEditSelectedCommand}" />
+                            <KeyBinding Key="Return" Command="{Binding BeginEditSelectedCommand}" />
+                        </ListBox.InputBindings>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <!--
-                                    The turn is its own rounded row on the 740 px measure; the
-                                    dividers the old list used are gone, so hover and selection do
-                                    the separating. Background and BorderBrush are set only by the
-                                    style's triggers: a local value on the element would outrank
-                                    them and the row would never highlight.
+                                    The turn is its own rounded row on the 740 px measure: a 76 px
+                                    timestamp column, 18 px gap, then speaker name and paragraph.
+                                    Background and BorderBrush are set only by the style's triggers: a
+                                    local value on the element would outrank them and the row would
+                                    never highlight. Editing is the last trigger so it wins over the
+                                    selected and playing looks.
                                 -->
                                 <Border HorizontalAlignment="Stretch" CornerRadius="12"
-                                        BorderThickness="1" Padding="16,13" Margin="0,2">
+                                        BorderThickness="1" Padding="15,13">
                                     <Border.Style>
                                         <Style TargetType="Border">
                                             <Setter Property="Background" Value="Transparent" />
                                             <Setter Property="BorderBrush" Value="Transparent" />
                                             <Style.Triggers>
                                                 <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter Property="Background" Value="{DynamicResource RowHoverBrush}" />
+                                                    <Setter Property="Background" Value="{DynamicResource TurnHoverBrush}" />
                                                 </Trigger>
-                                                <DataTrigger Binding="{Binding IsMatch}" Value="True">
-                                                    <Setter Property="Background" Value="{DynamicResource SearchMatchRowBrush}" />
-                                                </DataTrigger>
                                                 <DataTrigger Binding="{Binding IsPlaying}" Value="True">
                                                     <Setter Property="Background" Value="{DynamicResource PlaybackRowBrush}" />
                                                     <Setter Property="BorderBrush" Value="{DynamicResource PlaybackRowBorderBrush}" />
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
                                                     <Setter Property="Background" Value="{DynamicResource RowSelectedBrush}" />
-                                                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource EditFocusRingBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource TranscriptToolbarBrush}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
                                     </Border.Style>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <!-- Auto, so hiding the timestamps collapses the gutter rather than leaving a hole. -->
+                                            <!-- Auto, so hiding the timestamps collapses the column rather than leaving a hole. -->
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <Button Grid.Column="0" Style="{StaticResource TranscriptTimestampButton}" Content="{Binding TimestampLabel}"
-                                                HorizontalAlignment="Left"
+                                                Width="76" HorizontalAlignment="Left"
                                                 Command="{Binding DataContext.Transcription.SeekTurnCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                CommandParameter="{Binding}" Margin="0,3,18,0"
+                                                CommandParameter="{Binding}" Margin="0,5,18,0"
+                                                AutomationProperties.Name="Play from this paragraph"
                                                 Visibility="{Binding DataContext.Transcription.ShowTimestamps, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BooleanToVisibility}}" />
                                         <StackPanel Grid.Column="1">
-                                            <TextBlock Text="{Binding SpeakerName}" FontSize="12.5" FontWeight="SemiBold"
-                                                       Margin="0,0,0,2"
-                                                       Foreground="{Binding SpeakerColorIndex, Converter={StaticResource SpeakerColor}}" />
-                                            <!-- Editable in place (2026-11-25): bound on LostFocus so the paragraph is
-                                                 committed once and then distributed back over its segments, which keeps
-                                                 per-segment timing and OriginalText intact. -->
-                                            <TextBox Style="{StaticResource TranscriptParagraph}" Text="{Binding Text, UpdateSourceTrigger=LostFocus}"
-                                                     AutomationProperties.Name="Edit this paragraph"
-                                                     ToolTip="Edit this paragraph, then choose Save edits"
-                                                     FontSize="{Binding DataContext.Transcription.TranscriptFontSize, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                            <Grid Margin="0,0,0,4">
+                                                <TextBlock Text="{Binding SpeakerName}" FontSize="{Binding DataContext.Transcription.TranscriptFontSize, RelativeSource={RelativeSource AncestorType=Window}}" FontWeight="SemiBold"
+                                                           LineHeight="{Binding DataContext.Transcription.TranscriptFontSize, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Scale}, ConverterParameter=1.45}" LineStackingStrategy="BlockLineHeight"
+                                                           Foreground="{Binding SpeakerColorIndex, Converter={StaticResource SpeakerColor}}" />
+                                                <ContentControl Style="{StaticResource ChipNeutral}" Height="20" FontSize="10.5"
+                                                                HorizontalAlignment="Right" Content="editing · click away to keep"
+                                                                Visibility="{Binding IsEditing, Converter={StaticResource BooleanToVisibility}}" />
+                                            </Grid>
+                                            <Grid>
+                                                <!-- Read-only paragraph: search matches highlighted; a click opens the editor. -->
+                                                <TextBlock Background="Transparent" TextWrapping="Wrap"
+                                                           Foreground="{DynamicResource TranscriptTextBrush}"
+                                                           FontSize="{Binding DataContext.Transcription.TranscriptFontSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                           LineHeight="{Binding DataContext.Transcription.TranscriptFontSize, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Scale}, ConverterParameter=1.72}"
+                                                           LineStackingStrategy="BlockLineHeight"
+                                                           ctl:HighlightedText.Text="{Binding DisplayText}"
+                                                           ctl:HighlightedText.Query="{Binding DataContext.Transcription.SearchQuery, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                           ctl:HighlightedText.CurrentIndex="{Binding HighlightIndex}"
+                                                           AutomationProperties.Name="Paragraph">
+                                                    <TextBlock.InputBindings>
+                                                        <MouseBinding Gesture="LeftClick" Command="{Binding BeginEditCommand}" />
+                                                    </TextBlock.InputBindings>
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Cursor" Value="IBeam" />
+                                                            <Setter Property="ToolTip" Value="Click to edit this paragraph" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding IsShowingOriginal}" Value="True">
+                                                                    <Setter Property="Cursor" Value="Arrow" />
+                                                                    <Setter Property="ToolTip" Value="Showing the original text (read-only)" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <!-- Editing: the existing paragraph text box in place, bound on LostFocus so the
+                                                     paragraph is committed once and distributed back over its segments, which
+                                                     keeps per-segment timing and OriginalText intact. The ring is drawn 6 px
+                                                     outside the text (negative margin cancels the ring's own size). -->
+                                                <Border Margin="-6" Padding="4" BorderThickness="2" CornerRadius="6"
+                                                        BorderBrush="{DynamicResource EditFocusRingBrush}"
+                                                        Visibility="{Binding IsEditing, Converter={StaticResource BooleanToVisibility}}">
+                                                    <TextBox Style="{StaticResource TranscriptParagraph}" Text="{Binding Text, UpdateSourceTrigger=LostFocus}"
+                                                             AutomationProperties.Name="Edit this paragraph"
+                                                             FontSize="{Binding DataContext.Transcription.TranscriptFontSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                             TextBlock.LineHeight="{Binding DataContext.Transcription.TranscriptFontSize, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Scale}, ConverterParameter=1.72}"
+                                                             TextBlock.LineStackingStrategy="BlockLineHeight"
+                                                             ctl:ParagraphEditing.EndCommand="{Binding EndEditCommand}" />
+                                                </Border>
+                                            </Grid>
                                         </StackPanel>
                                     </Grid>
                                 </Border>
@@ -1887,35 +2010,41 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
 
-                    <ListBox x:Name="SegmentList" Style="{StaticResource TranscriptListBox}" Padding="0,22,0,28"
+                    <ListBox x:Name="SegmentList" Style="{StaticResource TranscriptListBox}" Padding="0,26,0,28"
                              MaxWidth="820" HorizontalAlignment="Center"
                              ItemsSource="{Binding Segments}" SelectedItem="{Binding SelectedTranscriptSegment, Mode=OneWay}"
                              SelectionChanged="OnTranscriptListSelectionChanged"
                              PreviewMouseWheel="OnTranscriptListUserScroll" PreviewMouseDown="OnTranscriptListPreviewMouseDown"
                              PreviewKeyDown="OnTranscriptListPreviewKeyDown" ScrollViewer.ScrollChanged="OnTranscriptListScrollChanged"
                              Visibility="{Binding IsSegmentsView, Converter={StaticResource BooleanToVisibility}}">
+                        <ListBox.InputBindings>
+                            <KeyBinding Key="F2" Command="{Binding BeginEditSelectedCommand}" />
+                            <KeyBinding Key="Return" Command="{Binding BeginEditSelectedCommand}" />
+                        </ListBox.InputBindings>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
+                                <!-- Same row as the Speakers view on an 820 px measure, plus the source label and the speaker picker. -->
                                 <Border HorizontalAlignment="Stretch" CornerRadius="12"
-                                        BorderThickness="1" Padding="16,11" Margin="0,2">
+                                        BorderThickness="1" Padding="15,13">
                                     <Border.Style>
                                         <Style TargetType="Border">
                                             <Setter Property="Background" Value="Transparent" />
                                             <Setter Property="BorderBrush" Value="Transparent" />
                                             <Style.Triggers>
                                                 <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter Property="Background" Value="{DynamicResource RowHoverBrush}" />
+                                                    <Setter Property="Background" Value="{DynamicResource TurnHoverBrush}" />
                                                 </Trigger>
-                                                <DataTrigger Binding="{Binding IsMatch}" Value="True">
-                                                    <Setter Property="Background" Value="{DynamicResource SearchMatchRowBrush}" />
-                                                </DataTrigger>
                                                 <DataTrigger Binding="{Binding IsPlaying}" Value="True">
                                                     <Setter Property="Background" Value="{DynamicResource PlaybackRowBrush}" />
                                                     <Setter Property="BorderBrush" Value="{DynamicResource PlaybackRowBorderBrush}" />
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding IsCurrentMatch}" Value="True">
                                                     <Setter Property="Background" Value="{DynamicResource RowSelectedBrush}" />
-                                                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource EditFocusRingBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource TranscriptToolbarBrush}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
@@ -1927,22 +2056,66 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <Button Grid.Column="0" Style="{StaticResource TranscriptTimestampButton}" Content="{Binding TimestampLabel}"
-                                                HorizontalAlignment="Left"
+                                                Width="76" HorizontalAlignment="Left"
                                                 Command="{Binding DataContext.Transcription.SeekSegmentCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                CommandParameter="{Binding}" Margin="0,3,18,0"
+                                                CommandParameter="{Binding}" Margin="0,5,18,0"
+                                                AutomationProperties.Name="Play from this segment"
                                                 Visibility="{Binding DataContext.Transcription.ShowTimestamps, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BooleanToVisibility}}" />
                                         <StackPanel Grid.Column="1">
-                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
-                                                <TextBlock Text="{Binding SpeakerName}" FontSize="12" FontWeight="SemiBold"
-                                                           Foreground="{Binding SpeakerColorIndex, Converter={StaticResource SpeakerColor}}" />
-                                                <TextBlock Text="{Binding SourceLabel}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"
-                                                           VerticalAlignment="Center" Margin="8,0,0,0" />
-                                            </StackPanel>
-                                            <TextBox Style="{StaticResource TranscriptParagraph}" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
-                                                     AutomationProperties.Name="Edit this segment"
-                                                     FontSize="{Binding DataContext.Transcription.TranscriptFontSize, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                            <Grid Margin="0,0,0,4">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding SpeakerName}" FontSize="{Binding DataContext.Transcription.TranscriptFontSize, RelativeSource={RelativeSource AncestorType=Window}}" FontWeight="SemiBold"
+                                                               LineHeight="{Binding DataContext.Transcription.TranscriptFontSize, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Scale}, ConverterParameter=1.45}" LineStackingStrategy="BlockLineHeight"
+                                                               Foreground="{Binding SpeakerColorIndex, Converter={StaticResource SpeakerColor}}" />
+                                                    <TextBlock Text="{Binding SourceLabel}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"
+                                                               VerticalAlignment="Center" Margin="8,0,0,0" />
+                                                </StackPanel>
+                                                <ContentControl Style="{StaticResource ChipNeutral}" Height="20" FontSize="10.5"
+                                                                HorizontalAlignment="Right" Content="editing · click away to keep"
+                                                                Visibility="{Binding IsEditing, Converter={StaticResource BooleanToVisibility}}" />
+                                            </Grid>
+                                            <Grid>
+                                                <TextBlock Background="Transparent" TextWrapping="Wrap"
+                                                           Foreground="{DynamicResource TranscriptTextBrush}"
+                                                           FontSize="{Binding DataContext.Transcription.TranscriptFontSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                           LineHeight="{Binding DataContext.Transcription.TranscriptFontSize, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Scale}, ConverterParameter=1.72}"
+                                                           LineStackingStrategy="BlockLineHeight"
+                                                           ctl:HighlightedText.Text="{Binding DisplayText}"
+                                                           ctl:HighlightedText.Query="{Binding DataContext.Transcription.SearchQuery, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                           ctl:HighlightedText.CurrentIndex="{Binding HighlightIndex}"
+                                                           AutomationProperties.Name="Segment">
+                                                    <TextBlock.InputBindings>
+                                                        <MouseBinding Gesture="LeftClick" Command="{Binding BeginEditCommand}" />
+                                                    </TextBlock.InputBindings>
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Cursor" Value="IBeam" />
+                                                            <Setter Property="ToolTip" Value="Click to edit this segment" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding IsShowingOriginal}" Value="True">
+                                                                    <Setter Property="Cursor" Value="Arrow" />
+                                                                    <Setter Property="ToolTip" Value="Showing the original text (read-only)" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <Border Margin="-6" Padding="4" BorderThickness="2" CornerRadius="6"
+                                                        BorderBrush="{DynamicResource EditFocusRingBrush}"
+                                                        Visibility="{Binding IsEditing, Converter={StaticResource BooleanToVisibility}}">
+                                                    <TextBox Style="{StaticResource TranscriptParagraph}" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
+                                                             AutomationProperties.Name="Edit this segment"
+                                                             FontSize="{Binding DataContext.Transcription.TranscriptFontSize, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                             TextBlock.LineHeight="{Binding DataContext.Transcription.TranscriptFontSize, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource Scale}, ConverterParameter=1.72}"
+                                                             TextBlock.LineStackingStrategy="BlockLineHeight"
+                                                             ctl:ParagraphEditing.EndCommand="{Binding EndEditCommand}" />
+                                                </Border>
+                                            </Grid>
                                         </StackPanel>
-                                        <ComboBox Grid.Column="2" ItemsSource="{Binding Speakers}" DisplayMemberPath="Name"
+                                        <ComboBox Grid.Column="2" Style="{StaticResource CompactComboBox}" ItemsSource="{Binding Speakers}" DisplayMemberPath="Name"
                                                   SelectedValuePath="Id" SelectedValue="{Binding SpeakerId}"
                                                   MinWidth="120" FontSize="11" VerticalAlignment="Top" Margin="14,0,0,0"
                                                   AutomationProperties.Name="Segment speaker" />
@@ -1961,88 +2134,172 @@
                             ToolTip="Scroll back to the part that is playing and keep following it" />
                 </Grid>
 
-                <!-- Options panel: the speakers list, with the transcript summary pinned at the foot. -->
-                <Border Grid.Column="1" Background="{DynamicResource CardAltBrush}" BorderThickness="1,0,0,0"
-                        BorderBrush="{DynamicResource SubtleBorderBrush}" Padding="18,20">
+                <!--
+                    Side panel (300 w): the speakers (rename, split), the re-run controls, and at the foot the
+                    transcript summary and the note on what edits touch. Everything above the foot scrolls.
+                -->
+                <Border Grid.Column="1" Background="{DynamicResource TranscriptToolbarBrush}" BorderThickness="1,0,0,0"
+                        BorderBrush="{DynamicResource TranscriptDividerBrush}" Padding="18,22">
                     <Grid>
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <Grid Grid.Row="0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Speakers" Style="{StaticResource SectionLabel}" Margin="0" VerticalAlignment="Center" />
-                            <Button Grid.Column="1" Content="Add speaker" Command="{Binding AddSpeakerCommand}"
-                                    Padding="9,4" FontSize="12"
-                                    AutomationProperties.Name="Add speaker" ToolTip="Split a wrongly merged speaker into a new one by hand" />
-                        </Grid>
+                        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ctl:TrackedText FontSize="11" Text="SPEAKERS" Foreground="{DynamicResource LabelTextBrush}" VerticalAlignment="Center" />
+                                    <Button Grid.Column="1" Style="{StaticResource SmallButton}" Content="Add speaker" Padding="9,0"
+                                            Command="{Binding AddSpeakerCommand}"
+                                            AutomationProperties.Name="Add speaker" ToolTip="Add a speaker by hand" />
+                                </Grid>
 
-                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,12,0,0">
-                            <ItemsControl ItemsSource="{Binding Speakers}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                                                BorderThickness="1" CornerRadius="11" Padding="10,7" Margin="0,0,0,7">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <Ellipse Width="9" Height="9" Fill="{Binding ColorIndex, Converter={StaticResource SpeakerColor}}"
-                                                         VerticalAlignment="Center" Margin="0,0,9,0" />
-                                                <TextBox Grid.Column="1" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
-                                                         Background="Transparent" BorderBrush="Transparent" FontWeight="SemiBold"
-                                                         MinHeight="28" Padding="3,0"
-                                                         AutomationProperties.Name="Speaker name" ToolTip="Rename this speaker" />
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                                <ItemsControl ItemsSource="{Binding Speakers}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                                    BorderThickness="1" CornerRadius="11" Padding="10,8" Margin="0,0,0,7">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Ellipse Width="9" Height="9" Fill="{Binding ColorIndex, Converter={StaticResource SpeakerColor}, ConverterParameter=Dot}"
+                                                             VerticalAlignment="Center" Margin="0,0,9,0" />
+                                                    <TextBox Grid.Column="1" Style="{StaticResource SpeakerNameBox}"
+                                                             Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
+                                                             AutomationProperties.Name="Speaker name" ToolTip="Rename this speaker" />
+                                                    <!-- The microphone speaker is one known person: a "mic" chip instead of the split button. -->
+                                                    <ContentControl Grid.Column="2" Style="{StaticResource ChipNeutral}" Height="20" FontSize="10"
+                                                                    Margin="9,0,0,0" Content="mic"
+                                                                    Visibility="{Binding IsMicrophone, Converter={StaticResource BooleanToVisibility}}" />
+                                                    <Button Grid.Column="2" Style="{StaticResource IconButtonSmall}" Margin="9,0,0,0"
+                                                            Command="{Binding DataContext.Transcription.SplitSpeakerCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}"
+                                                            Visibility="{Binding CanSplit, Converter={StaticResource BooleanToVisibility}}"
+                                                            AutomationProperties.Name="Split into a new speaker"
+                                                            ToolTip="Split into a new speaker: moves the selected paragraph to a new speaker">
+                                                        <Path Data="M 2,7 H 6 M 6,7 L 9,4 M 6,7 L 9,10 M 10.5,2 V 12" Width="14" Height="14" Stretch="None"
+                                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                              StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                                    </Button>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <ctl:TrackedText FontSize="11" Text="RE-RUN" Foreground="{DynamicResource LabelTextBrush}" Margin="0,11,0,10" />
+                                <ComboBox Style="{StaticResource CompactComboBox}" ItemsSource="{Binding SpeakerCountOptions}"
+                                          SelectedValuePath="Count" SelectedValue="{Binding ExpectedSpeakerCount}"
+                                          AutomationProperties.Name="Expected speaker count" ToolTip="Speaker count (Auto detects automatically)">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding DisplayName, StringFormat='Speakers: {0}'}" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <TextBlock Text="{Binding MatchSensitivityLabel}" FontSize="12" Margin="0,8,0,0"
+                                           Foreground="{DynamicResource SecondaryTextBrush}" Typography.NumeralAlignment="Tabular" />
+                                <Slider Minimum="0.3" Maximum="0.9" TickFrequency="0.05" SmallChange="0.05" LargeChange="0.05"
+                                        IsSnapToTickEnabled="True" Margin="0,2,0,0"
+                                        Value="{Binding SpeakerMatchThreshold, Mode=TwoWay}"
+                                        IsEnabled="{Binding CanAdjustMatchSensitivity}"
+                                        AutomationProperties.Name="Speaker match sensitivity"
+                                        ToolTip="Higher values split speakers more readily. Used only when the speaker count is Auto." />
+                                <Button Content="Identify speakers again" Margin="0,8,0,0"
+                                        Command="{Binding ReidentifySpeakersCommand}"
+                                        AutomationProperties.Name="Identify speakers again"
+                                        ToolTip="Coming in the next build step" ToolTipService.ShowOnDisabled="True" />
+                            </StackPanel>
                         </ScrollViewer>
 
-                        <StackPanel Grid.Row="2">
-                            <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,14,0,12" />
-                            <TextBlock Text="{Binding TranscriptSummary}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                       TextWrapping="Wrap" FontSize="12" />
-                            <TextBlock Text="Edits change the text only. Timings, speaker ids and the original Whisper output are kept."
-                                       Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"
-                                       FontSize="11.5" Margin="0,8,0,0" />
-                        </StackPanel>
+                        <!-- Foot: the summary, then the note on what edits touch. -->
+                        <Border Grid.Row="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,14,0,0" Margin="0,18,0,0">
+                            <StackPanel>
+                                <TextBlock Text="{Binding TranscriptSummary}" Foreground="{DynamicResource SecondaryTextBrush}"
+                                           TextWrapping="Wrap" FontSize="12" Margin="0,0,0,6" />
+                                <TextBlock FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource FaintTextBrush}"
+                                           LineHeight="17.8" LineStackingStrategy="BlockLineHeight"
+                                           Text="Edits change the text only. Timings, speaker ids and the original Whisper output are kept in transcript.json." />
+                            </StackPanel>
+                        </Border>
                     </Grid>
                 </Border>
             </Grid>
 
-            <!-- Playback bar. Transport is a pill, per the plan's shape scale. -->
-            <Border Grid.Row="2" Background="{DynamicResource CardAltBrush}" BorderBrush="{DynamicResource SubtleBorderBrush}"
-                    BorderThickness="0,1,0,0" Padding="20,12">
+            <!-- Playback bar (70 h): play/pause circle, position, progress, duration, speed (placeholder), stop. -->
+            <Border Grid.Row="2" Height="70" Background="{DynamicResource TranscriptToolbarBrush}" BorderBrush="{DynamicResource TranscriptDividerBrush}"
+                    BorderThickness="0,1,0,0" Padding="20,0" CornerRadius="0,0,17,17">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Button Style="{StaticResource TransportPrimaryButton}" Content="{Binding PlayPauseLabel}"
-                            Command="{Binding PlayPauseCommand}" MinWidth="108"
-                            AutomationProperties.Name="Play or pause playback" ToolTip="Play / pause (Ctrl+P)" />
-                    <Button Grid.Column="1" Style="{StaticResource TransportButton}" Content="■  Stop"
-                            Command="{Binding StopPlaybackCommand}" Margin="8,0,0,0"
-                            AutomationProperties.Name="Stop playback" ToolTip="Stop playback" />
-                    <TextBlock Grid.Column="2" Text="{Binding PlaybackPositionText}" Foreground="{DynamicResource PrimaryTextBrush}"
-                               VerticalAlignment="Center" Margin="16,0,10,0" Typography.NumeralAlignment="Tabular" />
-                    <Slider Grid.Column="3" Minimum="0" Maximum="{Binding PlaybackDurationSeconds}" Value="{Binding PlaybackPositionSeconds, Mode=TwoWay}"
-                            IsMoveToPointEnabled="True" VerticalAlignment="Center"
+                    <Button Style="{StaticResource PlayCircleButton}" Width="44" Height="44" Command="{Binding PlayPauseCommand}"
+                            VerticalAlignment="Center"
+                            AutomationProperties.Name="Play or pause playback" ToolTip="Play / pause (Ctrl+P)">
+                        <Grid Width="16" Height="16">
+                            <Path Data="M 5,3.2 L 13,8 L 5,12.8 Z" StrokeThickness="0" Stroke="Transparent"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
+                                <Path.Style>
+                                    <Style TargetType="Path">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsPlaybackPlaying}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                            <Path Data="M 4,3 H 6.8 V 13 H 4 Z M 9.2,3 H 12 V 13 H 9.2 Z" StrokeThickness="0"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
+                                <Path.Style>
+                                    <Style TargetType="Path">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsPlaybackPlaying}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                        </Grid>
+                    </Button>
+                    <TextBlock Grid.Column="1" Text="{Binding PlaybackPositionText}" FontSize="12.5"
+                               Foreground="{DynamicResource IconForegroundBrush}"
+                               VerticalAlignment="Center" Margin="16,0,0,0" Typography.NumeralAlignment="Tabular" />
+                    <Slider Grid.Column="2" Style="{StaticResource PlaybackProgressSlider}" Minimum="0" Maximum="{Binding PlaybackDurationSeconds}"
+                            Value="{Binding PlaybackPositionSeconds, Mode=TwoWay}"
+                            IsMoveToPointEnabled="True" VerticalAlignment="Center" Margin="16,0,0,0"
                             Thumb.DragStarted="OnPlaybackScrubStarted" Thumb.DragCompleted="OnPlaybackScrubCompleted"
                             AutomationProperties.Name="Playback position" />
-                    <TextBlock Grid.Column="4" Text="{Binding PlaybackDurationText}" Foreground="{DynamicResource SecondaryTextBrush}"
-                               VerticalAlignment="Center" Margin="10,0,0,0" Typography.NumeralAlignment="Tabular" />
+                    <TextBlock Grid.Column="3" Text="{Binding PlaybackDurationText}" FontSize="12.5"
+                               Foreground="{DynamicResource FaintTextBrush}"
+                               VerticalAlignment="Center" Margin="16,0,0,0" Typography.NumeralAlignment="Tabular" />
+                    <!-- Speed: a placeholder until playback speed lands; disabled with an explanation. -->
+                    <Button Grid.Column="4" Style="{StaticResource CompactButton}" Content="{Binding PlaybackRateLabel}" Padding="13,0"
+                            Margin="16,0,0,0" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"
+                            Command="{Binding CyclePlaybackRateCommand}"
+                            AutomationProperties.Name="Playback speed"
+                            ToolTip="Coming in the next build step" ToolTipService.ShowOnDisabled="True" />
+                    <Button Grid.Column="5" Style="{StaticResource IconButtonOutlined}" Margin="16,0,0,0" VerticalAlignment="Center"
+                            Command="{Binding StopPlaybackCommand}"
+                            AutomationProperties.Name="Stop playback" ToolTip="Stop playback">
+                        <Path Data="M 4,3 H 10 A 1,1 0 0 1 11,4 V 10 A 1,1 0 0 1 10,11 H 4 A 1,1 0 0 1 3,10 V 4 A 1,1 0 0 1 4,3 Z" Width="14" Height="14"
+                              Stretch="None" StrokeThickness="0" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                    </Button>
                 </Grid>
             </Border>
         </Grid>

@@ -37,6 +37,26 @@ public static class CompletedRecordingText
         return string.Join(" · ", parts);
     }
 
+    /// <summary>
+    /// The transcript toolbar's line under the title: "5m 09s · 3 speakers · Small.en". The speaker count
+    /// and the model name are left out when unknown.
+    /// </summary>
+    public static string TranscriptMetaLine(TimeSpan duration, int? speakerCount, string? modelName)
+    {
+        var parts = new List<string>(3) { RecordingListItemViewModel.FormatDurationWords(duration) };
+        if (speakerCount is > 0)
+        {
+            parts.Add(speakerCount == 1 ? "1 speaker" : string.Create(CultureInfo.InvariantCulture, $"{speakerCount} speakers"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(modelName))
+        {
+            parts.Add(modelName);
+        }
+
+        return string.Join(" · ", parts);
+    }
+
     /// <summary>"mic + Zoom Meetings", "mic", "system audio", or "imported board-meeting.mp4".</summary>
     public static string SourcesLabel(RecordingMetadata metadata)
     {

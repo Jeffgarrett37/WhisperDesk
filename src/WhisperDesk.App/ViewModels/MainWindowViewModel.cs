@@ -467,9 +467,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         ? string.Empty
         : "WhisperDesk requires Windows 10 build 19041 or later for per-application audio capture.";
 
-    public string PlaybackPositionText => RecordingListItemViewModel.FormatDuration(TimeSpan.FromSeconds(PlaybackPositionSeconds));
+    public string PlaybackPositionText => TranscriptSegmentViewModel.FormatTimestamp(TimeSpan.FromSeconds(PlaybackPositionSeconds));
 
-    public string PlaybackDurationText => RecordingListItemViewModel.FormatDuration(TimeSpan.FromSeconds(PlaybackDurationSeconds));
+    public string PlaybackDurationText => TimeSpan.FromSeconds(PlaybackDurationSeconds) is { } length && length.TotalHours >= 1
+        ? length.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture)
+        : TimeSpan.FromSeconds(PlaybackDurationSeconds).ToString(@"mm\:ss", CultureInfo.InvariantCulture);
 
     public string CompletedDurationText => CurrentRecording is null ? "0:00" : RecordingListItemViewModel.FormatDuration(CurrentRecording.Duration);
 
@@ -493,6 +495,16 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             CurrentRecording.Metadata,
             CurrentRecording.Duration,
             Transcription.Transcript is { Speakers.Count: > 0 } transcript ? transcript.Speakers.Count : null);
+
+    /// <summary>The transcript toolbar's line under the title: length, speakers and the model that produced the transcript.</summary>
+    public string TranscriptMetaLine => CurrentRecording is null
+        ? string.Empty
+        : CompletedRecordingText.TranscriptMetaLine(
+            CurrentRecording.Duration,
+            Transcription.Transcript is { Speakers.Count: > 0 } transcript ? transcript.Speakers.Count : null,
+            Transcription.Transcript is { } produced
+                ? Transcription.Models.FirstOrDefault(model => model.Model == produced.Model)?.DisplayName
+                : null);
 
     /// <summary>The footer's list of the recording's files that exist on disk.</summary>
     [ObservableProperty]
@@ -1015,6 +1027,16 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(PlayPauseLabel));
         OnPropertyChanged(nameof(IsPlaybackPlaying));
     }
+
+    /// <summary>The transcript playback bar's speed button label. Always "1.0×" until playback speed lands (stage D part 2).</summary>
+    public string PlaybackRateLabel => "1.0×";
+
+    /// <summary>Whether the playback-speed button can be used. False until the time-stretch playback provider exists.</summary>
+    public bool CanCyclePlaybackRate => false;
+
+    /// <summary>Cycles the playback speed. A disabled placeholder so the playback bar's layout is complete; part 2 implements it.</summary>
+    [RelayCommand(CanExecute = nameof(CanCyclePlaybackRate))]
+    private void CyclePlaybackRate() => OnPropertyChanged(nameof(PlaybackRateLabel));
 
     [RelayCommand]
     private void StopPlayback()
@@ -1874,6 +1896,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             // The header's speaker count and the footer's file list both follow the transcript.
             OnPropertyChanged(nameof(CompletedMetaLine));
+            OnPropertyChanged(nameof(TranscriptMetaLine));
             RefreshCompletedFiles();
         }
 
@@ -2333,6 +2356,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
         RefreshCompletedFiles();
         OnPropertyChanged(nameof(CompletedMetaLine));
+        OnPropertyChanged(nameof(TranscriptMetaLine));
         RefreshPlaybackValues();
     }
 
@@ -2550,6 +2574,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsLibraryActionEnabled));
         OnPropertyChanged(nameof(CanEditTags));
         OnPropertyChanged(nameof(CompletedMetaLine));
+        OnPropertyChanged(nameof(TranscriptMetaLine));
         OnPropertyChanged(nameof(PlaybackFileName));
         OnPropertyChanged(nameof(IsCaptureActive));
         OnPropertyChanged(nameof(IsMicrophoneOn));

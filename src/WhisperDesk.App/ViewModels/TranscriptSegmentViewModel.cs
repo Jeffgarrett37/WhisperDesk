@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using System.Globalization;
 using WhisperDesk.Transcription.Models;
 
@@ -9,6 +10,9 @@ public partial class TranscriptSegmentViewModel : ObservableObject
 {
     private readonly Func<string?, string> resolveSpeakerName;
     private readonly Func<string?, int>? resolveSpeakerColorIndex;
+
+    /// <summary><see cref="HighlightIndex"/> for a row that does not hold the current search match (every match in it takes the lighter colour).</summary>
+    public const int NoCurrentMatch = int.MaxValue;
 
     [ObservableProperty]
     private string text;
@@ -42,6 +46,52 @@ public partial class TranscriptSegmentViewModel : ObservableObject
 
     public TranscriptSegment Segment { get; }
 
+    /// <summary>The segment as Whisper first wrote it. Never edited.</summary>
+    public string OriginalText => Segment.OriginalText;
+
+    /// <summary>The "view original" mode is on: <see cref="DisplayText"/> is <see cref="OriginalText"/> and the row cannot be edited.</summary>
+    public bool IsShowingOriginal { get; private set; }
+
+    /// <summary>What the read-only row shows: the edited <see cref="Text"/>, or <see cref="OriginalText"/> while viewing the original.</summary>
+    public string DisplayText => IsShowingOriginal ? OriginalText : Text;
+
+    public bool CanEdit => !IsShowingOriginal;
+
+    /// <summary>The row is swapped for its text box (a click, or Enter/F2 on the selected row). Focus loss ends it.</summary>
+    [ObservableProperty]
+    private bool isEditing;
+
+    /// <summary>The match that is the current one in <see cref="DisplayText"/>: the first when this is the current row, otherwise <see cref="NoCurrentMatch"/>.</summary>
+    public int HighlightIndex => IsCurrentMatch ? 0 : NoCurrentMatch;
+
+    /// <summary>Opens the row for editing. Not available while the original text is shown.</summary>
+    [RelayCommand(CanExecute = nameof(CanEdit))]
+    private void BeginEdit() => IsEditing = true;
+
+    /// <summary>Closes the editor, keeping whatever was typed.</summary>
+    [RelayCommand]
+    private void EndEdit() => IsEditing = false;
+
+    /// <summary>Switches between the edited and the original text; ends any edit in progress.</summary>
+    public void SetShowingOriginal(bool value)
+    {
+        if (IsShowingOriginal == value)
+        {
+            return;
+        }
+
+        IsShowingOriginal = value;
+        if (value)
+        {
+            IsEditing = false;
+        }
+
+        OnPropertyChanged(nameof(IsShowingOriginal));
+        OnPropertyChanged(nameof(DisplayText));
+        OnPropertyChanged(nameof(CanEdit));
+        BeginEditCommand.NotifyCanExecuteChanged();
+    }
+
     /// <summary>The parent view model's speaker list, bound to the reassignment ComboBox.</summary>
     public ObservableCollection<SpeakerViewModel> Speakers { get; }
 
@@ -53,9 +103,8 @@ public partial class TranscriptSegmentViewModel : ObservableObject
 
     public int SpeakerColorIndex => resolveSpeakerColorIndex?.Invoke(SpeakerId) ?? 0;
 
-    public static string FormatTimestamp(TimeSpan value) => value.TotalHours >= 1
-        ? value.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture)
-        : value.ToString(@"mm\:ss", CultureInfo.InvariantCulture);
+    /// <summary>The gutter label, always hh:mm:ss as in the mock. Display only: copy and export format their own.</summary>
+    public static string FormatTimestamp(TimeSpan value) => value.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture);
 
     public string TimestampLabel => FormatTimestamp(Segment.Start);
 
@@ -82,6 +131,13 @@ public partial class TranscriptSegmentViewModel : ObservableObject
     {
         Segment.Text = value;
         OnPropertyChanged(nameof(HasEdit));
+        OnPropertyChanged(nameof(DisplayText));
+    }
+
+    partial void OnIsCurrentMatchChanged(bool value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(HighlightIndex));
     }
 
     partial void OnSpeakerIdChanged(string? value)

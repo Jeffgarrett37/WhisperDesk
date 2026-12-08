@@ -100,6 +100,9 @@ public sealed class TranscriptScrollTests
             // RequestBringIntoView feeder.
             scroll.ScrollToVerticalOffset(0);
             Pump();
+            // Rows are read-only text until clicked: open the first paragraph's editor, as a click would.
+            fixture.ViewModel.Transcription.Turns[0].BeginEditCommand.Execute(null);
+            Pump();
             var box = FindVisualChildren<TextBox>(list).First(candidate => candidate.IsVisible);
             box.Focus();
             Keyboard.Focus(box);

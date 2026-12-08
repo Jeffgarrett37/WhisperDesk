@@ -35,6 +35,18 @@ public sealed class CompletedRecordingTextTests
             CompletedRecordingText.MetaLine(Metadata(mode: ComputerAudioMode.Process, processName: "Zoom Meetings"), FiveMinutesNine, 3, Invariant));
 
     [Fact]
+    public void TranscriptMetaLine_ComposesLengthSpeakersAndModel() =>
+        Assert.Equal("5m 09s · 3 speakers · Small.en", CompletedRecordingText.TranscriptMetaLine(FiveMinutesNine, 3, "Small.en"));
+
+    [Fact]
+    public void TranscriptMetaLine_LeavesOutWhatIsUnknownAndSingularisesOne()
+    {
+        Assert.Equal("5m 09s", CompletedRecordingText.TranscriptMetaLine(FiveMinutesNine, null, null));
+        Assert.Equal("5m 09s", CompletedRecordingText.TranscriptMetaLine(FiveMinutesNine, 0, " "));
+        Assert.Equal("5m 09s · 1 speaker", CompletedRecordingText.TranscriptMetaLine(FiveMinutesNine, 1, null));
+    }
+
+    [Fact]
     public void MetaLine_OmitsSpeakersWithoutATranscriptAndSingularisesOne()
     {
         var metadata = Metadata(mode: ComputerAudioMode.System);
