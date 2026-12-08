@@ -9,20 +9,20 @@ public static class InputMonitorPolicy
 {
     /// <summary>
     /// The meter target, or null when the monitor must be stopped: the setup view is not showing, the
-    /// window is minimised, a recording is starting (<paramref name="suspended"/>), or nothing selectable
+    /// window is away (minimised or hidden to the tray), a recording is starting (<paramref name="suspended"/>), or nothing selectable
     /// would be metered. Capture states (Preparing, Recording, Stopping) never show the setup view, so
     /// they always yield null.
     /// </summary>
     public static InputMonitorTarget? Decide(
         bool isSetupVisible,
-        bool isWindowMinimized,
+        bool isWindowAway,
         bool suspended,
         AudioDeviceInfo? microphone,
         ComputerAudioMode computerMode,
         AudioDeviceInfo? outputDevice,
         ProcessApplicationInfo? application)
     {
-        if (!isSetupVisible || isWindowMinimized || suspended)
+        if (!isSetupVisible || isWindowAway || suspended)
         {
             return null;
         }

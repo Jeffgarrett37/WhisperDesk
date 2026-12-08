@@ -33,10 +33,14 @@ public partial class App : Application, IDisposable
 {
     private const string SingleInstanceMutexName = "WhisperDesk.SingleInstance.v1";
     private const string ActivateEventName = "WhisperDesk.Activate.v1";
+    private const string QuitEventName = "WhisperDesk.Quit.v1";
 
     private IHost? host;
     private Mutex? singleInstanceMutex;
     private EventWaitHandle? activateEvent;
+    private EventWaitHandle? quitEvent;
+    private readonly AppLifetime appLifetime = new();
+    private ITrayIconService? trayIcon;
     private volatile bool shuttingDown;
 
     protected override async void OnStartup(StartupEventArgs e)
@@ -48,6 +52,15 @@ public partial class App : Application, IDisposable
         if (RuntimeProbe.ShouldRun(e.Args))
         {
             RuntimeProbe.RunAndExit(e.Args);
+            return;
+        }
+
+        // --quit asks a running instance to exit (a hidden-to-tray instance has no window to close) and
+        // never starts anything itself.
+        if (CommandLine.IsQuit(e.Args))
+        {
+            SignalRunningInstanceToQuit();
+            Shutdown();
             return;
         }
 
@@ -64,7 +77,12 @@ public partial class App : Application, IDisposable
             return;
         }
 
+        quitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEventName);
         StartActivationListener();
+
+        // Windows sign-out, shutdown or an installer's Restart Manager closes the window itself: take the
+        // controlled-shutdown path instead of hiding to the tray, and never veto the session end.
+        SessionEnding += (_, _) => appLifetime.MarkExiting();
 
         var paths = new AppDataPaths();
         paths.EnsureCreated();
@@ -88,6 +106,8 @@ public partial class App : Application, IDisposable
             .ConfigureServices(services =>
             {
                 services.AddSingleton(paths);
+                services.AddSingleton<IAppLifetime>(appLifetime);
+                services.AddSingleton<ITrayIconService, TrayIconService>();
                 services.AddSingleton<ISettingsStore, JsonSettingsStore>();
                 services.AddSingleton<IRecordingStorage, RecordingStorage>();
                 services.AddSingleton<RecordingStateMachine>();
@@ -173,36 +193,53 @@ public partial class App : Application, IDisposable
         var window = host.Services.GetRequiredService<MainWindow>();
         MainWindow = window;
         window.Show();
+        trayIcon = host.Services.GetRequiredService<ITrayIconService>();
+        trayIcon.Show();
+    }
+
+    private static void SignalRunningInstanceToQuit()
+    {
+        // The single-instance mutex exists only while a running instance holds it.
+        if (!Mutex.TryOpenExisting(SingleInstanceMutexName, out var running))
+        {
+            return;
+        }
+
+        running.Dispose();
+        using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEventName);
+        quit.Set();
     }
 
     private void StartActivationListener()
     {
+        // Local copies: Dispose() nulls the fields while this thread may still be waking up.
+        var activate = activateEvent;
+        var quit = quitEvent;
         var listener = new Thread(() =>
         {
             try
             {
-                while (!shuttingDown && activateEvent is not null && activateEvent.WaitOne())
+                while (!shuttingDown && activate is not null && quit is not null)
                 {
+                    var signalled = WaitHandle.WaitAny([activate, quit]);
                     if (shuttingDown)
                     {
                         break;
                     }
 
+                    if (signalled == 1)
+                    {
+                        Dispatcher.BeginInvoke(() => appLifetime.RequestExit());
+                        continue;
+                    }
+
                     Dispatcher.BeginInvoke(() =>
                     {
-                        if (MainWindow is not { } window)
+                        // A relaunch surfaces the first instance even when it is hidden to the tray.
+                        if (MainWindow is Views.MainWindow window)
                         {
-                            return;
+                            window.ShowFromTray();
                         }
-
-                        if (window.WindowState == WindowState.Minimized)
-                        {
-                            window.WindowState = WindowState.Normal;
-                        }
-
-                        window.Activate();
-                        window.Topmost = true;
-                        window.Topmost = false;
                     });
                 }
             }
@@ -224,6 +261,10 @@ public partial class App : Application, IDisposable
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // The tray icon goes first, hidden before it is disposed, so no ghost icon is left behind.
+        trayIcon?.Dispose();
+        trayIcon = null;
+
         if (host is not null)
         {
             host.StopAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
@@ -256,6 +297,8 @@ public partial class App : Application, IDisposable
 
         activateEvent?.Dispose();
         activateEvent = null;
+        quitEvent?.Dispose();
+        quitEvent = null;
         singleInstanceMutex?.Dispose();
         singleInstanceMutex = null;
         GC.SuppressFinalize(this);

@@ -19,6 +19,13 @@ All notable user-visible changes to WhisperDesk are documented here.
 - WhisperDesk is now released under the MIT License. `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt`
   (the licences of every bundled component and downloadable model) install beside the app.
 
+- Closing the window now hides WhisperDesk to the notification area instead of exiting, and a running
+  recording keeps recording. The tray icon is a microphone glyph (never a recording dot), and shows no
+  notification when it hides. **Open WhisperDesk** or a click restores the window; **Quit WhisperDesk**
+  exits through the usual controlled shutdown, finalising any recording. Launching WhisperDesk again
+  restores a hidden window, and `WhisperDesk.App.exe --quit` asks a running copy to exit. The idle
+  input meters stop while the window is hidden, so the microphone is released.
+
 ### Changed
 
 - A new application icon in the redesign's style: the title bar's four-bar mark on a violet tile.

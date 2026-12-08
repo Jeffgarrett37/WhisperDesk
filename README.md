@@ -18,6 +18,7 @@ It follows a record-first workflow: capture reliable, source-separated audio fir
 - Manage the expanded Whisper model catalog with download sizes, installed state, recommendations, Turbo, and curated quantized variants.
 - Check and install authenticated private-repository releases from inside Settings; startup checks are opt-in and off by default.
 - Read a transcript in its own full-height **Transcript** tab (`Ctrl+T`) with a centred reading column, colour-coded speakers, adjustable font size, and optional timestamps; review, search, edit, save, copy (with or without timestamps), and export transcripts (Text, Markdown, SRT, VTT, JSON).
+- Close the window to the notification area while a recording keeps running; restore it or **Quit** from the tray microphone icon (or run `WhisperDesk.App.exe --quit`).
 - Automatically recover recordings interrupted by a crash on the next launch.
 - Configure defaults, optional auto-transcription, and view storage paths and diagnostics from an in-app **Settings** screen.
 

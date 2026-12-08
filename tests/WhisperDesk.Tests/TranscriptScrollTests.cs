@@ -71,7 +71,7 @@ public sealed class TranscriptScrollTests
         Assert.True(fixture.ViewModel.IsTranscriptPaneVisible);
         Assert.True(fixture.ViewModel.Transcription.Turns.Count > 50);
 
-        var window = new MainWindow(fixture.ViewModel, Microsoft.Extensions.Logging.Abstractions.NullLogger<MainWindow>.Instance)
+        var window = new MainWindow(fixture.ViewModel, Microsoft.Extensions.Logging.Abstractions.NullLogger<MainWindow>.Instance, new WhisperDesk.App.Services.AppLifetime())
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
             ShowActivated = false,

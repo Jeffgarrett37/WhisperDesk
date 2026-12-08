@@ -33,6 +33,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly IProcessApplicationService processService;
     private readonly IRecordingService recordingService;
     private readonly IWindowAlertService? windowAlertService;
+    private readonly IAppLifetime appLifetime;
     private readonly IRecordingRecoveryService recoveryService;
     private readonly IPlaybackService playbackService;
     private readonly ISettingsStore settingsStore;
@@ -143,6 +144,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private WindowState windowState = WindowState.Normal;
+
+    /// <summary>True while the main window is hidden to the notification area (not merely minimised).</summary>
+    [ObservableProperty]
+    private bool isHiddenToTray;
 
     [ObservableProperty]
     private RecordingCatalogItem? currentRecording;
@@ -294,8 +299,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         // Optional too: without one the recorder simply has no idle meters.
         IInputLevelMonitor? inputLevelMonitor = null,
         // Optional too: without one the player simply has no waveform.
-        IWaveformService? waveformService = null)
+        IWaveformService? waveformService = null,
+        // Optional too: only the updater hand-off needs it, and a fresh one is harmless in tests.
+        IAppLifetime? appLifetime = null)
     {
+        this.appLifetime = appLifetime ?? new AppLifetime();
         this.waveformService = waveformService;
         this.inputMonitor = inputLevelMonitor;
         this.themeService = themeService;
@@ -1355,6 +1363,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             var installer = await updateService.DownloadAsync(release, token, progress, updateOperation.Token);
             UpdateStatusText = "Installer verified. WhisperDesk will close and reopen to finish the update…";
             updateService.LaunchInstaller(installer);
+            // The updater really exits: the window must not hide to the tray while Shutdown closes it.
+            appLifetime.MarkExiting();
             Application.Current?.Shutdown();
         }
         catch (OperationCanceledException)
@@ -1761,6 +1771,18 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _ = value;
 
         // A minimised window shows no meters, so nothing should keep a microphone open for them.
+        RefreshInputMonitor();
+    }
+
+    /// <summary>
+    /// Records that the window was hidden to, or brought back from, the notification area. A hidden
+    /// window shows no meters, so the idle monitor stops and the microphone is released.
+    /// </summary>
+    public void SetHiddenToTray(bool hidden) => IsHiddenToTray = hidden;
+
+    partial void OnIsHiddenToTrayChanged(bool value)
+    {
+        _ = value;
         RefreshInputMonitor();
     }
 
@@ -2633,7 +2655,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var target = InputMonitorPolicy.Decide(
             IsSetupVisible,
-            WindowState == WindowState.Minimized,
+            WindowState == WindowState.Minimized || IsHiddenToTray,
             monitorSuspended,
             SelectedMicrophone,
             ComputerAudioMode,

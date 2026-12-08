@@ -155,13 +155,13 @@ public sealed class InputMonitorPolicyTests
 
     private static InputMonitorTarget? Decide(
         bool setup = true,
-        bool minimised = false,
+        bool away = false,
         bool suspended = false,
         AudioDeviceInfo? mic = null,
         ComputerAudioMode mode = ComputerAudioMode.None,
         AudioDeviceInfo? output = null,
         ProcessApplicationInfo? app = null) =>
-        InputMonitorPolicy.Decide(setup, minimised, suspended, mic, mode, output, app);
+        InputMonitorPolicy.Decide(setup, away, suspended, mic, mode, output, app);
 
     [Fact]
     public void ASelectedMicrophone_IsMonitored()
@@ -184,9 +184,9 @@ public sealed class InputMonitorPolicyTests
     [InlineData(false, false, false)]
     [InlineData(true, true, false)]
     [InlineData(true, false, true)]
-    public void NothingRuns_WhenTheSetupViewIsHidden_TheWindowIsMinimised_OrARecordingIsStarting(bool setup, bool minimised, bool suspended)
+    public void NothingRuns_WhenTheSetupViewIsHidden_TheWindowIsAway_OrARecordingIsStarting(bool setup, bool away, bool suspended)
     {
-        Assert.Null(Decide(setup, minimised, suspended, Mic, ComputerAudioMode.System, Output));
+        Assert.Null(Decide(setup, away, suspended, Mic, ComputerAudioMode.System, Output));
     }
 
     [Fact]
@@ -461,6 +461,21 @@ public sealed class RecorderViewModelTests
 
         fixture.ViewModel.WindowState = WindowState.Normal;
         Assert.NotNull(monitor.Targets.Last());
+    }
+
+    [Fact]
+    public async Task AWindowHiddenToTheTray_RunsNoMeters_AndShowingItResumesThem()
+    {
+        var monitor = new FakeInputLevelMonitor();
+        await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync(monitor);
+        fixture.ViewModel.SelectedMicrophone = Mic;
+        Assert.NotNull(monitor.Targets.Last());
+
+        fixture.ViewModel.SetHiddenToTray(true);
+        Assert.Null(monitor.Targets.Last());
+
+        fixture.ViewModel.SetHiddenToTray(false);
+        Assert.Equal(new InputMonitorTarget("mic-1", ComputerAudioMode.None, null, null), monitor.Targets.Last());
     }
 
     [Fact]

@@ -1101,6 +1101,49 @@ window titled `WhisperDesk`, `CloseMainWindow()`, exit code 0, no Error/Fatal lo
 embedded icon is the new violet tile, and `LICENSE.txt` / `THIRD-PARTY-NOTICES.txt` are in the output.
 **Not seen:** the icon on the owner's taskbar, Start menu and installer at real DPI scales.
 
+### Close to the system tray (2026-12-08)
+
+Plan: `docs/tray-plan.md` (owner-settled; implemented as written). Closing the main window (X, Alt+F4,
+taskbar Close) now always cancels the close and hides the window to the notification area; a running
+recording keeps recording, and no notification of any kind is shown. A WinForms `NotifyIcon`
+(`UseWindowsForms` in the App csproj; part of the self-contained WindowsDesktop framework, so no new
+package) shows a microphone glyph (`U+E720`, Segoe Fluent Icons, then Segoe MDL2 Assets, then a drawn
+capsule-and-stand) rendered by `TrayIconRenderer` in the colour the taskbar needs
+(`SystemUsesLightTheme`) and re-rendered on `UserPreferenceChanged`. Menu: **Open WhisperDesk**
+(bold, also left-click and double-click) and **Quit WhisperDesk**. The global
+`System.Windows.Forms`/`System.Drawing` usings are removed in the csproj; only the tray files name those
+types, fully qualified. `WFO0003` (WinForms high-DPI manifest advice) is suppressed because the WPF app
+keeps PerMonitorV2 in `app.manifest`.
+
+- `IAppLifetime`/`AppLifetime`: the one owner of "really exiting". `RequestExit()` (tray Quit, `--quit`)
+  sets the flag and closes the main window so `MainWindow.OnClosing` runs the existing controlled
+  `MainWindowViewModel.ShutdownAsync`; `MarkExiting()` (Windows `SessionEnding`, the updater just before
+  `Shutdown()`) sets the flag only. `OnClosing` also ignores a second close while a shutdown is already
+  running, and uses the last visible placement when the window is hidden at quit.
+- `MainWindow.ShowFromTray()` shows, un-minimises, activates and tells the view model; the second-launch
+  activation path now calls it, so launching WhisperDesk again restores a hidden window.
+- `MainWindowViewModel.IsHiddenToTray`/`SetHiddenToTray`: while hidden, `InputMonitorPolicy.Decide`'s
+  renamed `isWindowAway` argument is true, so the idle meters stop and the microphone is released. The
+  recording pipeline is untouched.
+- `--quit` (`CommandLine.IsQuit`, case-insensitive, only that spelling): signals the named event
+  `WhisperDesk.Quit.v1` if a running instance holds the single-instance mutex, then exits without
+  starting anything; the running instance's listener thread waits on the activate and quit events.
+- The installer is unchanged: Inno's `AppMutex` makes Setup/uninstall ask the user to close WhisperDesk,
+  and with this change the answer is **Quit** in the tray.
+
+Tests (873 total, from 853: +20): `InputMonitorPolicy` away cases and a hidden-to-tray view-model test,
+`TrayIconRendererTests` (sizes 16/20/24/32 in both taskbar modes, opaque ink, transparent corners, ink
+colour; no font dependency), `AppLifetimeTests`, `CommandLineTests`. No test shows a `NotifyIcon`.
+`TranscriptScrollTests` passes a new `AppLifetime` to `MainWindow`.
+
+Validation (2026-12-08): Release x64 build 0 warnings, 0 errors; 873 passed, 0 failed, 0 skipped.
+Smoke test on the Release exe: window titled `WhisperDesk`; `CloseMainWindow()` left the process
+running with no main window; a second launch exited with code 0 and the first window returned;
+`--quit` exited the original with code 0; the day's log had no Error/Fatal lines for the run.
+**NOT RUN:** the icon's look in the real tray at real DPI, overflow placement, recording continuing
+for minutes while hidden on hardware, sign-out while recording, and an installer upgrade with the app in
+the tray (manual rows D3-D5).
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -1117,7 +1160,7 @@ embedded icon is the new violet tile, and `LICENSE.txt` / `THIRD-PARTY-NOTICES.t
 - Recording library: name search, newest/oldest sort, per-recording transcription-status label, rename, confirmed delete, and WAV/MP3/MP4/M4A/MOV/AAC/WMA/FLAC import — all wired into the WPF UI.
 - Startup crash recovery: interrupted recordings are header-repaired, re-mixed, finalized, and shown with a **Recovered** chip.
 - Settings screen: default model/language/sort/export-format, optional auto-transcription, storage-folder shortcuts, copy-diagnostics, and About.
-- Shell: application icon, PerMonitorV2 DPI, single-instance guard, keyboard shortcuts, remembered window placement.
+- Shell: application icon, PerMonitorV2 DPI, single-instance guard, keyboard shortcuts, remembered window placement, and a microphone-glyph tray icon (closing the window always hides to the tray and recording continues; Open/Quit menu; `--quit` switch).
 - Release automation: a `v*` tag builds and tests its exact commit, packages checksummed installer/portable assets, and auto-publishes through GitHub Releases; manual dispatch exercises the same path without publishing.
 - Acceptance-gate tooling: objective recording verification, privacy-limited evidence collection, and a commit-tied markdown record are ready for a human operator.
 - Local, offline speaker identification (sherpa-onnx) on the computer/imported track after Whisper, chunk-parallel across the configured thread count and promptly cancellable, with editable speaker names, a speaker-grouped paragraph view alongside the existing segment view, per-segment reassignment, and speaker-aware exports/copy — all wired into the WPF UI.
@@ -1128,7 +1171,7 @@ embedded icon is the new violet tile, and `LICENSE.txt` / `THIRD-PARTY-NOTICES.t
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
 - Latest Release x64 solution build: 0 warnings, 0 errors (now also `-warnaserror` locally via `Directory.Build.props`).
-- Latest test run: 853 passed, 0 failed, 0 skipped (2026-12-08, after the MIT licence and icon change; one possible file-lock flake on an earlier run, see that section). Before that: 503 passed (2026-12-05, after the transcript-follows-playback work; 459 on 2026-12-04 after the device-switching work, and the earlier history follows). Before that: 363 passed, 0 failed, 0 skipped (rerun 2026-11-25 after the transcript-editing /
+- Latest test run: 873 passed, 0 failed, 0 skipped (2026-12-08, after the close-to-tray work; 853 before it, after the MIT licence and icon change; one possible file-lock flake on an earlier run, see that section). Before that: 503 passed (2026-12-05, after the transcript-follows-playback work; 459 on 2026-12-04 after the device-switching work, and the earlier history follows). Before that: 363 passed, 0 failed, 0 skipped (rerun 2026-11-25 after the transcript-editing /
   find-and-replace feature; 339 before it, +24 - see that section above. Before that, 339 after the multi-channel capture
   fold-down fix; 320 before it, +19 - see that section above. Before that, 320 after checkpoint 10's silence
   detection/cleanup; 290 before it, +30 — see that section above for names. Before that, 290 passed

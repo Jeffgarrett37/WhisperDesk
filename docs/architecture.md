@@ -24,7 +24,7 @@ Dependency injection is provided by `Microsoft.Extensions.Hosting`. Serilog writ
 7. stream the source WAVs into `mix.wav`;
 8. atomically replace `recording.json` and enter `Completed`.
 
-Writers are never disposed while their capture callback can still add data. Closing the application while recording invokes this same controlled stop path.
+Writers are never disposed while their capture callback can still add data. Quitting the application (tray **Quit**, `--quit`, Windows sign-out, or the in-app updater) while recording invokes this same controlled stop path; closing the window only hides it to the notification area and recording continues.
 
 ## Capture APIs
 

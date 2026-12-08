@@ -3,11 +3,20 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
+    <!-- WinForms is used only for the NotifyIcon tray icon (Services/TrayIconService.cs); it ships in the self-contained WindowsDesktop framework, so no package is added. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- WFO0003 wants WinForms-style high-DPI settings; the WPF app keeps PerMonitorV2 in app.manifest, which the tray icon relies on. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <PlatformTarget>x64</PlatformTarget>
     <Platforms>x64</Platforms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\whisperdesk.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- UseWindowsForms adds global usings that make Application, MessageBox, Clipboard and others ambiguous with WPF; only the tray files qualify WinForms/System.Drawing types explicitly. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
   <ItemGroup>
     <Resource Include="Assets\whisperdesk.ico" />
     <!-- Inter (SIL OFL 1.1) is embedded; the licence text ships beside the executable and in the installer. -->

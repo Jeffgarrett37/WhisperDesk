@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Extensions.Logging;
+using WhisperDesk.App.Services;
 using WhisperDesk.App.ViewModels;
 
 namespace WhisperDesk.App.Views;
@@ -13,13 +14,18 @@ public partial class MainWindow : Window
 {
     private readonly MainWindowViewModel viewModel;
     private readonly ILogger<MainWindow> logger;
+    private readonly IAppLifetime appLifetime;
     private bool closeApproved;
+    private bool shutdownStarted;
+    private Rect? hiddenRestoreBounds;
+    private bool hiddenMaximized;
     private int programmaticScrollDepth;
     private object? lastFollowedTurn;
     private object? lastFollowedSegment;
 
-    public MainWindow(MainWindowViewModel viewModel, ILogger<MainWindow> logger)
+    public MainWindow(MainWindowViewModel viewModel, ILogger<MainWindow> logger, IAppLifetime appLifetime)
     {
+        this.appLifetime = appLifetime;
         this.viewModel = viewModel;
         this.logger = logger;
         DataContext = viewModel;
@@ -259,6 +265,25 @@ public partial class MainWindow : Window
         return null;
     }
 
+    /// <summary>
+    /// Brings the window back from the notification area (or the taskbar) and to the front. Presentation
+    /// only; the view model just learns that it is visible again so the idle meters can resume.
+    /// </summary>
+    public void ShowFromTray()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+
+        Activate();
+        Topmost = true;
+        Topmost = false;
+        hiddenRestoreBounds = null;
+        viewModel.SetHiddenToTray(false);
+    }
+
     private async void OnClosing(object? sender, CancelEventArgs e)
     {
         if (closeApproved)
@@ -267,13 +292,31 @@ public partial class MainWindow : Window
         }
 
         e.Cancel = true;
+        if (!appLifetime.IsExitRequested)
+        {
+            // Closing never exits: it hides to the notification area and a running recording carries on.
+            // No notification of any kind is shown.
+            hiddenRestoreBounds = CurrentRestoreBounds();
+            hiddenMaximized = WindowState == WindowState.Maximized;
+            Hide();
+            viewModel.SetHiddenToTray(true);
+            return;
+        }
+
+        if (shutdownStarted)
+        {
+            return;
+        }
+
+        shutdownStarted = true;
         IsEnabled = false;
         try
         {
-            var restoreBounds = WindowState == WindowState.Normal
-                ? new Rect(Left, Top, ActualWidth, ActualHeight)
-                : RestoreBounds;
-            await viewModel.ShutdownAsync(restoreBounds, WindowState == WindowState.Maximized);
+            // A hidden window reports no meaningful placement, so use the last visible one.
+            var useRemembered = !IsVisible && hiddenRestoreBounds is not null;
+            var restoreBounds = useRemembered ? hiddenRestoreBounds!.Value : CurrentRestoreBounds();
+            var maximized = useRemembered ? hiddenMaximized : WindowState == WindowState.Maximized;
+            await viewModel.ShutdownAsync(restoreBounds, maximized);
         }
         finally
         {
@@ -281,4 +324,8 @@ public partial class MainWindow : Window
             Close();
         }
     }
+
+    private Rect CurrentRestoreBounds() => WindowState == WindowState.Normal
+        ? new Rect(Left, Top, ActualWidth, ActualHeight)
+        : RestoreBounds;
 }

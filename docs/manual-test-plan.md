@@ -575,6 +575,48 @@ Subjective check: The window is usable without reconnecting the monitor.
 
 Record: saved/restored/virtual-screen bounds, PASS/FAIL.
 
+### D3 — Close hides to the tray and recording continues [BLOCKING]
+
+Status: NOT RUN.
+
+Preconditions: Real hardware; a microphone (and optionally computer audio) selected; Windows' microphone-in-use indicator visible.
+
+Steps: Start a recording. Close the window with the title-bar X (repeat once with Alt+F4 and once with the taskbar "Close window"). Wait several minutes. Reopen from the tray icon, stop the recording, and play it back.
+
+Objective check: no balloon, toast, flash or sound appeared when the window hid; the process kept running and the window left the taskbar; the recording duration matches wall-clock time and `mic.wav`/`computer.wav` have audio across the hidden period; with no recording running, closing the window leaves the microphone-in-use indicator off (idle meters stopped) and it comes back when the window is reopened.
+
+Subjective check: Closing feels like "go to the tray", never like quitting.
+
+Record: hidden duration, recording duration, any notification seen, mic-in-use indicator behaviour, PASS/FAIL.
+
+### D4 — Tray icon and menu [BLOCKING]
+
+Status: NOT RUN.
+
+Preconditions: Real Windows 11 desktop; try a light and a dark taskbar and 100 % and 150 % scaling.
+
+Steps: Look at the notification area and the `^` overflow flyout. Left-click and double-click the icon. Right-click it. Hide the window, then launch WhisperDesk again from Start. Start a recording, hide the window, and choose **Quit WhisperDesk**.
+
+Objective check: the icon is the microphone glyph on every taskbar colour and never changes to a recording dot; it sits in the overflow unless the user promotes it; **Open WhisperDesk**, left-click and double-click restore the window; relaunching from Start restores a hidden window and the second process exits; **Quit** mid-recording stops and finalises the recording with no confirmation dialog and the icon leaves the tray without a ghost.
+
+Subjective check: The glyph is readable and crisp at both scales.
+
+Record: taskbar mode and scale, icon location, restore paths tried, finalised recording duration, PASS/FAIL.
+
+### D5 — Sign-out and installer with the app in the tray [BLOCKING]
+
+Status: NOT RUN.
+
+Preconditions: A WhisperDesk build installed per-user; a newer installer available.
+
+Steps: (a) Start a recording, hide the window, and sign out of Windows; sign back in and launch WhisperDesk. (b) With the window hidden, run the newer Setup.
+
+Objective check: (a) the recording is finalised or recovered with its audio intact and no stuck process remains; (b) Setup asks the user to close WhisperDesk (the installer's `AppMutex`), **Quit** from the tray lets it continue, and the upgrade completes and launches.
+
+Subjective check: The prompts make sense with no visible window.
+
+Record: recording outcome after sign-out, Setup prompt text, upgrade result, PASS/FAIL.
+
 ### P1 — Installer lifecycle and user-data survival [BLOCKING]
 
 Preconditions: Use a supported clean x64 Windows account; identify installer filename/SHA; take a baseline evidence snapshot.

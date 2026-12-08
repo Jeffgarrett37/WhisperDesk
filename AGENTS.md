@@ -90,7 +90,7 @@ Run from repository root:
 .\.dotnet\dotnet.exe test WhisperDesk.sln --configuration Release --no-build --no-restore --property:Platform=x64 --verbosity:minimal
 ```
 
-Before a checkpoint commit, also run `git diff --check`, inspect the full diff/status, and confirm no generated/user/private artifacts are staged. Run a controlled WPF startup/shutdown smoke test for DI or XAML changes. Never mark hardware/model/manual tests as passed unless actually performed.
+Before a checkpoint commit, also run `git diff --check`, inspect the full diff/status, and confirm no generated/user/private artifacts are staged. Run a controlled WPF startup/shutdown smoke test for DI or XAML changes: launch the Release exe and wait for the `WhisperDesk` window title; `CloseMainWindow()` now only hides to the tray, so confirm the process is still running with no main window; launch the exe again and confirm the window returns and the second process exits; run the exe with `--quit` and confirm the original exits with code 0; check today's log has no Error/Fatal lines. Never mark hardware/model/manual tests as passed unless actually performed.
 
 ## Current continuation point
 
