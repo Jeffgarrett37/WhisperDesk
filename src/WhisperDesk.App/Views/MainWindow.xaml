@@ -38,6 +38,35 @@
         <converters:StringEqualsToBooleanConverter x:Key="StringEquals" />
         <converters:BooleanNotConverter x:Key="BooleanNot" />
         <converters:SpeakerColorConverter x:Key="SpeakerColor" />
+        <converters:FractionToLengthConverter x:Key="FractionToLength" />
+        <!-- A card inside the content sheet (mock 1): hairline border, radius 14, padding 18,20. -->
+        <Style x:Key="InnerCard" TargetType="Border">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource InnerCardBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Padding" Value="20,18" />
+        </Style>
+        <!--
+            The notices that are not in the mocks but must stay: an error, the device-selection notice and the
+            recovery notice, as slim banners. Bound to the main view model; collapsed while empty.
+        -->
+        <DataTemplate x:Key="NoticeBanners">
+            <StackPanel>
+                <Border Background="{DynamicResource DangerSoftBrush}" CornerRadius="10" Padding="13,9" Margin="0,0,0,10"
+                        Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVisibility}}">
+                    <TextBlock Text="{Binding ErrorMessage}" Foreground="{DynamicResource DangerTextBrush}" FontSize="12.5" TextWrapping="Wrap" />
+                </Border>
+                <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="10" Padding="13,9" Margin="0,0,0,10"
+                        Visibility="{Binding SelectionNotice, Converter={StaticResource StringToVisibility}}">
+                    <TextBlock Text="{Binding SelectionNotice}" Foreground="{DynamicResource NoticeBrush}" FontSize="12.5" TextWrapping="Wrap" />
+                </Border>
+                <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="10" Padding="13,9" Margin="0,0,0,10"
+                        Visibility="{Binding RecoveryNotice, Converter={StaticResource StringToVisibility}}">
+                    <TextBlock Text="{Binding RecoveryNotice}" Foreground="{DynamicResource NoticeBrush}" FontSize="12.5" TextWrapping="Wrap" />
+                </Border>
+            </StackPanel>
+        </DataTemplate>
         <Style x:Key="SectionLabel" TargetType="TextBlock">
             <!-- Field captions (sentence case). All-caps card headers are ctl:TrackedText. -->
             <Setter Property="FontSize" Value="11.5" />
@@ -61,7 +90,7 @@
             rebinds it mid-recording. Bound to a LiveSourceViewModel; colours come from theme keys only.
         -->
         <DataTemplate x:Key="LiveSourceDeviceRow">
-            <StackPanel Margin="90,6,0,0">
+            <StackPanel Margin="0,6,0,0">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -234,7 +263,9 @@
 
         <!--
             The sidebar is recessed: it sits directly on the window ground with no border or fill of
-            its own, and the content sheet beside it is what reads as raised.
+            its own, and the content sheet beside it is what reads as raised. While a capture runs it
+            is read-only: a live card replaces the search and filters, the list fades, and a note
+            replaces the footer buttons.
         -->
         <Border Grid.Column="0" Background="{DynamicResource PanelBrush}" BorderThickness="0">
             <Grid Margin="12,0,12,12">
@@ -246,15 +277,66 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <!-- The "WhisperDesk / Local only" block that was here now lives in the title bar. -->
-                <ctl:TrackedText Grid.Row="1" Text="LIBRARY" Foreground="{DynamicResource LabelTextBrush}" Margin="4,0,0,6" />
+                <ctl:TrackedText FontSize="11" Grid.Row="0" Text="LIBRARY" Foreground="{DynamicResource LabelTextBrush}" Margin="4,0,0,6" />
 
-                <StackPanel Grid.Row="2" Margin="0,0,0,12">
+                <!-- Search, status line with sort menu, and tag filters (every state except capturing). -->
+                <StackPanel Grid.Row="1">
+                    <StackPanel.Style>
+                        <Style TargetType="StackPanel">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsCaptureActive}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
                     <TextBox Style="{StaticResource SearchBox}" ctl:ControlChrome.Placeholder="Search names and transcripts"
                              Text="{Binding LibrarySearchText, UpdateSourceTrigger=PropertyChanged}"
                              AutomationProperties.Name="Search recordings by name or transcript text"
                              ToolTip="Search recordings by name or transcript text" />
-                    <ItemsControl ItemsSource="{Binding TagFilters}" Margin="0,8,0,0"
+                    <Grid Margin="4,10,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding LibraryStatusLine}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" />
+                        <Button Grid.Column="1" Style="{StaticResource SmallButton}" ctl:MenuOnClick.IsEnabled="True"
+                                AutomationProperties.Name="Sort recordings" ToolTip="Sort the recording library">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding SortOrderLabel}" VerticalAlignment="Center" />
+                                <Path Data="M 2,4 L 5,7 L 8,4" Width="10" Height="10" Margin="8,1,0,0" Stretch="None"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      VerticalAlignment="Center" />
+                            </StackPanel>
+                            <Button.ContextMenu>
+                                <ContextMenu ItemsSource="{Binding SortOrders}" DisplayMemberPath="DisplayName">
+                                    <ContextMenu.ItemContainerStyle>
+                                        <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                                            <Setter Property="Command" Value="{Binding DataContext.SetSortOrderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                            <Setter Property="CommandParameter" Value="{Binding Order}" />
+                                        </Style>
+                                    </ContextMenu.ItemContainerStyle>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                    </Grid>
+                    <ItemsControl Margin="4,0,0,0"
                                   Visibility="{Binding HasTagFilters, Converter={StaticResource BooleanToVisibility}}">
+                        <ItemsControl.Resources>
+                            <ctl:BindingProxy x:Key="TagProxy" Data="{Binding}" />
+                        </ItemsControl.Resources>
+                        <ItemsControl.ItemsSource>
+                            <CompositeCollection>
+                                <CollectionContainer Collection="{Binding Data.TagFilters, Source={StaticResource TagProxy}}" />
+                                <!-- Sits at the end of the wrapping chip row, as in the mock; shown only while a tag is selected. -->
+                                <Button Style="{StaticResource ChipTextButton}" Content="Clear filters"
+                                        Command="{Binding Data.ClearTagFiltersCommand, Source={StaticResource TagProxy}}"
+                                        Visibility="{Binding Data.HasSelectedTagFilters, Source={StaticResource TagProxy}, Converter={StaticResource BooleanToVisibility}}"
+                                        AutomationProperties.Name="Clear tag filters" ToolTip="Clear the selected tag filters" />
+                            </CompositeCollection>
+                        </ItemsControl.ItemsSource>
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <WrapPanel />
@@ -262,99 +344,165 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <ToggleButton Style="{StaticResource TagFilterToggle}" Content="{Binding Label}"
+                                <ToggleButton Style="{StaticResource TagFilterChip}" Content="{Binding ChipLabel}"
                                               IsChecked="{Binding IsSelected, Mode=TwoWay}"
                                               AutomationProperties.Name="{Binding Name}"
                                               ToolTip="{Binding Label}" />
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <Button Style="{StaticResource SmallButton}" Content="Clear tag filters" Command="{Binding ClearTagFiltersCommand}" HorizontalContentAlignment="Center"
-                            Margin="0,0,0,8" FontSize="11"
-                            Visibility="{Binding HasSelectedTagFilters, Converter={StaticResource BooleanToVisibility}}"
-                            AutomationProperties.Name="Clear tag filters" ToolTip="Clear the selected tag filters" />
-                    <TextBlock Text="{Binding LibrarySearchStatus}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"
-                               Margin="0,0,0,8" Visibility="{Binding LibrarySearchStatus, Converter={StaticResource StringToVisibility}}" />
-                    <ComboBox ItemsSource="{Binding SortOrders}" DisplayMemberPath="DisplayName"
-                              SelectedValuePath="Order" SelectedValue="{Binding LibrarySortOrder}"
-                              AutomationProperties.Name="Sort recordings" ToolTip="Sort the recording library" />
-                    <Button Content="Import audio or video…" Command="{Binding ImportRecordingCommand}" IsEnabled="{Binding CanImportRecording}"
-                            Margin="0,8,0,0" HorizontalContentAlignment="Center"
-                            AutomationProperties.Name="Import audio or video file" ToolTip="Import a WAV, MP3, MP4, M4A, MOV, AAC, WMA, or FLAC file (Ctrl+I)" />
                 </StackPanel>
 
+                <!-- The live card while capturing. -->
+                <Border Grid.Row="2" Background="{DynamicResource LiveRecordingFillBrush}" BorderBrush="{DynamicResource LiveRecordingBorderBrush}"
+                        BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,4"
+                        Visibility="{Binding IsCaptureActive, Converter={StaticResource BooleanToVisibility}}">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="8" Height="8" Fill="{DynamicResource DangerBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBlock Text="{Binding LiveRecordingName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                       Typography.NumeralAlignment="Tabular" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding CapturingSummary}" FontSize="11.5" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource DangerTextBrush}" Typography.NumeralAlignment="Tabular" />
+                    </StackPanel>
+                </Border>
+
                 <ListBox Grid.Row="3" ItemsSource="{Binding Recordings}" Background="Transparent" BorderThickness="0"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <ListBox.Style>
+                        <Style TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
+                            <Style.Triggers>
+                                <!-- Read-only while a recording runs, so nothing can touch the files being written. -->
+                                <DataTrigger Binding="{Binding IsCaptureActive}" Value="True">
+                                    <Setter Property="Opacity" Value="0.55" />
+                                    <Setter Property="IsHitTestVisible" Value="False" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ListBox.Style>
                     <ListBox.ItemContainerStyle>
-                        <Style TargetType="ListBoxItem">
-                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                            <Setter Property="Padding" Value="0" />
-                            <Setter Property="Margin" Value="0,0,0,7" />
-                            <Setter Property="Background" Value="Transparent" />
-                            <Setter Property="BorderThickness" Value="0" />
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource ListRowItem}">
+                            <Setter Property="Focusable" Value="False" />
+                            <Setter Property="IsSelected" Value="{Binding IsCurrent, Mode=OneWay}" />
+                            <Setter Property="IsEnabled" Value="{Binding DataContext.IsLibraryActionEnabled, RelativeSource={RelativeSource AncestorType=Window}}" />
                         </Style>
                     </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <Button Command="{Binding DataContext.SelectRecordingCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                    CommandParameter="{Binding}"
-                                    IsEnabled="{Binding DataContext.IsLibraryActionEnabled, RelativeSource={RelativeSource AncestorType=Window}}"
-                                    Background="Transparent" BorderThickness="0" Padding="12,11" HorizontalContentAlignment="Stretch">
+                            <Button Style="{StaticResource RowButton}"
+                                    Command="{Binding DataContext.SelectRecordingCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    CommandParameter="{Binding}">
                                 <StackPanel>
-                                    <TextBlock Text="{Binding NameLabel}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                    <Grid Margin="0,4,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding DateLabel}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" />
-                                            <TextBlock Text=" · " FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" />
-                                            <TextBlock Text="{Binding TimeLabel}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" />
-                                        </StackPanel>
-                                        <TextBlock Grid.Column="1" Text="{Binding DurationLabel}" FontSize="11"
-                                                   Foreground="{DynamicResource SecondaryTextBrush}" />
-                                    </Grid>
-                                    <TextBlock Text="{Binding TranscriptStatusLabel}" FontSize="10" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource AccentBrush}" Margin="0,4,0,0"
-                                               Visibility="{Binding HasTranscriptStatus, Converter={StaticResource BooleanToVisibility}}" />
-                                    <TextBlock Text="{Binding RecoveredLabel}" FontSize="10" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource NoticeBrush}" Margin="0,4,0,0"
-                                               Visibility="{Binding IsRecovered, Converter={StaticResource BooleanToVisibility}}" />
-                                    <ItemsControl ItemsSource="{Binding TagLabels}" Margin="0,4,0,0"
-                                                  Visibility="{Binding HasTags, Converter={StaticResource BooleanToVisibility}}">
+                                    <TextBlock Text="{Binding NameLabel}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding NameLabel}" />
+                                    <TextBlock Text="{Binding MetaLabel}" FontSize="11.5" Margin="0,3,0,0"
+                                               Foreground="{DynamicResource SecondaryTextBrush}" Typography.NumeralAlignment="Tabular" />
+                                    <ItemsControl ItemsSource="{Binding Chips}" Margin="0,1,0,-6" Focusable="False">
+                                        <ItemsControl.Style>
+                                            <Style TargetType="ItemsControl">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding DataContext.IsCaptureActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ItemsControl.Style>
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
-                                                <WrapPanel />
+                                                <WrapPanel Margin="0,6,0,0" />
                                             </ItemsPanelTemplate>
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Border Style="{StaticResource TagChipBorder}">
-                                                    <TextBlock Text="{Binding}" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}" />
-                                                </Border>
+                                                <ContentControl Content="{Binding Text}" Margin="0,0,6,6" Focusable="False">
+                                                    <ContentControl.Style>
+                                                        <Style TargetType="ContentControl" BasedOn="{StaticResource ChipNeutral}">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Kind}" Value="Accent">
+                                                                    <Setter Property="Background" Value="{DynamicResource ChipAccentBrush}" />
+                                                                    <Setter Property="Foreground" Value="{DynamicResource ChipAccentTextBrush}" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Kind}" Value="Success">
+                                                                    <Setter Property="Background" Value="{DynamicResource ChipSuccessBrush}" />
+                                                                    <Setter Property="Foreground" Value="{DynamicResource ChipSuccessTextBrush}" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Kind}" Value="Warning">
+                                                                    <Setter Property="Background" Value="{DynamicResource ChipWarningBrush}" />
+                                                                    <Setter Property="Foreground" Value="{DynamicResource ChipWarningTextBrush}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </ContentControl.Style>
+                                                </ContentControl>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
-                                    <StackPanel Margin="0,4,0,0"
-                                                Visibility="{Binding HasSearchHit, Converter={StaticResource BooleanToVisibility}}">
-                                        <TextBlock Text="{Binding SearchHitLabel}" FontSize="10" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource AccentBrush}" />
-                                        <TextBlock Text="{Binding SearchHitSnippet}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"
-                                                   TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
-                                    </StackPanel>
+                                    <!-- The transcript text that matched the search, with the query marked. -->
+                                    <Border Background="{DynamicResource SearchMatchRowBrush}" CornerRadius="7" Padding="7,5" Margin="0,1,0,0"
+                                            ToolTip="{Binding SearchHitLabel}"
+                                            Visibility="{Binding HasSearchHit, Converter={StaticResource BooleanToVisibility}}">
+                                        <TextBlock FontSize="11.5" Foreground="{DynamicResource SearchSnippetTextBrush}" TextWrapping="Wrap"
+                                                   TextTrimming="CharacterEllipsis" MaxHeight="36"
+                                                   ctl:HighlightedText.Text="{Binding SearchHitSnippet}"
+                                                   ctl:HighlightedText.Query="{Binding DataContext.LibrarySearchText, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                    </Border>
                                 </StackPanel>
                             </Button>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
-                <StackPanel Grid.Row="4" Margin="0,12,0,0">
-                    <Button Content="⚙  Settings" Command="{Binding ShowSettingsCommand}" HorizontalContentAlignment="Center"
-                            AutomationProperties.Name="Open settings" ToolTip="Settings and diagnostics (F1)" />
-                    <!-- No version string here: Directory.Build.props is the only version source. -->
-                    <TextBlock Text="Recordings and transcription stay on this PC" FontSize="11" TextWrapping="Wrap"
-                               Foreground="{DynamicResource SecondaryTextBrush}" Margin="4,10,0,0" />
-                </StackPanel>
+
+                <!-- Footer: New recording, Import, Settings (every state except capturing). -->
+                <Border Grid.Row="4" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="0,1,0,0"
+                        Margin="4,8,4,0" Padding="0,10,0,0">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsCaptureActive}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <StackPanel>
+                        <Button Style="{StaticResource PrimaryButton}" Command="{Binding NewRecordingCommand}"
+                                IsEnabled="{Binding IsLibraryActionEnabled}"
+                                AutomationProperties.Name="New recording" ToolTip="Return to the recorder (Ctrl+N)">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M 7,2 V 12 M 2,7 H 12" Width="14" Height="14" Stretch="None" Margin="0,0,8,0"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" />
+                                <TextBlock Text="New recording" VerticalAlignment="Center" />
+                                <TextBlock Text="Ctrl+N" FontSize="11.5" Opacity="0.7" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Grid Margin="0,6,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Button Content="Import audio or video…" Command="{Binding ImportRecordingCommand}" IsEnabled="{Binding CanImportRecording}"
+                                    AutomationProperties.Name="Import audio or video file"
+                                    ToolTip="Import a WAV, MP3, MP4, M4A, MOV, AAC, WMA, or FLAC file (Ctrl+I)" />
+                            <Button Grid.Column="1" Style="{StaticResource IconButtonOutlined}" Width="40" Height="40" Margin="6,0,0,0"
+                                    Command="{Binding ShowSettingsCommand}"
+                                    AutomationProperties.Name="Open settings" ToolTip="Settings and diagnostics (F1)">
+                                <Path Data="M 10.4,8 A 2.4,2.4 0 1 1 5.6,8 A 2.4,2.4 0 1 1 10.4,8 M 8,1.6 V 3.2 M 8,12.8 V 14.4 M 1.6,8 H 3.2 M 12.8,8 H 14.4 M 3.5,3.5 L 4.6,4.6 M 11.4,11.4 L 12.5,12.5 M 12.5,3.5 L 11.4,4.6 M 4.6,11.4 L 3.5,12.5"
+                                      Width="16" Height="16" Stretch="None" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Capturing: the footer is only a note. -->
+                <Border Grid.Row="4" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="0,1,0,0"
+                        Margin="4,8,4,0" Padding="0,10,0,0"
+                        Visibility="{Binding IsCaptureActive, Converter={StaticResource BooleanToVisibility}}">
+                    <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                               Text="The library is read-only while a recording is running, so nothing can touch the files being written."
+                               Foreground="{DynamicResource FaintTextBrush}" />
+                </Border>
             </Grid>
         </Border>
 
@@ -409,134 +557,9 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <StackPanel Visibility="{Binding IsMainViewVisible, Converter={StaticResource BooleanToVisibility}}">
-                    <TextBlock Text="Audio recorder" FontSize="23" FontWeight="SemiBold" />
-                    <TextBlock Text="Capture a microphone, Windows output, or one running application."
-                               Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,6,0,0" />
-                    <Border Background="{DynamicResource DangerSoftBrush}" CornerRadius="10" Padding="13,10" Margin="0,18,0,0"
-                            Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVisibility}}">
-                        <TextBlock Text="{Binding ErrorMessage}" Foreground="{DynamicResource DangerTextBrush}" TextWrapping="Wrap" />
-                    </Border>
-                    <TextBlock Text="{Binding SelectionNotice}" Foreground="{DynamicResource NoticeBrush}" Margin="0,12,0,0" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding RecoveryNotice}" Foreground="{DynamicResource NoticeBrush}" Margin="0,8,0,0" TextWrapping="Wrap"
-                               Visibility="{Binding RecoveryNotice, Converter={StaticResource StringToVisibility}}" />
-                </StackPanel>
-
-                <StackPanel Grid.Row="1" Margin="0,26,0,0"
-                            Visibility="{Binding IsSetupVisible, Converter={StaticResource BooleanToVisibility}}">
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <ctl:TrackedText Text="MICROPHONE" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,9" />
-                                    <ComboBox ItemsSource="{Binding Microphones}" SelectedItem="{Binding SelectedMicrophone}"
-                                              DisplayMemberPath="DisplayName" IsEnabled="{Binding IsSourceSelectionEnabled}" MinWidth="420" />
-                                </StackPanel>
-                                <Button Grid.Column="1" Content="Refresh" Command="{Binding RefreshDevicesCommand}" Margin="12,23,0,0"
-                                        VerticalAlignment="Top" IsEnabled="{Binding IsSourceSelectionEnabled}" />
-                            </Grid>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource Card}" Margin="0,16,0,0">
-                        <StackPanel>
-                            <ctl:TrackedText Text="COMPUTER AUDIO" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,9" />
-                            <RadioButton Content="None" GroupName="ComputerAudio" IsEnabled="{Binding IsSourceSelectionEnabled}"
-                                         IsChecked="{Binding ComputerAudioMode, Converter={StaticResource EnumToBoolean}, ConverterParameter=None}" />
-                            <RadioButton Content="All system audio" GroupName="ComputerAudio" IsEnabled="{Binding IsSourceSelectionEnabled}"
-                                         IsChecked="{Binding ComputerAudioMode, Converter={StaticResource EnumToBoolean}, ConverterParameter=System}" />
-                            <RadioButton Content="Specific application" GroupName="ComputerAudio" IsEnabled="{Binding IsSourceSelectionEnabled}"
-                                         IsChecked="{Binding ComputerAudioMode, Converter={StaticResource EnumToBoolean}, ConverterParameter=Process}" />
-
-                            <StackPanel Margin="24,16,0,0" Visibility="{Binding IsSystemMode, Converter={StaticResource BooleanToVisibility}}">
-                                <TextBlock Text="Output device" Style="{StaticResource SectionLabel}" />
-                                <ComboBox ItemsSource="{Binding OutputDevices}" SelectedItem="{Binding SelectedOutputDevice}"
-                                          DisplayMemberPath="DisplayName" IsEnabled="{Binding IsSourceSelectionEnabled}" />
-                            </StackPanel>
-
-                            <StackPanel Margin="24,16,0,0" Visibility="{Binding IsProcessMode, Converter={StaticResource BooleanToVisibility}}">
-                                <TextBlock Text="Application" Style="{StaticResource SectionLabel}" />
-                                <ComboBox ItemsSource="{Binding Applications}" SelectedItem="{Binding SelectedApplication}"
-                                          DisplayMemberPath="DisplayLabel" IsEnabled="{Binding IsSourceSelectionEnabled}" />
-                                <Button Content="Refresh applications" Command="{Binding RefreshApplicationsCommand}" HorizontalAlignment="Left"
-                                        Margin="0,10,0,0" IsEnabled="{Binding IsSourceSelectionEnabled}" />
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
-
-                    <Grid Margin="0,24,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="Recordings are saved locally" FontWeight="SemiBold" />
-                            <TextBlock Text="%LOCALAPPDATA%\WhisperDesk\Recordings" FontSize="11"
-                                       Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,3,0,0" />
-                        </StackPanel>
-                        <Button Grid.Column="1" Content="●  RECORD" Command="{Binding StartRecordingCommand}" IsEnabled="{Binding CanRecord}"
-                                Background="{DynamicResource DangerBrush}" BorderBrush="{DynamicResource DangerBrush}" Padding="24,12"
-                                Foreground="{DynamicResource OnAccentBrush}"
-                                AutomationProperties.Name="Start recording" ToolTip="Start recording (Ctrl+R)" />
-                    </Grid>
-                </StackPanel>
-
-                <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,26,0,0"
-                        Visibility="{Binding IsRecordingVisible, Converter={StaticResource BooleanToVisibility}}">
-                    <StackPanel>
-                        <!-- Raised when a capture device drops; the matching picker is open below its meter. -->
-                        <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="10" Padding="14,10" Margin="0,0,0,16"
-                                Visibility="{Binding RecordingAlertText, Converter={StaticResource StringToVisibility}}">
-                            <TextBlock Text="{Binding RecordingAlertText}" Foreground="{DynamicResource NoticeBrush}"
-                                       FontWeight="SemiBold" TextWrapping="Wrap" />
-                        </Border>
-                        <TextBlock Text="Recording" Foreground="{DynamicResource DangerBrush}" FontSize="14" FontWeight="SemiBold"
-                                   HorizontalAlignment="Center" />
-                        <TextBlock Text="{Binding ElapsedText}" FontSize="56" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                   Typography.NumeralAlignment="Tabular" Margin="0,10,0,30" />
-
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="90" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="Mic" Foreground="{DynamicResource SecondaryTextBrush}" />
-                                <TextBlock Text="{Binding MicrophoneStatus}" Foreground="{DynamicResource AccentBrush}" FontSize="10" Margin="8,2,0,0" />
-                            </StackPanel>
-                            <ProgressBar Grid.Column="1" Minimum="0" Maximum="1" Value="{Binding MicrophoneLevel}" />
-                        </Grid>
-                        <ContentControl Content="{Binding MicrophoneSource}" ContentTemplate="{StaticResource LiveSourceDeviceRow}"
-                                        Margin="0,0,0,14" Focusable="False" />
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="90" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="Computer" Foreground="{DynamicResource SecondaryTextBrush}" />
-                                <TextBlock Text="{Binding ComputerStatus}" Foreground="{DynamicResource AccentBrush}" FontSize="10" Margin="8,2,0,0" />
-                            </StackPanel>
-                            <!-- The computer track keeps its own colour everywhere it appears. -->
-                            <ProgressBar Grid.Column="1" Minimum="0" Maximum="1" Value="{Binding ComputerLevel}"
-                                         Foreground="{DynamicResource ComputerTrackBrush}" />
-                        </Grid>
-                        <ContentControl Content="{Binding ComputerSource}" ContentTemplate="{StaticResource LiveSourceDeviceRow}"
-                                        Focusable="False" />
-
-                        <TextBlock Text="{Binding StatusMessage}" HorizontalAlignment="Center" Margin="0,24,0,0" />
-                        <TextBlock Text="{Binding RecordingDestination}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11"
-                                   HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="620" Margin="0,5,0,20" />
-                        <Button Content="■  STOP" Command="{Binding StopRecordingCommand}" Background="{DynamicResource DangerBrush}"
-                                BorderBrush="{DynamicResource DangerBrush}" Padding="28,12" HorizontalAlignment="Center"
-                                Foreground="{DynamicResource OnAccentBrush}"
-                                AutomationProperties.Name="Stop recording" ToolTip="Stop recording (Ctrl+S)" />
-                    </StackPanel>
-                </Border>
+                <!-- Notices for the completed-recording view; the recorder draws its own under its header. -->
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource NoticeBanners}" Focusable="False"
+                                Visibility="{Binding IsCompletedVisible, Converter={StaticResource BooleanToVisibility}}" />
 
                 <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,26,0,0"
                         Visibility="{Binding IsRecordingDetailsVisible, Converter={StaticResource BooleanToVisibility}}">
@@ -1091,6 +1114,337 @@
                 </StackPanel>
             </Grid>
         </ScrollViewer>
+
+        <!--
+            Recorder setup (mock 1). The microphone and computer cards carry the idle meters, fed by
+            IInputLevelMonitor while this view is showing; the record button and footer strip sit below.
+        -->
+        <Grid Grid.Row="1" Visibility="{Binding IsSetupVisible, Converter={StaticResource BooleanToVisibility}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" Margin="32,26,32,18">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Text="New recording" FontSize="23" FontWeight="SemiBold" />
+                    <TextBlock Text="Microphone and computer audio are kept as separate, time-aligned tracks."
+                               FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,5,0,0" TextWrapping="Wrap" />
+                </StackPanel>
+                <ContentControl Grid.Column="1" Content="Not ready" VerticalAlignment="Top" Margin="12,2,0,0">
+                    <ContentControl.Style>
+                        <Style TargetType="ContentControl" BasedOn="{StaticResource ChipNeutral}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding CanRecord}" Value="True">
+                                    <Setter Property="Content" Value="Ready" />
+                                    <Setter Property="Background" Value="{DynamicResource ChipSuccessBrush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource ChipSuccessTextBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ContentControl.Style>
+                </ContentControl>
+            </Grid>
+
+            <ContentControl Grid.Row="1" Content="{Binding}" ContentTemplate="{StaticResource NoticeBanners}" Margin="32,0" Focusable="False" />
+
+            <StackPanel Grid.Row="2" Margin="32,0">
+                <!-- Microphone -->
+                <Border Style="{StaticResource InnerCard}">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,12">
+                            <ctl:TrackedText FontSize="11" Text="MICROPHONE" Foreground="{DynamicResource LabelTextBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                            <ContentControl Content="{Binding MicrophoneChipText}" HorizontalAlignment="Right">
+                                <ContentControl.Style>
+                                    <Style TargetType="ContentControl" BasedOn="{StaticResource ChipNeutral}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsMicrophoneOn}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource ChipAccentBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource ChipAccentTextBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ContentControl.Style>
+                            </ContentControl>
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox ItemsSource="{Binding Microphones}" SelectedItem="{Binding SelectedMicrophone}"
+                                      DisplayMemberPath="DisplayName" IsEnabled="{Binding IsSourceSelectionEnabled}"
+                                      AutomationProperties.Name="Microphone" />
+                            <Button Grid.Column="1" Content="Refresh" Command="{Binding RefreshDevicesCommand}" Margin="8,0,0,0"
+                                    IsEnabled="{Binding IsSourceSelectionEnabled}"
+                                    AutomationProperties.Name="Refresh devices" ToolTip="Look for audio devices again" />
+                        </Grid>
+                        <Grid Margin="0,12,0,0" Visibility="{Binding IsMicrophoneOn, Converter={StaticResource BooleanToVisibility}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="34" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding MicrophoneIdleText}" FontSize="11" Foreground="{DynamicResource FaintTextBrush}"
+                                       Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"
+                                       AutomationProperties.Name="Microphone level in decibels" />
+                            <ProgressBar Grid.Column="2" Height="6" Minimum="0" Maximum="1" Value="{Binding MicrophoneIdleFraction}"
+                                         Foreground="{DynamicResource MeterMicBrush}" VerticalAlignment="Center"
+                                         AutomationProperties.Name="Microphone level" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Computer audio -->
+                <Border Style="{StaticResource InnerCard}" Margin="0,14,0,0">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,12">
+                            <ctl:TrackedText FontSize="11" Text="COMPUTER AUDIO" Foreground="{DynamicResource LabelTextBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                            <ContentControl Content="{Binding ComputerModeLabel}" HorizontalAlignment="Right">
+                                <ContentControl.Style>
+                                    <Style TargetType="ContentControl" BasedOn="{StaticResource ChipNeutral}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsComputerAudioOn}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource ChipComputerBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource ChipComputerTextBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ContentControl.Style>
+                            </ContentControl>
+                        </Grid>
+                        <Border Style="{StaticResource SegmentedTrack}" IsEnabled="{Binding IsSourceSelectionEnabled}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="3" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="3" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <RadioButton Style="{StaticResource SegmentedItem}" Content="None" GroupName="ComputerAudio"
+                                             IsChecked="{Binding ComputerAudioMode, Converter={StaticResource EnumToBoolean}, ConverterParameter=None}" />
+                                <RadioButton Grid.Column="2" Style="{StaticResource SegmentedItem}" Content="All system audio" GroupName="ComputerAudio"
+                                             IsChecked="{Binding ComputerAudioMode, Converter={StaticResource EnumToBoolean}, ConverterParameter=System}" />
+                                <RadioButton Grid.Column="4" Style="{StaticResource SegmentedItem}" Content="Specific application" GroupName="ComputerAudio"
+                                             IsChecked="{Binding ComputerAudioMode, Converter={StaticResource EnumToBoolean}, ConverterParameter=Process}" />
+                            </Grid>
+                        </Border>
+
+                        <!-- All system audio: which output endpoint is looped back (not in the mock; same row shape, no Refresh). -->
+                        <ComboBox ItemsSource="{Binding OutputDevices}" SelectedItem="{Binding SelectedOutputDevice}"
+                                  DisplayMemberPath="DisplayName" IsEnabled="{Binding IsSourceSelectionEnabled}" Margin="0,12,0,0"
+                                  AutomationProperties.Name="Output device"
+                                  Visibility="{Binding IsSystemMode, Converter={StaticResource BooleanToVisibility}}" />
+
+                        <!-- Specific application -->
+                        <Grid Margin="0,12,0,0" Visibility="{Binding IsProcessMode, Converter={StaticResource BooleanToVisibility}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox ItemsSource="{Binding Applications}" SelectedItem="{Binding SelectedApplication}"
+                                      DisplayMemberPath="DisplayLabel" IsEnabled="{Binding IsSourceSelectionEnabled}"
+                                      AutomationProperties.Name="Application" />
+                            <Button Grid.Column="1" Content="Refresh" Command="{Binding RefreshApplicationsCommand}" Margin="8,0,0,0"
+                                    IsEnabled="{Binding IsSourceSelectionEnabled}"
+                                    AutomationProperties.Name="Refresh applications" ToolTip="Look for running applications again" />
+                        </Grid>
+
+                        <Grid Margin="0,12,0,0" Visibility="{Binding IsComputerAudioOn, Converter={StaticResource BooleanToVisibility}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="34" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding ComputerIdleText}" FontSize="11" Foreground="{DynamicResource FaintTextBrush}"
+                                       Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"
+                                       AutomationProperties.Name="Computer audio level in decibels" />
+                            <ProgressBar Grid.Column="2" Height="6" Minimum="0" Maximum="1" Value="{Binding ComputerIdleFraction}"
+                                         Foreground="{DynamicResource MeterComputerBrush}" VerticalAlignment="Center"
+                                         AutomationProperties.Name="Computer audio level" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <StackPanel Grid.Row="3" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Button Style="{StaticResource RecordButton}" Command="{Binding StartRecordingCommand}" IsEnabled="{Binding CanRecord}"
+                        HorizontalAlignment="Center"
+                        AutomationProperties.Name="Start recording" ToolTip="Start recording (Ctrl+R)" />
+                <TextBlock Text="Start recording" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,12,0,0" />
+                <TextBlock Text="Ctrl+R" FontSize="12" Foreground="{DynamicResource FaintTextBrush}" HorizontalAlignment="Center"
+                           Margin="0,3,0,0" Typography.NumeralAlignment="Tabular" />
+            </StackPanel>
+
+            <Border Grid.Row="4" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="0,1,0,0" Padding="32,12">
+                <Grid>
+                    <TextBlock Text="%LOCALAPPDATA%\WhisperDesk\Recordings" FontSize="11.5" Foreground="{DynamicResource FaintTextBrush}"
+                               Typography.NumeralAlignment="Tabular" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left" />
+                    <TextBlock Text="Transcription runs after the recording stops, on this PC." FontSize="11.5"
+                               Foreground="{DynamicResource FaintTextBrush}" HorizontalAlignment="Right" />
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!--
+            Recording in progress (mock 2): the timer, one level-history graph per live source, and a
+            danger Stop pill. The alert banner, each source's device row and the status line are kept
+            from the previous layout; the mock does not draw them.
+        -->
+        <Grid Grid.Row="1" Visibility="{Binding IsRecordingVisible, Converter={StaticResource BooleanToVisibility}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <ScrollViewer x:Name="RecordingScroller" VerticalScrollBarVisibility="Auto">
+                <Grid MinHeight="{Binding ViewportHeight, ElementName=RecordingScroller}">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="48,24">
+                        <!-- Raised when a capture device drops; the matching picker is open below its meter. -->
+                        <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="10" Padding="14,10" Margin="0,0,0,18" MaxWidth="560"
+                                Visibility="{Binding RecordingAlertText, Converter={StaticResource StringToVisibility}}">
+                            <TextBlock Text="{Binding RecordingAlertText}" Foreground="{DynamicResource NoticeBrush}"
+                                       FontWeight="SemiBold" TextWrapping="Wrap" />
+                        </Border>
+
+                        <ContentControl HorizontalAlignment="Center" Margin="0,0,0,18" AutomationProperties.Name="Recording in progress"
+                                        Style="{StaticResource ChipDanger}">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="7" Height="7" Fill="{DynamicResource DangerBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Text="Recording" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </ContentControl>
+                        <TextBlock Text="{Binding ElapsedText}" FontSize="72" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                   LineHeight="72" LineStackingStrategy="BlockLineHeight" Typography.NumeralAlignment="Tabular" />
+                        <TextBlock Text="Two tracks, one shared clock — mic.wav and computer.wav stay aligned."
+                                   FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Center" Margin="0,10,0,0" />
+
+                        <StackPanel Width="560" Margin="0,40,0,0">
+                            <!-- Microphone meter -->
+                            <StackPanel Visibility="{Binding IsMicrophoneOn, Converter={StaticResource BooleanToVisibility}}">
+                                <Grid Margin="0,0,0,9">
+                                    <ctl:TrackedText FontSize="11.5" Text="{Binding MicrophoneLiveLabel}" Foreground="{DynamicResource ChipAccentTextBrush}"
+                                                     HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding MicrophoneDbText}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}"
+                                               Typography.NumeralAlignment="Tabular" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+                                <ItemsControl ItemsSource="{Binding MicrophoneLevelBars}" Height="46" HorizontalAlignment="Left" Focusable="False"
+                                              AutomationProperties.Name="Microphone level history">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Width="4" Margin="0,0,3,0" CornerRadius="2" VerticalAlignment="Bottom"
+                                                    Height="{Binding Fraction, Converter={StaticResource FractionToLength}, ConverterParameter=46}">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="{DynamicResource MeterMicBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsRecent}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource MeterMicRecentBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <ContentControl Content="{Binding MicrophoneSource}" ContentTemplate="{StaticResource LiveSourceDeviceRow}" Focusable="False" />
+                            </StackPanel>
+
+                            <!-- Computer meter -->
+                            <StackPanel Margin="0,22,0,0" Visibility="{Binding IsComputerAudioOn, Converter={StaticResource BooleanToVisibility}}">
+                                <Grid Margin="0,0,0,9">
+                                    <ctl:TrackedText FontSize="11.5" Text="{Binding ComputerLiveLabel}" Foreground="{DynamicResource ChipComputerTextBrush}"
+                                                     HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding ComputerDbText}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}"
+                                               Typography.NumeralAlignment="Tabular" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+                                <ItemsControl ItemsSource="{Binding ComputerLevelBars}" Height="46" HorizontalAlignment="Left" Focusable="False"
+                                              AutomationProperties.Name="Computer audio level history">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Width="4" Margin="0,0,3,0" CornerRadius="2" VerticalAlignment="Bottom"
+                                                    Height="{Binding Fraction, Converter={StaticResource FractionToLength}, ConverterParameter=46}">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="{DynamicResource MeterComputerBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsRecent}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource MeterComputerRecentBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <ContentControl Content="{Binding ComputerSource}" ContentTemplate="{StaticResource LiveSourceDeviceRow}" Focusable="False" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <Button Style="{StaticResource StopPillButton}" Command="{Binding StopRecordingCommand}"
+                                HorizontalAlignment="Center" Margin="0,44,0,0"
+                                AutomationProperties.Name="Stop recording" ToolTip="Stop recording (Ctrl+S)">
+                            <StackPanel Orientation="Horizontal">
+                                <Border Width="15" Height="15" CornerRadius="4" Background="{DynamicResource RecordGlyphBrush}" VerticalAlignment="Center" />
+                                <TextBlock Text="Stop recording" Margin="11,0,0,0" VerticalAlignment="Center" />
+                                <TextBlock Text="Ctrl+S" FontSize="13" FontWeight="Medium" Opacity="0.75" Margin="11,0,0,0" VerticalAlignment="Center"
+                                           Typography.NumeralAlignment="Tabular" />
+                            </StackPanel>
+                        </Button>
+
+                        <!-- The routine "Recording" state is already the chip above; only a different message (a source warning, a reconnect) is worth showing. -->
+                        <TextBlock Text="{Binding StatusMessage}" FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}"
+                                   HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="560" Margin="0,20,0,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding StatusMessage}" Value="Recording">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding StatusMessage}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding StatusMessage}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+
+            <Border Grid.Row="1" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="0,1,0,0" Padding="32,12">
+                <Grid>
+                    <TextBlock Text="Written incrementally · 48 kHz · stereo · 32-bit float" FontSize="11.5" Foreground="{DynamicResource FaintTextBrush}"
+                               Typography.NumeralAlignment="Tabular" HorizontalAlignment="Left"
+                               ToolTip="{Binding RecordingDestination}" />
+                    <TextBlock Text="Whisper stays off until capture ends." FontSize="11.5" Foreground="{DynamicResource FaintTextBrush}"
+                               HorizontalAlignment="Right" />
+                </Grid>
+            </Border>
+        </Grid>
 
         <!--
             Transcript reading tab. Restyled 2026-12-01 for stage 4 of docs/redesign-theme-plan.md:

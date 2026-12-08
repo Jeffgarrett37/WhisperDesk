@@ -6,6 +6,18 @@ using WhisperDesk.Transcription.Search;
 
 namespace WhisperDesk.App.ViewModels;
 
+/// <summary>The colour family of a chip on a library row; the view maps each to a theme chip style.</summary>
+public enum RowChipKind
+{
+    Neutral,
+    Accent,
+    Success,
+    Warning,
+}
+
+/// <summary>One chip on a library row.</summary>
+public sealed record RowChip(string Text, RowChipKind Kind);
+
 public sealed partial class RecordingListItemViewModel : ObservableObject
 {
     public RecordingListItemViewModel(RecordingCatalogItem item)
@@ -21,6 +33,9 @@ public sealed partial class RecordingListItemViewModel : ObservableObject
 
     public string TimeLabel => Item.Metadata.CreatedAt.LocalDateTime.ToString("h:mm tt", CultureInfo.CurrentCulture);
 
+    /// <summary>The row's meta line, "30 Nov 15:31 · 5m 09s".</summary>
+    public string MetaLabel => FormatMeta(Item.Metadata.CreatedAt.LocalDateTime, Item.Duration);
+
     public string DurationLabel => FormatDuration(Item.Duration);
 
     public string NameLabel => Item.DisplayName;
@@ -29,8 +44,22 @@ public sealed partial class RecordingListItemViewModel : ObservableObject
 
     public string RecoveredLabel => "Recovered";
 
+    public bool IsImported => Item.Metadata.ImportedAudio is not null;
+
+    /// <summary>True for the row of the recording that is open, so the list can raise it.</summary>
+    [ObservableProperty]
+    private bool isCurrent;
+
     [ObservableProperty]
     private TranscriptStatus? transcriptStatus;
+
+    /// <summary>True while this recording is being transcribed right now.</summary>
+    [ObservableProperty]
+    private bool isTranscribing;
+
+    /// <summary>Live transcription progress (0..1), or null while it is not known yet.</summary>
+    [ObservableProperty]
+    private double? transcribingFraction;
 
     public bool HasTranscriptStatus => TranscriptStatus is not null;
 
@@ -41,11 +70,76 @@ public sealed partial class RecordingListItemViewModel : ObservableObject
         _ => string.Empty,
     };
 
+    /// <summary>
+    /// The chips under the title, in order: Recovered (when the recording was repaired), the transcript
+    /// status (always exactly one), one neutral chip per tag, then Imported for an imported file.
+    /// </summary>
+    public IReadOnlyList<RowChip> Chips
+    {
+        get
+        {
+            var chips = new List<RowChip>(4);
+            if (IsRecovered)
+            {
+                chips.Add(new RowChip(RecoveredLabel, RowChipKind.Warning));
+            }
+
+            chips.Add(StatusChip(IsTranscribing, TranscribingFraction, TranscriptStatus));
+            foreach (var tag in TagLabels)
+            {
+                chips.Add(new RowChip(tag, RowChipKind.Neutral));
+            }
+
+            if (IsImported)
+            {
+                chips.Add(new RowChip("Imported", RowChipKind.Neutral));
+            }
+
+            return chips;
+        }
+    }
+
+    /// <summary>
+    /// Transcribing (accent, with a live percentage when known) beats everything; otherwise a complete
+    /// transcript is success, a partial one is a warning, and none at all is a neutral "No transcript".
+    /// </summary>
+    public static RowChip StatusChip(bool isTranscribing, double? fraction, TranscriptStatus? status)
+    {
+        if (isTranscribing)
+        {
+            return fraction is { } value
+                ? new RowChip(
+                    string.Create(CultureInfo.InvariantCulture, $"Transcribing {(int)Math.Round(Math.Clamp(value, 0.0, 1.0) * 100)}%"),
+                    RowChipKind.Accent)
+                : new RowChip("Transcribing", RowChipKind.Accent);
+        }
+
+        return status switch
+        {
+            Transcription.Models.TranscriptStatus.Complete => new RowChip("Transcribed", RowChipKind.Success),
+            Transcription.Models.TranscriptStatus.Partial => new RowChip("Partial transcript", RowChipKind.Warning),
+            _ => new RowChip("No transcript", RowChipKind.Neutral),
+        };
+    }
+
     partial void OnTranscriptStatusChanged(TranscriptStatus? value)
     {
         _ = value;
         OnPropertyChanged(nameof(HasTranscriptStatus));
         OnPropertyChanged(nameof(TranscriptStatusLabel));
+        OnPropertyChanged(nameof(Chips));
+    }
+
+    partial void OnIsTranscribingChanged(bool value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(Chips));
+    }
+
+    partial void OnTranscribingFractionChanged(double? value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(Chips));
     }
 
     /// <summary>The recording's tags, in insertion order, straight from its metadata.</summary>
@@ -83,4 +177,22 @@ public sealed partial class RecordingListItemViewModel : ObservableObject
     internal static string FormatDuration(TimeSpan duration) => duration.TotalHours >= 1
         ? duration.ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture)
         : duration.ToString(@"m\:ss", CultureInfo.InvariantCulture);
+
+    /// <summary>"5m 09s", "1h 05m" or "42s": the long-hand length the library meta line uses.</summary>
+    public static string FormatDurationWords(TimeSpan duration)
+    {
+        var total = (long)Math.Round(Math.Max(0, duration.TotalSeconds));
+        var hours = total / 3600;
+        var minutes = total % 3600 / 60;
+        var seconds = total % 60;
+        return hours > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"{hours}h {minutes:00}m")
+            : minutes > 0
+                ? string.Create(CultureInfo.InvariantCulture, $"{minutes}m {seconds:00}s")
+                : string.Create(CultureInfo.InvariantCulture, $"{seconds}s");
+    }
+
+    /// <summary>"30 Nov 15:31 · 5m 09s".</summary>
+    public static string FormatMeta(DateTime created, TimeSpan duration) =>
+        $"{created.ToString("d MMM HH:mm", CultureInfo.CurrentCulture)} · {FormatDurationWords(duration)}";
 }

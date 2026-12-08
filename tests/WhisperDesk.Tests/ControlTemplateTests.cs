@@ -88,6 +88,11 @@ public sealed class ControlTemplateTests
     [InlineData("TextBox", "SmallTextBox")]
     [InlineData("ComboBox", "CompactComboBox")]
     [InlineData("ComboBox", "SmallComboBox")]
+    [InlineData("ToggleButton", "TagFilterChip")]
+    [InlineData("Button", "ChipTextButton")]
+    [InlineData("Button", "RowButton")]
+    [InlineData("Button", "RecordButton")]
+    [InlineData("Button", "StopPillButton")]
     public void StageAStylesExist(string targetType, string key)
     {
         var document = XDocument.Load(Path.Combine(RepositoryPaths.Root, ControlsPath));
@@ -119,6 +124,20 @@ public sealed class ControlTemplateTests
             style.Elements(Presentation + "Setter"),
             candidate => (string?)candidate.Attribute("Property") == "MinHeight");
         Assert.Equal(minHeight, (string?)setter.Attribute("Value"));
+    }
+
+    /// <summary>
+    /// WPF scales an oversized corner radius per axis, so a fixed 999 on a wide, short border draws elliptical
+    /// ends. Every pill takes its radius from its own height (PillRadiusConverter) instead.
+    /// </summary>
+    [Fact]
+    public void NoControlUsesAnOversizedCornerRadius()
+    {
+        var text = File.ReadAllText(Path.Combine(RepositoryPaths.Root, ControlsPath));
+
+        Assert.DoesNotContain("CornerRadius=\"999\"", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Value=\"999\"", text, StringComparison.Ordinal);
+        Assert.Contains("PillRadiusConverter", text, StringComparison.Ordinal);
     }
 
     [Fact]

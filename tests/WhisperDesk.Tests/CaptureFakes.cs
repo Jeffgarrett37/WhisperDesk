@@ -76,6 +76,9 @@ internal sealed class FakeEndpointFactory : ICaptureEndpointFactory
 
     public HashSet<string> Unavailable { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Runs inside <see cref="Open"/>, so a test can observe the state of the world at the moment of opening.</summary>
+    public Action<string>? OnOpen { get; set; }
+
     public FakeCaptureRecorder Add(string deviceId, WaveFormat? format = null)
     {
         var recorder = new FakeCaptureRecorder(format ?? WaveFormat.CreateIeeeFloatWaveFormat(48_000, 2));
@@ -91,6 +94,7 @@ internal sealed class FakeEndpointFactory : ICaptureEndpointFactory
     public CaptureEndpoint Open(RecordingSourceKind source, string deviceId)
     {
         Opened.Add((source, deviceId));
+        OnOpen?.Invoke(deviceId);
         if (Unavailable.Contains(deviceId) || !recorders.TryGetValue(deviceId, out var recorder))
         {
             throw new InvalidOperationException($"Device {deviceId} is not available.");

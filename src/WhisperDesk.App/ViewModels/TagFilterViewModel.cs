@@ -22,6 +22,9 @@ public sealed partial class TagFilterViewModel : ObservableObject
 
     public string Label => $"{Name} ({Count})";
 
+    /// <summary>The chip's text: the tag, with a trailing "×" while it is a selected filter.</summary>
+    public string ChipLabel => IsSelected ? $"{Name} ×" : Name;
+
     [ObservableProperty]
     private bool isSelected;
 
@@ -30,6 +33,7 @@ public sealed partial class TagFilterViewModel : ObservableObject
     partial void OnIsSelectedChanged(bool value)
     {
         _ = value;
+        OnPropertyChanged(nameof(ChipLabel));
         SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
 }

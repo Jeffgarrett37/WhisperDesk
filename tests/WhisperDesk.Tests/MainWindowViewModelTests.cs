@@ -864,7 +864,7 @@ public sealed class MainWindowViewModelTests
 
         public MainWindowViewModel ViewModel { get; }
 
-        public static Task<Fixture> CreateAsync()
+        public static Task<Fixture> CreateAsync(WhisperDesk.Audio.Monitoring.IInputLevelMonitor? inputLevelMonitor = null)
         {
             var temporary = new TemporaryDirectory();
             var appDataPaths = new AppDataPaths(temporary.Path);
@@ -912,7 +912,8 @@ public sealed class MainWindowViewModelTests
                 searchIndex,
                 AppVersionInfo.FromString("0.2.0-beta.1+test"),
                 transcription,
-                NullLogger<MainWindowViewModel>.Instance);
+                NullLogger<MainWindowViewModel>.Instance,
+                inputLevelMonitor: inputLevelMonitor);
 
             return Task.FromResult(new Fixture(
                 temporary,

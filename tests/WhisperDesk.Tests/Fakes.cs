@@ -137,7 +137,18 @@ internal sealed class StubRecordingService : IRecordingService
 
     public RecordingCatalogItem? StopResult { get; set; }
 
-    public RecordingProgress Progress => new(state, TimeSpan.Zero, 0f, 0f, false, false, "Ready to record", null);
+    /// <summary>Replaces the idle progress (levels, elapsed time, destination); its State is always the stub's own.</summary>
+    public RecordingProgress? ProgressOverride { get; set; }
+
+    /// <summary>Runs when the view model asks to start, before the state moves to Recording (ordering tests).</summary>
+    public Action? OnStart { get; set; }
+
+    /// <summary>When set, <see cref="StartAsync"/> throws it, as a device that cannot be opened does.</summary>
+    public Exception? StartFailure { get; set; }
+
+    public RecordingProgress Progress => ProgressOverride is { } over
+        ? over with { State = state }
+        : new(state, TimeSpan.Zero, 0f, 0f, false, false, "Ready to record", null);
 
     /// <summary>How many times the view model asked for the finished recording (only an automatic stop does).</summary>
     public int LastRecordingReads { get; private set; }
@@ -156,6 +167,13 @@ internal sealed class StubRecordingService : IRecordingService
 
     public Task StartAsync(RecordingRequest request, CancellationToken cancellationToken = default)
     {
+        OnStart?.Invoke();
+        if (StartFailure is not null)
+        {
+            state = RecordingState.Error;
+            throw StartFailure;
+        }
+
         state = RecordingState.Recording;
         return Task.CompletedTask;
     }

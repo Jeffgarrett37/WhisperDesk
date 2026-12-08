@@ -11,6 +11,8 @@ using WhisperDesk.App.Services;
 using WhisperDesk.Audio.Capture;
 using WhisperDesk.Audio.Devices;
 using WhisperDesk.Audio.Import;
+using WhisperDesk.Audio.Models;
+using WhisperDesk.Audio.Monitoring;
 using WhisperDesk.Audio.Playback;
 using WhisperDesk.Audio.Recovery;
 using WhisperDesk.Core.Models;
@@ -46,6 +48,17 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly AppVersionInfo appVersionInfo;
     private readonly ILogger<MainWindowViewModel> logger;
     private readonly IThemeService? themeService;
+    private readonly IInputLevelMonitor? inputMonitor;
+
+    // The idle meters' target as last handed to the monitor (so an unchanged target is not re-sent), and
+    // whether a recording is about to open captures (the monitor must stay stopped until it has).
+    private InputMonitorTarget? appliedMonitorTarget;
+    private bool monitorSuspended;
+    private readonly LevelHistoryBuffer microphoneHistory = new();
+    private readonly LevelHistoryBuffer computerHistory = new();
+    private readonly LevelSampler microphoneSampler = new();
+    private readonly LevelSampler computerSampler = new();
+    private string? transcribingRecordingId;
     private CancellationTokenSource? cudaPackOperation;
     private CancellationTokenSource? updateOperation;
     private CancellationTokenSource? librarySearchOperation;
@@ -81,7 +94,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private RecordingState currentState = RecordingState.Idle;
 
     [ObservableProperty]
-    private string elapsedText = "00:00";
+    private string elapsedText = "00:00:00";
 
     [ObservableProperty]
     private float microphoneLevel;
@@ -262,8 +275,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         // with no service the theme simply is not switched.
         IThemeService? themeService = null,
         // Optional for the same reason: tests have no window to flash.
-        IWindowAlertService? windowAlertService = null)
+        IWindowAlertService? windowAlertService = null,
+        // Optional too: without one the recorder simply has no idle meters.
+        IInputLevelMonitor? inputLevelMonitor = null)
     {
+        this.inputMonitor = inputLevelMonitor;
         this.themeService = themeService;
         this.windowAlertService = windowAlertService;
         this.deviceService = deviceService;
@@ -324,6 +340,69 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         new(RecordingSortOrder.Newest, "Newest first"),
         new(RecordingSortOrder.Oldest, "Oldest first"),
     ];
+
+    /// <summary>The sort button's label: the current order in one word.</summary>
+    public string SortOrderLabel => LibrarySortOrder == RecordingSortOrder.Oldest ? "Oldest" : "Newest";
+
+    /// <summary>The sidebar line under the search box: library size, or how many recordings match.</summary>
+    public string LibraryStatusLine => LibrarySearchStatus == "Indexing transcripts…"
+        ? LibrarySearchStatus
+        : RecorderText.LibraryStatus(Recordings.Count, allRecordings.Count, LibrarySearchText, HasSelectedTagFilters);
+
+    // ---- Recorder setup: the chips and the idle input meters ------------------------------------------
+
+    /// <summary>The microphone card's chip: "On" with a real microphone selected, "Off" otherwise.</summary>
+    public bool IsMicrophoneOn => SelectedMicrophone is { IsNone: false };
+
+    public string MicrophoneChipText => IsMicrophoneOn ? "On" : "Off";
+
+    /// <summary>The computer-audio card's chip, named for the mode.</summary>
+    public string ComputerModeLabel => RecorderText.ComputerModeLabel(ComputerAudioMode);
+
+    public bool IsComputerAudioOn => ComputerAudioMode != ComputerAudioMode.None;
+
+    /// <summary>The idle microphone meter's fill, 0..1 on the −60..0 dB scale.</summary>
+    [ObservableProperty]
+    private double microphoneIdleFraction;
+
+    /// <summary>The idle microphone meter's dB label ("−18"), or a dash while it has no live source.</summary>
+    [ObservableProperty]
+    private string microphoneIdleText = "—";
+
+    [ObservableProperty]
+    private double computerIdleFraction;
+
+    [ObservableProperty]
+    private string computerIdleText = "—";
+
+    // ---- Recording in progress -------------------------------------------------------------------------
+
+    /// <summary>A capture is starting, running or stopping, whatever else the window is showing.</summary>
+    public bool IsCaptureActive => CurrentState is RecordingState.Preparing or RecordingState.Recording or RecordingState.Stopping;
+
+    [ObservableProperty]
+    private IReadOnlyList<LevelBar> microphoneLevelBars = [];
+
+    [ObservableProperty]
+    private IReadOnlyList<LevelBar> computerLevelBars = [];
+
+    [ObservableProperty]
+    private string microphoneDbText = RecorderText.DecibelReadout(0f);
+
+    [ObservableProperty]
+    private string computerDbText = RecorderText.DecibelReadout(0f);
+
+    [ObservableProperty]
+    private string microphoneLiveLabel = "Microphone";
+
+    [ObservableProperty]
+    private string computerLiveLabel = "Computer";
+
+    [ObservableProperty]
+    private string liveRecordingName = "New recording";
+
+    [ObservableProperty]
+    private string capturingSummary = "Capturing";
 
     /// <summary>
     /// Completes when the whole debounced "search names and transcripts" pipeline for the current
@@ -561,6 +640,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         uiTimer.Stop();
         userStopRequested = true;
+        await StopInputMonitorAsync();
         if (CurrentState is RecordingState.Preparing or RecordingState.Recording or RecordingState.Stopping)
         {
             try
@@ -745,6 +825,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                 recordingService.Reset();
             }
 
+            // The idle meters hold the microphone (and the loopback endpoints) open. They are stopped and
+            // awaited here, before the recording service opens any capture of its own, so a recording
+            // never races a meter for a device.
+            await StopInputMonitorAsync();
+
             var request = new RecordingRequest(SelectedMicrophone, ComputerAudioMode, SelectedOutputDevice, SelectedApplication);
             userStopRequested = false;
             await recordingService.StartAsync(request);
@@ -759,6 +844,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             IsBusy = false;
             RefreshLiveValues();
+
+            // Only after the real state is known: a started recording leaves the setup view, so the
+            // policy keeps the monitor off; a failed start returns to setup and the meters resume.
+            monitorSuspended = false;
+            RefreshInputMonitor();
         }
     }
 
@@ -1313,6 +1403,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Chooses the library sort order from the sidebar's sort menu.</summary>
+    [RelayCommand]
+    private void SetSortOrder(RecordingSortOrder order) => LibrarySortOrder = order;
+
     [RelayCommand]
     private void ClearTagFilters()
     {
@@ -1432,18 +1526,37 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         _ = value;
         OnPropertyChanged(nameof(CanRecord));
+        OnPropertyChanged(nameof(IsMicrophoneOn));
+        OnPropertyChanged(nameof(MicrophoneChipText));
+        RefreshInputMonitor();
     }
 
     partial void OnSelectedOutputDeviceChanged(AudioDeviceInfo? value)
     {
         _ = value;
         OnPropertyChanged(nameof(CanRecord));
+        RefreshInputMonitor();
     }
 
     partial void OnSelectedApplicationChanged(ProcessApplicationInfo? value)
     {
         _ = value;
         OnPropertyChanged(nameof(CanRecord));
+        RefreshInputMonitor();
+    }
+
+    partial void OnWindowStateChanged(WindowState value)
+    {
+        _ = value;
+
+        // A minimised window shows no meters, so nothing should keep a microphone open for them.
+        RefreshInputMonitor();
+    }
+
+    partial void OnLibrarySearchStatusChanged(string value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(LibraryStatusLine));
     }
 
     partial void OnCurrentStateChanged(RecordingState value)
@@ -1504,9 +1617,20 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             IsTranscriptTabSelected = false;
         }
 
+        UpdateCurrentRowFlags();
         NotifyDerivedProperties();
         OnPropertyChanged(nameof(CompletedDurationText));
         OnPropertyChanged(nameof(CanEditTags));
+    }
+
+    /// <summary>Marks the library row of the open recording, so the list raises it.</summary>
+    private void UpdateCurrentRowFlags()
+    {
+        var currentId = CurrentRecording?.Metadata.Id;
+        foreach (var (id, item) in recordingItemsById)
+        {
+            item.IsCurrent = currentId is not null && string.Equals(id, currentId, StringComparison.Ordinal);
+        }
     }
 
     partial void OnPlaybackPositionSecondsChanged(double value)
@@ -1532,6 +1656,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     partial void OnLibrarySortOrderChanged(RecordingSortOrder value)
     {
         _ = value;
+        OnPropertyChanged(nameof(SortOrderLabel));
         ApplyLibraryFilter();
     }
 
@@ -1560,6 +1685,14 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (e.PropertyName is nameof(TranscriptionViewModel.IsTranscribing)
+            or nameof(TranscriptionViewModel.ProgressValue)
+            or nameof(TranscriptionViewModel.IsProgressIndeterminate))
+        {
+            UpdateTranscribingRow();
+            return;
+        }
+
         if (e.PropertyName != nameof(TranscriptionViewModel.Transcript) || CurrentRecording is null)
         {
             return;
@@ -1579,6 +1712,31 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         // reads LibrarySearchCompletion right after this event fires observes the new pipeline, not
         // a stale already-completed one.
         LibrarySearchCompletion = ReindexCurrentRecordingAsync(CurrentRecording);
+    }
+
+    /// <summary>
+    /// Mirrors the running transcription onto the open recording's library row ("Transcribing 62%"), and
+    /// clears the row again when it ends.
+    /// </summary>
+    private void UpdateTranscribingRow()
+    {
+        if (Transcription.IsTranscribing)
+        {
+            transcribingRecordingId ??= CurrentRecording?.Metadata.Id;
+        }
+
+        var activeId = Transcription.IsTranscribing ? transcribingRecordingId : null;
+        if (activeId is null)
+        {
+            transcribingRecordingId = null;
+        }
+
+        foreach (var (id, item) in recordingItemsById)
+        {
+            var active = activeId is not null && string.Equals(id, activeId, StringComparison.Ordinal);
+            item.IsTranscribing = active;
+            item.TranscribingFraction = active && !Transcription.IsProgressIndeterminate ? Transcription.ProgressValue : null;
+        }
     }
 
     private void OnTranscriptSaved(object? sender, EventArgs e)
@@ -1703,9 +1861,16 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                 item.SearchHit = hit;
             }
 
+            if (string.Equals(result.Recording.Metadata.Id, transcribingRecordingId, StringComparison.Ordinal))
+            {
+                item.IsTranscribing = true;
+                item.TranscribingFraction = Transcription.IsProgressIndeterminate ? null : Transcription.ProgressValue;
+            }
+
             recordingItemsById[result.Recording.Metadata.Id] = item;
         }
 
+        UpdateCurrentRowFlags();
         RebuildTagFilters();
         RefreshKnownTags();
 
@@ -1943,6 +2108,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                 Recordings.Move(currentIndex, index);
             }
         }
+
+        OnPropertyChanged(nameof(LibraryStatusLine));
     }
 
     private async Task OpenRecordingAsync(RecordingCatalogItem recording)
@@ -2011,9 +2178,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             _ = HandleAutoStoppedRecordingAsync();
         }
 
-        ElapsedText = progress.Elapsed.TotalHours >= 1
-            ? progress.Elapsed.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture)
-            : progress.Elapsed.ToString(@"mm\:ss", CultureInfo.InvariantCulture);
+        ElapsedText = progress.Elapsed.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture);
         MicrophoneLevel = progress.MicrophoneLevel;
         ComputerLevel = progress.ComputerLevel;
         MicrophoneStatus = SelectedMicrophone?.IsNone == true
@@ -2030,6 +2195,41 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         RecordingAlertText = isRecording
             ? RecordingAlerts.Describe(progress.MicrophoneDevice, progress.ComputerDevice, progress.AutoStopRemaining)
             : null;
+
+        if (IsSetupVisible)
+        {
+            RefreshIdleMeters();
+        }
+
+        if (IsCaptureActive)
+        {
+            MicrophoneDbText = RecorderText.DecibelReadout(progress.MicrophoneLevel);
+            ComputerDbText = RecorderText.DecibelReadout(progress.ComputerLevel);
+            MicrophoneLiveLabel = RecorderText.LiveMeterLabel(
+                "Microphone",
+                string.IsNullOrWhiteSpace(progress.MicrophoneDevice?.DeviceName) ? SelectedMicrophone?.FriendlyName : progress.MicrophoneDevice.DeviceName);
+            ComputerLiveLabel = RecorderText.LiveMeterLabel(
+                "Computer",
+                ComputerAudioMode == ComputerAudioMode.Process
+                    ? SelectedApplication?.DisplayName
+                    : string.IsNullOrWhiteSpace(progress.ComputerDevice?.DeviceName) ? SelectedOutputDevice?.FriendlyName : progress.ComputerDevice.DeviceName);
+            LiveRecordingName = RecorderText.LiveRecordingName(progress.Destination);
+            CapturingSummary = RecorderText.CapturingSummary(
+                IsMicrophoneOn,
+                ComputerAudioMode,
+                SelectedApplication?.DisplayName,
+                SelectedOutputDevice?.FriendlyName);
+        }
+
+        if (progress.State == RecordingState.Recording)
+        {
+            SampleLiveLevels(progress);
+        }
+        else if (progress.State is not RecordingState.Stopping)
+        {
+            ResetLiveLevels();
+        }
+
         RefreshPlaybackValues();
     }
 
@@ -2084,6 +2284,139 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanImportRecording));
         OnPropertyChanged(nameof(IsLibraryActionEnabled));
         OnPropertyChanged(nameof(CanEditTags));
+        OnPropertyChanged(nameof(IsCaptureActive));
+        OnPropertyChanged(nameof(IsMicrophoneOn));
+        OnPropertyChanged(nameof(MicrophoneChipText));
+        OnPropertyChanged(nameof(ComputerModeLabel));
+        OnPropertyChanged(nameof(IsComputerAudioOn));
+        RefreshInputMonitor();
+    }
+
+    // ---- Idle input meters ------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Hands the monitor the target the policy asks for right now (null stops it). Called whenever a
+    /// selection, the visible view, the recording state or the window state changes. An unchanged target
+    /// is not re-sent, so the monitor's debounce only ever sees real changes.
+    /// </summary>
+    private void RefreshInputMonitor()
+    {
+        if (inputMonitor is null)
+        {
+            return;
+        }
+
+        var target = InputMonitorPolicy.Decide(
+            IsSetupVisible,
+            WindowState == WindowState.Minimized,
+            monitorSuspended,
+            SelectedMicrophone,
+            ComputerAudioMode,
+            SelectedOutputDevice,
+            SelectedApplication);
+        if (Equals(target, appliedMonitorTarget))
+        {
+            return;
+        }
+
+        appliedMonitorTarget = target;
+        try
+        {
+            inputMonitor.SetTarget(target);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "The input level monitor rejected a target change");
+        }
+    }
+
+    /// <summary>
+    /// Stops the idle meters and waits until their captures are closed. Never throws: a meter that is
+    /// slow or broken to close must not stop a recording from starting.
+    /// </summary>
+    private async Task StopInputMonitorAsync()
+    {
+        if (inputMonitor is null)
+        {
+            return;
+        }
+
+        monitorSuspended = true;
+        RefreshInputMonitor();
+        try
+        {
+            await inputMonitor.StopAsync();
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Stopping the input level monitor failed; recording continues");
+        }
+    }
+
+    /// <summary>Reads the monitor into the setup view's two meters; a dash while a source has no live level.</summary>
+    private void RefreshIdleMeters()
+    {
+        if (inputMonitor is null)
+        {
+            return;
+        }
+
+        var levels = inputMonitor.Levels;
+        if (levels.MicrophoneState == InputMeterState.Live)
+        {
+            MicrophoneIdleFraction = AudioLevel.ToFraction(levels.Microphone);
+            MicrophoneIdleText = AudioLevel.FormatDecibels(levels.Microphone);
+        }
+        else
+        {
+            MicrophoneIdleFraction = 0;
+            MicrophoneIdleText = "—";
+        }
+
+        if (levels.ComputerState == InputMeterState.Live)
+        {
+            ComputerIdleFraction = AudioLevel.ToFraction(levels.Computer);
+            ComputerIdleText = AudioLevel.FormatDecibels(levels.Computer);
+        }
+        else
+        {
+            ComputerIdleFraction = 0;
+            ComputerIdleText = "—";
+        }
+    }
+
+    /// <summary>Feeds the recording view's level graphs, one sample about every 120 ms.</summary>
+    private void SampleLiveLevels(RecordingProgress progress)
+    {
+        var nowMs = Environment.TickCount64;
+        if (microphoneSampler.TryTake(nowMs, progress.MicrophoneLevel, out var microphoneSample))
+        {
+            microphoneHistory.Add(microphoneSample);
+            MicrophoneLevelBars = microphoneHistory.ToBars();
+        }
+
+        if (computerSampler.TryTake(nowMs, progress.ComputerLevel, out var computerSample))
+        {
+            computerHistory.Add(computerSample);
+            ComputerLevelBars = computerHistory.ToBars();
+        }
+    }
+
+    private void ResetLiveLevels()
+    {
+        microphoneHistory.Clear();
+        computerHistory.Clear();
+        microphoneSampler.Reset();
+        computerSampler.Reset();
+        if (MicrophoneLevelBars.Count != 0)
+        {
+            MicrophoneLevelBars = [];
+        }
+
+        if (ComputerLevelBars.Count != 0)
+        {
+            ComputerLevelBars = [];
+        }
     }
 
     public void Dispose()

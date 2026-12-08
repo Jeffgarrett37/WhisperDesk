@@ -1083,6 +1083,8 @@ Not tested: the real tag-triggered publishing path, installer lifecycle or user-
 
 ## Known bugs and limitations
 
+- While the recorder (setup) screen is visible, WhisperDesk opens the selected microphone and computer-audio source read-only to draw the idle level meters (`InputLevelMonitor`; nothing is written to disk). Windows therefore shows its microphone-in-use indicator while that screen is open. The meters stop, and their captures are released, before a recording opens its own captures, whenever the window is minimised, and whenever another view is showing. Real-hardware metering and the indicator itself have not been verified headlessly.
+
 - Media import uses the codecs available through Windows Media Foundation. Automated generated MP3 and audio-only MP4 fixtures exercise the real encoder/decoder path, but real-world files and Windows N behavior remain manual acceptance items; Windows N may require the Media Feature Pack.
 - No Whisper model was downloaded; native CPU/GPU inference and actual model progress are unvalidated. Download progress may honestly remain indeterminate when the response stream exposes no total length.
 - The packaged native probe loaded Vulkan on this machine, but no real audio was transcribed. GPU device-index switching and CUDA operation remain unvalidated; the CUDA Toolkit is not installed on this machine.

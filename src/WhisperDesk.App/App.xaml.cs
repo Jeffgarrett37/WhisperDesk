@@ -13,6 +13,7 @@ using WhisperDesk.App.Views;
 using WhisperDesk.Audio.Capture;
 using WhisperDesk.Audio.Devices;
 using WhisperDesk.Audio.Import;
+using WhisperDesk.Audio.Monitoring;
 using WhisperDesk.Audio.Playback;
 using WhisperDesk.Audio.Recovery;
 using WhisperDesk.Core.Models;
@@ -92,6 +93,7 @@ public partial class App : Application, IDisposable
                 services.AddSingleton<IAudioDeviceService, WindowsAudioDeviceService>();
                 services.AddSingleton<IProcessApplicationService, ProcessApplicationService>();
                 services.AddSingleton<IRecordingService, RecordingService>();
+                services.AddSingleton<IInputLevelMonitor, InputLevelMonitor>();
                 services.AddSingleton<IRecordingRecoveryService, RecordingRecoveryService>();
                 services.AddSingleton<IPlaybackService, PlaybackService>();
                 services.AddSingleton(_ => new HttpClient

@@ -130,6 +130,8 @@
     <SolidColorBrush x:Key="TransportPlayBrush" Color="#F3F1EC" />
     <SolidColorBrush x:Key="TransportPlayGlyphBrush" Color="#141413" />
     <SolidColorBrush x:Key="RecordButtonBrush" Color="#E0594C" />
+    <!-- The glyph (dot / square) and label drawn on the red record and stop buttons. -->
+    <SolidColorBrush x:Key="RecordGlyphBrush" Color="#FFFFFF" />
 
     <!-- App mark bars -->
     <SolidColorBrush x:Key="AppMarkBrush" Color="#8E84F0" />
