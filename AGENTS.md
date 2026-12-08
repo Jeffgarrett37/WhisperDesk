@@ -67,7 +67,7 @@ Dependency injection uses `Microsoft.Extensions.Hosting`. Local structured logs 
 - Do not commit `bin`, `obj`, `.dotnet`, `artifacts`, `dist`, models, recordings, logs, secrets, certificates, or `.part` files. The only permitted committed binaries are `src/WhisperDesk.App/Assets/whisperdesk.ico` (reproducible from `tools/WhisperDesk.IconGenerator`) and the four static Inter 4.1 TTFs (`Inter-Regular/Medium/SemiBold/Bold.ttf`) under `src/WhisperDesk.App/Assets/Fonts/`, which ship with their SIL OFL 1.1 notice `Inter-OFL.txt` (copied to `Licenses\` in the build and publish output). Use static TTFs, never the variable font, which WPF cannot drive.
 - `.claude/` is user-owned: never commit or delete anything beneath it, and never run `git clean -fdx` or `git clean -fX` in this repository.
 - The root ignores `/models/` and `/recordings/` only. Never broaden those patterns to `models/` or `recordings/`; Windows Git would hide legitimate `src/**/Models` source directories.
-- Remote: `origin` is the private repository `https://github.com/Jeffgarrett37/WhisperDesk` on branch `main`.
+- Remote: `origin` is the public repository (made public 2026-12-08) `https://github.com/Jeffgarrett37/WhisperDesk` on branch `main`.
 - The user authorized normal pushes of WhisperDesk commits and the eventual beta tag. Never force-push or rewrite published history.
 - In the Codex sandbox, Git may require `git -c safe.directory=C:/Users/jeffg/Documents/Codex/WhisperDesk ...` because the sandbox identity differs from the folder owner.
 

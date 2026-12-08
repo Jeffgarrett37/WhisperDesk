@@ -6,8 +6,22 @@ using WhisperDesk.Core.Storage;
 
 namespace WhisperDesk.Tests;
 
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class NonParallelCaptureTimingGroup
+{
+    public const string Name = "Capture timing (non-parallel)";
+}
+
+/// <summary>
+/// These tests drain a wall-clock-paced mixer from a test-driven pump, so CPU contention from other test
+/// classes would starve the pump and shift where audio lands. They run alone, and they wait for outcomes
+/// (and measure positions from <see cref="RealtimeSourceWriter.FramesWritten"/>) rather than assume timing.
+/// </summary>
+[Collection(NonParallelCaptureTimingGroup.Name)]
 public sealed class CaptureSourceSwitchTests
 {
+    private static readonly TimeSpan OutcomeTimeout = TimeSpan.FromSeconds(10);
+
     private static readonly WaveFormat Stereo48 = WaveFormat.CreateIeeeFloatWaveFormat(48_000, 2);
 
     [Fact]
@@ -19,9 +33,13 @@ public sealed class CaptureSourceSwitchTests
         var clock = new Stopwatch();
         writer.Start();
         clock.Start();
+        await PumpUntil(writer, clock, () => writer.FramesWritten > 0, "the writer to produce its first frames");
 
+        // Every position below is in frames of the written file, taken from what the writer has actually
+        // written, so a pump that fell behind the wall clock moves the windows with it.
+        var firstToneStart = writer.FramesWritten;
         writer.AddSamples(FloatTone(48_000, 2, seconds: 0.4, amplitude: 0.5f));
-        await Pump(writer, clock, 600);
+        await PumpUntil(writer, clock, () => writer.FramesWritten >= firstToneStart + Frames(0.9), "the first tone and the old endpoint's silence to be written");
         var beforeGap = writer.FramesWritten;
         Assert.True(beforeGap > 0);
 
@@ -29,12 +47,13 @@ public sealed class CaptureSourceSwitchTests
         writer.Rebind(WaveFormat.CreateIeeeFloatWaveFormat(44_100, 4));
         Assert.Equal(2, writer.MixerInputFormat.Channels);
         Assert.Equal(44_100, writer.MixerInputFormat.SampleRate);
-        await Pump(writer, clock, 500);
+        await PumpUntil(writer, clock, () => writer.FramesWritten >= beforeGap + Frames(0.5), "the gap after the rebind to be written");
         var duringGap = writer.FramesWritten;
         Assert.True(duringGap >= beforeGap, "FramesWritten went backwards across the gap");
 
+        var secondToneStart = writer.FramesWritten;
         writer.AddSamples(FloatTone(44_100, 4, seconds: 0.4, amplitude: 0.5f));
-        await Pump(writer, clock, 600);
+        await PumpUntil(writer, clock, () => writer.FramesWritten >= secondToneStart + Frames(0.7), "the new endpoint's tone to be written");
         Assert.True(writer.FramesWritten >= duringGap, "FramesWritten went backwards after the rebind");
 
         var target = FramesAt(clock, 0);
@@ -48,10 +67,13 @@ public sealed class CaptureSourceSwitchTests
         Assert.Equal(WaveFormatEncoding.IeeeFloat, reader.WaveFormat.Encoding);
         Assert.Equal(target, reader.SampleCount);
 
+        // Margins of 100 ms cover the mixer's 50 ms latency and the resampler's edges. The old tone is
+        // 0.4 s long from firstToneStart, so by +0.5 s it is over; the new one cannot start before it
+        // was added.
         var samples = ReadAll(file);
-        var firstTone = Rms(samples, 0.05, 0.35);
-        var gap = Rms(samples, 0.6, 0.95);
-        var secondTone = Rms(samples, 1.15, 1.45);
+        var firstTone = RmsFrames(samples, firstToneStart + Frames(0.1), firstToneStart + Frames(0.3));
+        var gap = RmsFrames(samples, firstToneStart + Frames(0.5), secondToneStart - Frames(0.1));
+        var secondTone = RmsFrames(samples, secondToneStart + Frames(0.1), secondToneStart + Frames(0.3));
         Assert.True(firstTone > 0.2, $"first endpoint's audio missing (rms {firstTone})");
         Assert.True(gap < 0.001, $"the gap was not silent (rms {gap})");
         Assert.True(secondTone > 0.2, $"new endpoint's audio missing (rms {secondTone})");
@@ -91,8 +113,8 @@ public sealed class CaptureSourceSwitchTests
 
         // The surviving endpoint still delivers, and the output is still the 48 kHz stereo timeline.
         writer.AddSamples(FloatTone(48_000, 4, seconds: 0.4, amplitude: 0.5f));
-        var startSeconds = clock.Elapsed.TotalSeconds;
-        await Pump(writer, clock, 600);
+        var toneStart = writer.FramesWritten;
+        await PumpUntil(writer, clock, () => writer.FramesWritten >= toneStart + Frames(0.7), "the surviving endpoint's tone to be written");
         var target = FramesAt(clock, 0);
         writer.CompleteTo(target);
         writer.Dispose();
@@ -101,7 +123,7 @@ public sealed class CaptureSourceSwitchTests
         Assert.Equal(48_000, reader.WaveFormat.SampleRate);
         Assert.Equal(2, reader.WaveFormat.Channels);
         Assert.Equal(target, reader.SampleCount);
-        var tone = Rms(ReadAll(file), startSeconds + 0.05, startSeconds + 0.35);
+        var tone = RmsFrames(ReadAll(file), toneStart + Frames(0.1), toneStart + Frames(0.3));
         Assert.True(tone > 0.2, $"audio after the rebinds is missing (rms {tone})");
     }
 
@@ -132,21 +154,22 @@ public sealed class CaptureSourceSwitchTests
         var clock = new Stopwatch();
         writer.Start();
         clock.Start();
-        await Pump(writer, clock, 100);
+        await PumpUntil(writer, clock, () => writer.FramesWritten >= Frames(0.1), "the writer to produce its first frames");
 
         // Buffer half a second on the first endpoint, then replace it while that audio is still queued.
         writer.AddSamples(FloatTone(48_000, 2, seconds: 0.5, amplitude: 0.5f));
-        var toneStart = clock.Elapsed.TotalSeconds;
+        var toneStart = writer.FramesWritten;
         writer.Rebind(WaveFormat.CreateIeeeFloatWaveFormat(44_100, 2));
         Assert.Equal(3, writer.MixerInputCount); // anchor, new endpoint, and the old one draining
 
-        await Pump(writer, clock, 900);
+        await PumpUntil(writer, clock, () => writer.MixerInputCount == 2, "the drained retired input to be removed");
+        await PumpUntil(writer, clock, () => writer.FramesWritten >= toneStart + Frames(0.7), "the queued tail to be written");
         Assert.Equal(2, writer.MixerInputCount);
 
         var target = FramesAt(clock, 0);
         writer.CompleteTo(target);
         writer.Dispose();
-        var tail = Rms(ReadAll(file), toneStart + 0.05, toneStart + 0.45);
+        var tail = RmsFrames(ReadAll(file), toneStart + Frames(0.1), toneStart + Frames(0.4));
         Assert.True(tail > 0.2, $"the retired endpoint's queued audio was lost (rms {tail})");
     }
 
@@ -166,9 +189,8 @@ public sealed class CaptureSourceSwitchTests
             Assert.Equal(2, writer.MixerInputCount);
         }
 
-        await Pump(writer, clock, 200);
+        await PumpUntil(writer, clock, () => writer.FramesWritten > 0, "the writer to produce frames");
         Assert.Equal(2, writer.MixerInputCount);
-        Assert.True(writer.FramesWritten > 0);
     }
 
     [Fact]
@@ -262,9 +284,17 @@ public sealed class CaptureSourceSwitchTests
         Assert.Equal(0f, harness.Source.Writer.Level);
         harness.New.Push(FloatTone(48_000, 2, 0.1, 0.5f));
         var clock = Stopwatch.StartNew();
-        var maxLevel = await Pump(harness.Source.Writer, clock, 300);
+        var maxLevel = 0f;
+        await PumpUntil(
+            harness.Source.Writer,
+            clock,
+            () =>
+            {
+                maxLevel = Math.Max(maxLevel, harness.Source.Writer.Level);
+                return maxLevel > 0f;
+            },
+            "the new endpoint's level to appear");
         Assert.True(maxLevel > 0f);
-
     }
 
     [Fact]
@@ -419,20 +449,28 @@ public sealed class CaptureSourceSwitchTests
         Assert.Contains("\"deviceChanges\"", await File.ReadAllTextAsync(paths.MetadataFile), StringComparison.Ordinal);
     }
 
-    /// <summary>Drains on a 20 ms cadence like the session pump, since the mixer's output is wall-clock paced.</summary>
-    private static async Task<float> Pump(RealtimeSourceWriter writer, Stopwatch clock, int milliseconds)
+    /// <summary>
+    /// Drains on the same 20 ms cadence until <paramref name="condition"/> holds (checked after each drain),
+    /// failing with a clear message if it does not within <see cref="OutcomeTimeout"/>. Waits for the
+    /// outcome itself, so a slow runner only makes the test slower, not wrong.
+    /// </summary>
+    private static async Task PumpUntil(RealtimeSourceWriter writer, Stopwatch clock, Func<bool> condition, string description)
     {
-        var maxLevel = 0f;
-        var until = clock.ElapsedMilliseconds + milliseconds;
-        while (clock.ElapsedMilliseconds < until)
+        var deadline = clock.Elapsed + OutcomeTimeout;
+        while (true)
         {
             writer.DrainUpTo(FramesAt(clock, 0));
-            maxLevel = Math.Max(maxLevel, writer.Level);
+            if (condition())
+            {
+                return;
+            }
+
+            Assert.True(clock.Elapsed < deadline, $"Timed out after {OutcomeTimeout.TotalSeconds:0} s waiting for {description}.");
             await Task.Delay(20);
         }
-
-        return maxLevel;
     }
+
+    private static long Frames(double seconds) => (long)(seconds * 48_000);
 
     private static long FramesAt(Stopwatch clock, int marginMs) =>
         Math.Max(0, (long)((clock.Elapsed.TotalSeconds - (marginMs / 1000d)) * 48_000));
@@ -474,10 +512,10 @@ public sealed class CaptureSourceSwitchTests
         return samples;
     }
 
-    private static double Rms(float[] samples, double fromSeconds, double toSeconds)
+    private static double RmsFrames(float[] samples, long fromFrame, long toFrame)
     {
-        var start = (int)(fromSeconds * 48_000) * 2;
-        var end = Math.Min(samples.Length, (int)(toSeconds * 48_000) * 2);
+        var start = (int)(fromFrame * 2);
+        var end = (int)Math.Min(samples.Length, toFrame * 2);
         double sum = 0;
         for (var index = start; index < end; index++)
         {

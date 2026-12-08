@@ -6,7 +6,18 @@ Checkpoint 10 is implementation-complete for `0.5.0-beta.1`: silence-gated trans
 
 **`0.7.0-beta.1` (2026-12-08) is the current release.** The owner authorized it with the gate unrun,
 the same terms as the earlier tags; it ships the UI redesign below and close-to-tray (see "Close to
-the system tray"), with manual rows R1-R12 and D3-D5 NOT RUN.
+the system tray"), with manual rows R1-R12 and D3-D5 NOT RUN. Release workflow run 48176425726
+published it on its second attempt (the first failed only on the flaky `CaptureSourceSwitchTests`,
+fixed below); the `SHA256SUMS.txt` hashes match the digests GitHub stores for the installer
+(70,114,171 bytes) and portable ZIP (113,093,332 bytes). Nothing was installed or launched from it.
+The repository was made **public** by the owner on 2026-12-08. The in-app updater still requires a
+saved GitHub token even though the releases feed is now public.
+
+`CaptureSourceSwitchTests` failed intermittently on CI (5 times, 4 different tests): the tests assumed
+the test pump kept pace with wall time, but a stalled pump on a busy runner shifts where audio lands in
+the file. The tests now wait for outcomes (with a 10 s timeout), measure tone and silence windows from
+`FramesWritten` recorded at each event, and run in a non-parallel collection. No production code
+changed. Locally: 20/20 runs of the class passed, and 6/6 with every core loaded.
 
 **The UI redesign is code-complete and released in `0.7.0-beta.1`.** It came after
 `v0.6.0-beta.1`: the restyle (`docs/redesign-theme-plan.md`, 2026-12-01) and the mock-fidelity
@@ -17,7 +28,7 @@ See "UI redesign" below.
 
 Branch: `main`
 
-Remote: `https://github.com/Jeffgarrett37/WhisperDesk` (private)
+Remote: `https://github.com/Jeffgarrett37/WhisperDesk` (public since 2026-12-08)
 
 ## Overall product goal
 

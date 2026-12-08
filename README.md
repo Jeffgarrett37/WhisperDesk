@@ -40,7 +40,7 @@ It follows a record-first workflow: capture reliable, source-separated audio fir
 
 ## Installation
 
-The current release is `0.7.0-beta.1`, published as a prerelease on this private repository's Releases page. Choose one of these self-contained x64 assets:
+The current release is `0.7.0-beta.1`, published as a prerelease on this repository's Releases page. Choose one of these self-contained x64 assets:
 
 - `WhisperDesk-Setup-0.7.0-beta.1.exe` — per-user installer with a Start Menu shortcut and optional desktop shortcut. It requires no administrator elevation.
 - `WhisperDesk-0.7.0-beta.1-win-x64-portable.zip` — extract the entire folder and run `WhisperDesk.App.exe`; no separate .NET runtime is required.
@@ -123,7 +123,7 @@ Visual Studio with the .NET 10 desktop workload can also open `WhisperDesk.sln`;
 
 ## Releases
 
-Published releases appear on this private repository's GitHub **Releases** page with a per-user Windows installer, a self-contained portable ZIP, and SHA256 checksums. Releases remain prereleases until the hardware and manual acceptance gate passes; the gate and its committed records live under [docs/acceptance](docs/acceptance/README.md). Release preparation and tag rules are documented in [releasing.md](docs/releasing.md).
+Published releases appear on this repository's GitHub **Releases** page with a per-user Windows installer, a self-contained portable ZIP, and SHA256 checksums. Releases remain prereleases until the hardware and manual acceptance gate passes; the gate and its committed records live under [docs/acceptance](docs/acceptance/README.md). Release preparation and tag rules are documented in [releasing.md](docs/releasing.md).
 
 ## Versioning
 

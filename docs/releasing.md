@@ -37,8 +37,8 @@ downloads both through the GitHub asset API, and verifies the installer hash bef
 4. Verify the tag locally with `./scripts/verify-release-tag.ps1 v<version>`. The tag must be exactly `v` followed by the canonical version.
 5. Create and push only that tag: `git tag v<version>` followed by `git push origin v<version>`.
 6. Watch the **Release** workflow through completion.
-7. Open the private, auto-published GitHub Release and verify that the portable ZIP, installer, and `SHA256SUMS.txt` are attached. Recompute the downloaded asset hashes and compare them with the manifest.
+7. Open the auto-published GitHub Release and verify that the portable ZIP, installer, and `SHA256SUMS.txt` are attached. Recompute the downloaded asset hashes and compare them with the manifest.
 
-When cut, the current beta release will be private and auto-published as a prerelease. Do not use a test `v*` tag: every matching tag push invokes the publishing path. See [CHANGELOG.md](../CHANGELOG.md) for release contents.
+When cut, the current beta release will be public and auto-published as a prerelease. Do not use a test `v*` tag: every matching tag push invokes the publishing path. See [CHANGELOG.md](../CHANGELOG.md) for release contents.
 
 Initial binaries and installers are unsigned. Windows SmartScreen warnings may occur until a legitimate Authenticode certificate is configured. Certificates and private keys must never be committed.
