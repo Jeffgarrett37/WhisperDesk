@@ -213,6 +213,13 @@ internal sealed class FakePlaybackService : IPlaybackService
 
     public TimeSpan? LastSeek { get; private set; }
 
+    /// <summary>Sets where playback is and how long the open file is, as a longer real recording would report.</summary>
+    public void Configure(TimeSpan position, TimeSpan duration)
+    {
+        Position = position;
+        Duration = duration;
+    }
+
     public Task OpenAsync(string filePath, CancellationToken cancellationToken = default)
     {
         OpenedPath = filePath;

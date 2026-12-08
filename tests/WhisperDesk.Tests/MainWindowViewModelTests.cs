@@ -776,6 +776,413 @@ public sealed class MainWindowViewModelTests
         Assert.True(match.HasSearchHit);
     }
 
+    // ---- Completed-recording sheet (stage C) ---------------------------------------------------------------
+
+    [Theory]
+    [InlineData(100, 300, 1, 115)]
+    [InlineData(100, 300, -1, 85)]
+    [InlineData(10, 300, -1, 0)]
+    [InlineData(295, 300, 1, 300)]
+    public async Task Skip_MovesFifteenSecondsAndClampsToTheFile(double position, double duration, int direction, double expected)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Skippable");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+        fixture.Playback.Configure(TimeSpan.FromSeconds(position), TimeSpan.FromSeconds(duration));
+
+        if (direction > 0)
+        {
+            fixture.ViewModel.SkipForwardCommand.Execute(null);
+        }
+        else
+        {
+            fixture.ViewModel.SkipBackCommand.Execute(null);
+        }
+
+        Assert.Equal(TimeSpan.FromSeconds(expected), fixture.Playback.LastSeek);
+        Assert.Equal(expected, fixture.ViewModel.PlaybackPositionSeconds);
+    }
+
+    [Fact]
+    public async Task Skip_UpdatesTheClockText()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Clock");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+        fixture.Playback.Configure(TimeSpan.FromSeconds(100), TimeSpan.FromSeconds(309));
+
+        fixture.ViewModel.SkipBackCommand.Execute(null);
+
+        Assert.Equal("01:25 / 05:09", fixture.ViewModel.PlaybackClockText);
+    }
+
+    [Fact]
+    public async Task Skip_WithNoRecordingOpenDoesNothing()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ViewModel.InitializeAsync();
+
+        fixture.ViewModel.SkipForwardCommand.Execute(null);
+        fixture.ViewModel.SkipBackCommand.Execute(null);
+
+        Assert.Null(fixture.Playback.LastSeek);
+    }
+
+    [Fact]
+    public async Task PlayPause_TogglesTheGlyphFlag()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Glyph");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+
+        Assert.False(fixture.ViewModel.IsPlaybackPlaying);
+        fixture.ViewModel.PlayPauseCommand.Execute(null);
+        Assert.True(fixture.ViewModel.IsPlaybackPlaying);
+        fixture.ViewModel.PlayPauseCommand.Execute(null);
+        Assert.False(fixture.ViewModel.IsPlaybackPlaying);
+    }
+
+    [Fact]
+    public async Task OpeningARecording_LoadsItsWaveformInTheBackground()
+    {
+        var waveform = new FakeWaveformService();
+        await using var fixture = await Fixture.CreateAsync(waveformService: waveform);
+        var recording = await fixture.CreateCompletedRecordingAsync("With waveform");
+        await fixture.ViewModel.InitializeAsync();
+
+        await fixture.SelectRecordingAsync(recording);
+        Assert.Empty(fixture.ViewModel.WaveformPeaks);
+        var request = Assert.Single(waveform.Requests);
+        Assert.Equal(recording.Metadata.Id, request.RecordingId);
+        Assert.Equal(recording.MixPath, request.FilePath);
+        Assert.Equal(MainWindowViewModel.WaveformBucketCount, request.Buckets);
+
+        request.Complete([0.2f, 0.9f]);
+        await fixture.ViewModel.WaveformCompletion;
+
+        Assert.Equal([0.2f, 0.9f], fixture.ViewModel.WaveformPeaks);
+    }
+
+    [Fact]
+    public async Task SelectingAnotherRecording_CancelsTheScanAndIgnoresItsLateResult()
+    {
+        var waveform = new FakeWaveformService();
+        await using var fixture = await Fixture.CreateAsync(waveformService: waveform);
+        var first = await fixture.CreateCompletedRecordingAsync("First");
+        var second = await fixture.CreateCompletedRecordingAsync("Second");
+        await fixture.ViewModel.InitializeAsync();
+
+        await fixture.SelectRecordingAsync(first);
+        var firstRequest = waveform.Requests[0];
+        await fixture.SelectRecordingAsync(second);
+        var secondRequest = waveform.Requests[1];
+
+        Assert.True(firstRequest.Token.IsCancellationRequested);
+        Assert.False(secondRequest.Token.IsCancellationRequested);
+
+        firstRequest.Complete([0.1f]);
+        secondRequest.Complete([0.7f, 0.3f]);
+        await fixture.ViewModel.WaveformCompletion;
+
+        Assert.Equal([0.7f, 0.3f], fixture.ViewModel.WaveformPeaks);
+    }
+
+    [Fact]
+    public async Task AFailedWaveformScan_LeavesTheBarsEmptyWithoutAnError()
+    {
+        var waveform = new FakeWaveformService();
+        await using var fixture = await Fixture.CreateAsync(waveformService: waveform);
+        var recording = await fixture.CreateCompletedRecordingAsync("Unreadable");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+
+        waveform.Requests[0].Fail(new InvalidDataException("not audio"));
+        await fixture.ViewModel.WaveformCompletion;
+
+        Assert.Empty(fixture.ViewModel.WaveformPeaks);
+        Assert.Null(fixture.ViewModel.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task StartingANewRecording_ClearsTheWaveformAndCancelsTheScan()
+    {
+        var waveform = new FakeWaveformService();
+        await using var fixture = await Fixture.CreateAsync(waveformService: waveform);
+        var recording = await fixture.CreateCompletedRecordingAsync("Leaving");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+        waveform.Requests[0].Complete([0.5f]);
+        await fixture.ViewModel.WaveformCompletion;
+
+        fixture.ViewModel.NewRecordingCommand.Execute(null);
+
+        Assert.Empty(fixture.ViewModel.WaveformPeaks);
+        Assert.Equal(string.Empty, fixture.ViewModel.CompletedMetaLine);
+    }
+
+    [Fact]
+    public async Task InlineRename_CommitsOnceAndCancelRestoresTheName()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Before");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+
+        fixture.ViewModel.BeginRenameCommand.Execute(null);
+        Assert.True(fixture.ViewModel.IsRenamingRecording);
+        fixture.ViewModel.RecordingName = "Discarded";
+        fixture.ViewModel.CancelRenameCommand.Execute(null);
+        Assert.False(fixture.ViewModel.IsRenamingRecording);
+        Assert.Equal("Before", fixture.ViewModel.RecordingName);
+        Assert.Equal("Before", fixture.ViewModel.CurrentRecording?.DisplayName);
+
+        fixture.ViewModel.BeginRenameCommand.Execute(null);
+        fixture.ViewModel.RecordingName = "After";
+        await fixture.ViewModel.CommitRenameCommand.ExecuteAsync(null);
+        // The text box collapsing loses focus, which commits again; that echo must be harmless.
+        await fixture.ViewModel.CommitRenameCommand.ExecuteAsync(null);
+
+        Assert.False(fixture.ViewModel.IsRenamingRecording);
+        Assert.Equal("After", fixture.ViewModel.CurrentRecording?.DisplayName);
+        var reloaded = await fixture.Storage.TryLoadMetadataAsync(Path.Combine(recording.DirectoryPath, "recording.json"));
+        Assert.Equal("After", reloaded?.Name);
+    }
+
+    [Fact]
+    public async Task InlineRename_WithABlankNameKeepsTheOldOne()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Keep me");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+
+        fixture.ViewModel.BeginRenameCommand.Execute(null);
+        fixture.ViewModel.RecordingName = "   ";
+        await fixture.ViewModel.CommitRenameCommand.ExecuteAsync(null);
+
+        Assert.False(fixture.ViewModel.IsRenamingRecording);
+        Assert.Equal("Keep me", fixture.ViewModel.CurrentRecording?.DisplayName);
+        Assert.Equal("Keep me", fixture.ViewModel.RecordingName);
+    }
+
+    [Fact]
+    public async Task AddTagChip_OpensCommitsAndCancels()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Taggable");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+
+        fixture.ViewModel.BeginAddTagCommand.Execute(null);
+        Assert.True(fixture.ViewModel.IsAddingTag);
+        fixture.ViewModel.NewTagText = "typed then abandoned";
+        fixture.ViewModel.CancelAddTagCommand.Execute(null);
+        Assert.False(fixture.ViewModel.IsAddingTag);
+        Assert.Equal(string.Empty, fixture.ViewModel.NewTagText);
+        Assert.Empty(fixture.ViewModel.CurrentRecordingTags);
+
+        fixture.ViewModel.BeginAddTagCommand.Execute(null);
+        fixture.ViewModel.NewTagText = "interview";
+        await fixture.ViewModel.CommitNewTagCommand.ExecuteAsync(null);
+
+        Assert.False(fixture.ViewModel.IsAddingTag);
+        Assert.Contains("interview", fixture.ViewModel.CurrentRecordingTags, StringComparer.OrdinalIgnoreCase);
+        await fixture.ViewModel.RemoveTagCommand.ExecuteAsync(fixture.ViewModel.CurrentRecordingTags[0]);
+        Assert.Empty(fixture.ViewModel.CurrentRecordingTags);
+    }
+
+    [Fact]
+    public async Task OpeningAnotherRecording_ClosesAnyInlineEditor()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var first = await fixture.CreateCompletedRecordingAsync("A");
+        var second = await fixture.CreateCompletedRecordingAsync("B");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(first);
+        fixture.ViewModel.BeginRenameCommand.Execute(null);
+        fixture.ViewModel.BeginAddTagCommand.Execute(null);
+
+        await fixture.SelectRecordingAsync(second);
+
+        Assert.False(fixture.ViewModel.IsRenamingRecording);
+        Assert.False(fixture.ViewModel.IsAddingTag);
+    }
+
+    [Fact]
+    public async Task ExportAs_SetsTheFormatAndWritesTheTranscript()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Exportable");
+        await fixture.TranscriptRepository.SaveAsync(recording.DirectoryPath, BuildTranscript(recording.Metadata.Id, "Exported words"));
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+        var destination = Path.Combine(fixture.Temporary.Path, "out.md");
+        fixture.DialogService.TranscriptExportPath = destination;
+
+        await fixture.ViewModel.ExportTranscriptAsCommand.ExecuteAsync(TranscriptExportFormat.Markdown);
+
+        Assert.Equal(TranscriptExportFormat.Markdown, fixture.ViewModel.Transcription.SelectedExportFormat);
+        Assert.Contains("Exported words", await File.ReadAllTextAsync(destination));
+    }
+
+    [Fact]
+    public async Task ExportAs_WithoutATranscriptDoesNothing()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("No transcript");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+        var destination = Path.Combine(fixture.Temporary.Path, "none.srt");
+        fixture.DialogService.TranscriptExportPath = destination;
+
+        await fixture.ViewModel.ExportTranscriptAsCommand.ExecuteAsync(TranscriptExportFormat.Srt);
+
+        Assert.False(File.Exists(destination));
+        Assert.NotEqual(TranscriptExportFormat.Srt, fixture.ViewModel.Transcription.SelectedExportFormat);
+    }
+
+    [Fact]
+    public async Task OpenModelSettings_ShowsSettingsOnTheModelsSection()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ViewModel.InitializeAsync();
+
+        fixture.ViewModel.OpenModelSettingsCommand.Execute(null);
+
+        Assert.True(fixture.ViewModel.IsSettingsVisible);
+        Assert.Equal(SettingsSection.Models, fixture.ViewModel.SettingsSection);
+    }
+
+    [Fact]
+    public async Task MetaLineAndFooter_FollowTheRecordingAndItsTranscript()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Described");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+
+        Assert.EndsWith("· 3s · mic", fixture.ViewModel.CompletedMetaLine);
+        Assert.Equal("mix.wav", fixture.ViewModel.CompletedFilesLine);
+        Assert.Equal("mix.wav", fixture.ViewModel.PlaybackFileName);
+
+        var changed = new List<string?>();
+        fixture.ViewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        var transcript = BuildTranscript(recording.Metadata.Id, "hello");
+        transcript.Speakers.Add(new TranscriptSpeaker { Id = "you", Name = "You", Source = TranscriptSource.You });
+        transcript.Speakers.Add(new TranscriptSpeaker { Id = "computer-1", Name = "Speaker 1", Source = TranscriptSource.Computer });
+        await fixture.TranscriptRepository.SaveAsync(recording.DirectoryPath, transcript);
+        fixture.ViewModel.Transcription.Transcript = transcript;
+
+        Assert.Contains(nameof(MainWindowViewModel.CompletedMetaLine), changed);
+        Assert.EndsWith("· mic · 2 speakers", fixture.ViewModel.CompletedMetaLine);
+        Assert.Equal("mix.wav · transcript.json", fixture.ViewModel.CompletedFilesLine);
+    }
+
+    [Fact]
+    public async Task TranscriptionCard_StatusChipAndActionsFollowTheState()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var recording = await fixture.CreateCompletedRecordingAsync("Card");
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(recording);
+        var transcription = fixture.ViewModel.Transcription;
+
+        Assert.Equal("Not transcribed", transcription.StatusChipText);
+        Assert.Equal(RowChipKind.Neutral, transcription.StatusChipKind);
+        Assert.True(transcription.ShowTranscribeAction || transcription.ShowPrimaryDownload);
+        Assert.False(transcription.ShowOpenTranscriptAction);
+
+        var transcript = BuildTranscript(recording.Metadata.Id, "hi");
+        transcription.Transcript = transcript;
+
+        Assert.StartsWith("Done · ", transcription.StatusChipText);
+        Assert.Equal(RowChipKind.Success, transcription.StatusChipKind);
+        Assert.True(transcription.ShowOpenTranscriptAction);
+        Assert.False(transcription.ShowTranscribeAction);
+        Assert.False(transcription.ShowPrimaryDownload);
+        Assert.True(transcription.ShowRetranscribeAction || transcription.ShowSecondaryDownload);
+    }
+
+    [Fact]
+    public async Task TranscriptionCard_SensitivityIsAdjustableOnlyForAutomaticSpeakerCounts()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ViewModel.InitializeAsync();
+        var transcription = fixture.ViewModel.Transcription;
+
+        transcription.IdentifySpeakers = true;
+        transcription.ExpectedSpeakerCount = 0;
+        Assert.True(transcription.CanAdjustMatchSensitivity);
+
+        transcription.ExpectedSpeakerCount = 3;
+        Assert.False(transcription.CanAdjustMatchSensitivity);
+
+        transcription.ExpectedSpeakerCount = 0;
+        transcription.IdentifySpeakers = false;
+        Assert.False(transcription.CanAdjustMatchSensitivity);
+
+        transcription.SpeakerMatchThreshold = 0.55;
+        Assert.Equal("Match sensitivity 0.55", transcription.MatchSensitivityLabel);
+    }
+
+    [Fact]
+    public async Task TranscriptionCard_NotesAMissingSpeakerOrSilenceModel()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ViewModel.InitializeAsync();
+        var transcription = fixture.ViewModel.Transcription;
+
+        transcription.IdentifySpeakers = true;
+        transcription.ExpectedSpeakerCount = 0;
+
+        // The stubs report the speaker models installed and the silence model missing.
+        Assert.True(transcription.HasMissingModelsNote);
+        Assert.Equal(
+            "The silence-detection model is not installed, so silent stretches are transcribed too.",
+            transcription.MissingModelsNote);
+
+        // With speaker identification off the silence model is still the only thing worth mentioning.
+        transcription.IdentifySpeakers = false;
+        Assert.Contains("silence-detection", transcription.MissingModelsNote);
+    }
+
+    private sealed class FakeWaveformService : WhisperDesk.Audio.Waveform.IWaveformService
+    {
+        public List<Request> Requests { get; } = [];
+
+        public Task<IReadOnlyList<float>> GetPeaksAsync(string recordingId, string filePath, int bucketCount, CancellationToken cancellationToken = default)
+        {
+            var request = new Request(recordingId, filePath, bucketCount, cancellationToken);
+            Requests.Add(request);
+            return request.Completion.Task.WaitAsync(cancellationToken);
+        }
+
+        public void Forget(string recordingId)
+        {
+        }
+
+        public sealed class Request(string recordingId, string filePath, int buckets, CancellationToken token)
+        {
+            public string RecordingId { get; } = recordingId;
+
+            public string FilePath { get; } = filePath;
+
+            public int Buckets { get; } = buckets;
+
+            public CancellationToken Token { get; } = token;
+
+            public TaskCompletionSource<IReadOnlyList<float>> Completion { get; } =
+                new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public void Complete(float[] peaks) => Completion.TrySetResult(peaks);
+
+            public void Fail(Exception exception) => Completion.TrySetException(exception);
+        }
+    }
+
     private static Transcript BuildTranscript(string recordingId, string segmentText) => new()
     {
         RecordingId = recordingId,
@@ -864,7 +1271,9 @@ public sealed class MainWindowViewModelTests
 
         public MainWindowViewModel ViewModel { get; }
 
-        public static Task<Fixture> CreateAsync(WhisperDesk.Audio.Monitoring.IInputLevelMonitor? inputLevelMonitor = null)
+        public static Task<Fixture> CreateAsync(
+            WhisperDesk.Audio.Monitoring.IInputLevelMonitor? inputLevelMonitor = null,
+            WhisperDesk.Audio.Waveform.IWaveformService? waveformService = null)
         {
             var temporary = new TemporaryDirectory();
             var appDataPaths = new AppDataPaths(temporary.Path);
@@ -913,7 +1322,8 @@ public sealed class MainWindowViewModelTests
                 AppVersionInfo.FromString("0.2.0-beta.1+test"),
                 transcription,
                 NullLogger<MainWindowViewModel>.Instance,
-                inputLevelMonitor: inputLevelMonitor);
+                inputLevelMonitor: inputLevelMonitor,
+                waveformService: waveformService);
 
             return Task.FromResult(new Fixture(
                 temporary,

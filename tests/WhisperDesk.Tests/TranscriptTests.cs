@@ -26,6 +26,62 @@ public sealed class TranscriptTests
     }
 
     [Fact]
+    public async Task Repository_RoundTripsTranscriptionStatsWithoutChangingTheSchemaVersion()
+    {
+        using var temporary = new TemporaryDirectory();
+        var repository = new TranscriptRepository();
+        var transcript = new Transcript
+        {
+            RecordingId = "recording-1",
+            GeneratedAt = DateTimeOffset.Parse("2026-09-09T12:00:00Z", CultureInfo.InvariantCulture),
+            Language = "en",
+            DurationMs = 309_000,
+            TranscriptionElapsedMs = 48_250,
+            ComputeBackend = "Vulkan",
+        };
+
+        await repository.SaveAsync(temporary.Path, transcript);
+        var loaded = await repository.TryLoadAsync(temporary.Path);
+
+        Assert.NotNull(loaded);
+        Assert.Equal(2, loaded.SchemaVersion);
+        Assert.Equal(48_250, loaded.TranscriptionElapsedMs);
+        Assert.Equal("Vulkan", loaded.ComputeBackend);
+        var json = await File.ReadAllTextAsync(Path.Combine(temporary.Path, "transcript.json"));
+        Assert.Contains("\"transcriptionElapsedMs\": 48250", json, StringComparison.Ordinal);
+        Assert.Contains("\"computeBackend\": \"Vulkan\"", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Repository_LoadsAVersion2FileWrittenBeforeTheStatsExisted()
+    {
+        using var temporary = new TemporaryDirectory();
+        const string json = """
+        {
+          "schemaVersion": 2,
+          "recordingId": "recording-1",
+          "generatedAt": "2026-09-09T12:00:00Z",
+          "model": "SmallEn",
+          "language": "auto",
+          "durationMs": 12000,
+          "status": "Complete",
+          "edited": false,
+          "segments": [],
+          "speakers": [],
+          "errors": []
+        }
+        """;
+        await File.WriteAllTextAsync(Path.Combine(temporary.Path, "transcript.json"), json);
+
+        var loaded = await new TranscriptRepository().TryLoadAsync(temporary.Path);
+
+        Assert.NotNull(loaded);
+        Assert.Equal(2, loaded.SchemaVersion);
+        Assert.Null(loaded.TranscriptionElapsedMs);
+        Assert.Null(loaded.ComputeBackend);
+    }
+
+    [Fact]
     public async Task Repository_ReturnsNullForMalformedOrUnsupportedTranscript()
     {
         using var temporary = new TemporaryDirectory();

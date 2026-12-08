@@ -39,6 +39,11 @@
         <converters:BooleanNotConverter x:Key="BooleanNot" />
         <converters:SpeakerColorConverter x:Key="SpeakerColor" />
         <converters:FractionToLengthConverter x:Key="FractionToLength" />
+        <converters:WidthMinusConverter x:Key="WidthMinus" />
+        <converters:ExportFormatLabelConverter x:Key="ExportFormatLabel" />
+        <DataTemplate x:Key="ExportFormatItemTemplate">
+            <TextBlock Text="{Binding Converter={StaticResource ExportFormatLabel}}" />
+        </DataTemplate>
         <!-- A card inside the content sheet (mock 1): hairline border, radius 14, padding 18,20. -->
         <Style x:Key="InnerCard" TargetType="Border">
             <Setter Property="Background" Value="Transparent" />
@@ -518,34 +523,103 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- Recording/Transcript header strip for a completed recording; outside the scroller so both tabs share it. -->
-            <Border Grid.Row="0" Background="Transparent" BorderBrush="{DynamicResource SubtleBorderBrush}"
-                    BorderThickness="0,0,0,1" Padding="28,16"
+            <!--
+                Completed-recording header (mock 3): the title with an inline rename, the meta line, the
+                Open folder / Export / Delete actions and the Recording / Transcript tabs. It stays above
+                both tabs; the Transcript tab itself is restyled in stage D.
+            -->
+            <Border Grid.Row="0" Padding="32,22,32,0"
                     Visibility="{Binding IsCompletedVisible, Converter={StaticResource BooleanToVisibility}}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="{Binding CurrentRecording.DisplayName}" FontSize="15" FontWeight="SemiBold"
-                                   TextTrimming="CharacterEllipsis" />
-                        <TextBlock Text="{Binding CompletedDurationText}" FontSize="11"
-                                   Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,2,0,0" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <ToggleButton Style="{StaticResource SegmentedTabToggle}" Content="Recording"
-                                      IsChecked="{Binding IsTranscriptTabSelected, Converter={StaticResource BooleanNot}, Mode=OneWay}"
-                                      Command="{Binding ShowRecordingTabCommand}"
-                                      AutomationProperties.Name="Recording tab"
-                                      ToolTip="Playback, name, tags and transcription settings" />
-                        <ToggleButton Style="{StaticResource SegmentedTabToggle}" Content="Transcript" Margin="6,0,0,0"
-                                      IsChecked="{Binding IsTranscriptTabSelected, Mode=OneWay}"
-                                      Command="{Binding ShowTranscriptTabCommand}"
-                                      AutomationProperties.Name="Transcript tab"
-                                      ToolTip="Read and edit the transcript (Ctrl+T)" />
-                    </StackPanel>
-                </Grid>
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel x:Name="CompletedTitleHost" VerticalAlignment="Top">
+                            <Grid MinHeight="34">
+                                <!-- Reading state: the title and the pencil. -->
+                                <StackPanel Orientation="Horizontal">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsRenamingRecording}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <TextBlock Text="{Binding CurrentRecording.DisplayName}" FontSize="22" FontWeight="SemiBold"
+                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                               MaxWidth="{Binding ActualWidth, ElementName=CompletedTitleHost, Converter={StaticResource WidthMinus}, ConverterParameter=44}"
+                                               ToolTip="{Binding CurrentRecording.DisplayName}" />
+                                    <Button Style="{StaticResource IconButton}" Width="34" Height="34" MinWidth="34" MinHeight="34" Margin="8,0,0,0"
+                                            Command="{Binding BeginRenameCommand}"
+                                            AutomationProperties.Name="Rename recording" ToolTip="Rename this recording">
+                                        <Path Data="M 11.2,2.6 L 13.4,4.8 L 5.4,12.8 L 2.5,13.5 L 3.2,10.6 Z" Width="16" Height="16" Stretch="None"
+                                              StrokeThickness="1.3" StrokeLineJoin="Round" Fill="Transparent"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                    </Button>
+                                </StackPanel>
+                                <!-- Editing state: Enter or focus loss commits, Esc cancels. -->
+                                <TextBox Text="{Binding RecordingName, UpdateSourceTrigger=PropertyChanged}"
+                                         FontSize="20" FontWeight="SemiBold" MinHeight="36" MaxLength="120" VerticalAlignment="Center"
+                                         ctl:InlineEdit.EnterCommand="{Binding CommitRenameCommand}"
+                                         ctl:InlineEdit.EscapeCommand="{Binding CancelRenameCommand}"
+                                         ctl:InlineEdit.LostFocusCommand="{Binding CommitRenameCommand}"
+                                         Visibility="{Binding IsRenamingRecording, Converter={StaticResource BooleanToVisibility}}"
+                                         AutomationProperties.Name="Recording name" ToolTip="Enter to save, Esc to cancel" />
+                            </Grid>
+                            <TextBlock Text="{Binding CompletedMetaLine}" FontSize="12.5" Margin="0,5,0,0"
+                                       Foreground="{DynamicResource SecondaryTextBrush}" Typography.NumeralAlignment="Tabular"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding CompletedMetaLine}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="16,0,0,0">
+                            <Button Content="Open folder" Command="{Binding OpenFolderCommand}"
+                                    AutomationProperties.Name="Open recording folder" ToolTip="Show this recording's files in Explorer" />
+                            <Button Margin="6,0,0,0" ctl:MenuOnClick.IsEnabled="True"
+                                    IsEnabled="{Binding Transcription.HasTranscript}"
+                                    AutomationProperties.Name="Export transcript" ToolTip="Export the transcript to a file">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Export" VerticalAlignment="Center" />
+                                    <Path Data="M 2,4 L 5,7 L 8,4" Width="10" Height="10" Margin="8,1,0,0" Stretch="None"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          VerticalAlignment="Center" />
+                                </StackPanel>
+                                <Button.ContextMenu>
+                                    <ContextMenu ItemsSource="{Binding Transcription.ExportFormats}">
+                                        <ContextMenu.ItemContainerStyle>
+                                            <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                                                <Setter Property="Command" Value="{Binding DataContext.ExportTranscriptAsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                <Setter Property="CommandParameter" Value="{Binding}" />
+                                                <Setter Property="Header" Value="{Binding Converter={StaticResource ExportFormatLabel}}" />
+                                            </Style>
+                                        </ContextMenu.ItemContainerStyle>
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
+                            <Button Style="{StaticResource DangerOutlineButton}" Content="Delete" Margin="6,0,0,0"
+                                    Command="{Binding DeleteRecordingCommand}" IsEnabled="{Binding CanDeleteRecording}"
+                                    AutomationProperties.Name="Delete recording" ToolTip="Delete this recording after a confirmation" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Style="{StaticResource SegmentedTrack}" HorizontalAlignment="Left" Margin="0,16,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton Style="{StaticResource SegmentedItem}" Content="Recording" MinHeight="34"
+                                         IsChecked="{Binding IsTranscriptTabSelected, Converter={StaticResource BooleanNot}, Mode=OneWay}"
+                                         Command="{Binding ShowRecordingTabCommand}"
+                                         AutomationProperties.Name="Recording tab"
+                                         ToolTip="Playback, tags and transcription settings" />
+                            <RadioButton Style="{StaticResource SegmentedItem}" Content="Transcript" MinHeight="34" Margin="3,0,0,0"
+                                         IsChecked="{Binding IsTranscriptTabSelected, Mode=OneWay}"
+                                         Command="{Binding ShowTranscriptTabCommand}"
+                                         AutomationProperties.Name="Transcript tab"
+                                         ToolTip="Read and edit the transcript (Ctrl+T)" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
             </Border>
 
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
@@ -556,195 +630,6 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-
-                <!-- Notices for the completed-recording view; the recorder draws its own under its header. -->
-                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource NoticeBanners}" Focusable="False"
-                                Visibility="{Binding IsCompletedVisible, Converter={StaticResource BooleanToVisibility}}" />
-
-                <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,26,0,0"
-                        Visibility="{Binding IsRecordingDetailsVisible, Converter={StaticResource BooleanToVisibility}}">
-                    <StackPanel>
-                        <TextBlock Text="Recording complete" Foreground="{DynamicResource AccentBrush}" FontSize="14" FontWeight="SemiBold"
-                                   HorizontalAlignment="Center" />
-                        <TextBlock Text="{Binding CompletedDurationText}" FontSize="44" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                   Typography.NumeralAlignment="Tabular" Margin="0,10,0,26" />
-                        <Slider Minimum="0" Maximum="{Binding PlaybackDurationSeconds}" Value="{Binding PlaybackPositionSeconds, Mode=TwoWay}"
-                                IsMoveToPointEnabled="True"
-                                Thumb.DragStarted="OnPlaybackScrubStarted" Thumb.DragCompleted="OnPlaybackScrubCompleted"
-                                AutomationProperties.Name="Playback position" />
-                        <Grid Margin="0,5,0,22">
-                            <TextBlock Text="{Binding PlaybackPositionText}" Foreground="{DynamicResource SecondaryTextBrush}" />
-                            <TextBlock Text="{Binding PlaybackDurationText}" Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Right" />
-                        </Grid>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                            <Button Content="{Binding PlayPauseLabel}" Command="{Binding PlayPauseCommand}" MinWidth="110"
-                                    AutomationProperties.Name="Play or pause playback" ToolTip="Play / pause (Ctrl+P)" />
-                            <Button Content="■  Stop" Command="{Binding StopPlaybackCommand}" Margin="10,0,0,0"
-                                    AutomationProperties.Name="Stop playback" ToolTip="Stop playback" />
-                        </StackPanel>
-
-                        <Grid Margin="0,22,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="Recording name" Style="{StaticResource SectionLabel}" />
-                                <TextBox Text="{Binding RecordingName, UpdateSourceTrigger=PropertyChanged}" />
-                            </StackPanel>
-                            <Button Grid.Column="1" Content="Rename" Command="{Binding RenameRecordingCommand}"
-                                    IsEnabled="{Binding CanRenameRecording}" VerticalAlignment="Bottom" Margin="10,0,0,0"
-                                    AutomationProperties.Name="Rename recording" ToolTip="Rename this recording" />
-                        </Grid>
-
-                        <StackPanel Margin="0,20,0,0">
-                            <TextBlock Text="Tags" Style="{StaticResource SectionLabel}" />
-                            <ItemsControl ItemsSource="{Binding CurrentRecordingTags}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Style="{StaticResource TagChipBorder}">
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding}" FontSize="11" VerticalAlignment="Center" />
-                                                <Button Content="×" Margin="6,0,0,0" Padding="5,0" FontSize="11"
-                                                        Command="{Binding DataContext.RemoveTagCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                        CommandParameter="{Binding}"
-                                                        IsEnabled="{Binding DataContext.CanEditTags, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                        AutomationProperties.Name="Remove tag" ToolTip="Remove this tag" />
-                                            </StackPanel>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <Grid Margin="0,8,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <ComboBox IsEditable="True" ItemsSource="{Binding KnownTags}"
-                                          Text="{Binding NewTagText, UpdateSourceTrigger=PropertyChanged}"
-                                          IsEnabled="{Binding CanEditTags}"
-                                          AutomationProperties.Name="New tag" ToolTip="Add a tag">
-                                    <ComboBox.InputBindings>
-                                        <KeyBinding Key="Return" Command="{Binding AddTagCommand}" />
-                                    </ComboBox.InputBindings>
-                                </ComboBox>
-                                <Button Grid.Column="1" Content="Add" Command="{Binding AddTagCommand}" IsEnabled="{Binding CanEditTags}"
-                                        Margin="10,0,0,0" AutomationProperties.Name="Add tag" ToolTip="Add this tag" />
-                            </Grid>
-                        </StackPanel>
-
-                        <Border Margin="0,24,0,0" Padding="18" Background="{DynamicResource SunkenBrush}" CornerRadius="9"
-                                DataContext="{Binding Transcription}">
-                            <StackPanel>
-                                <TextBlock Text="Local transcription" FontSize="16" FontWeight="SemiBold" />
-                                <TextBlock Text="Runs only after recording is complete. Models are downloaded only when you ask."
-                                           Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,4,0,16" />
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="2*" />
-                                        <ColumnDefinition Width="12" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel>
-                                        <TextBlock Text="Model" Style="{StaticResource SectionLabel}" />
-                                        <ComboBox ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel}"
-                                                  DisplayMemberPath="DisplayLabel" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2">
-                                        <TextBlock Text="Language" Style="{StaticResource SectionLabel}" />
-                                        <ComboBox ItemsSource="{Binding Languages}" DisplayMemberPath="DisplayName"
-                                                  SelectedValuePath="Code" SelectedValue="{Binding SelectedLanguage}" />
-                                    </StackPanel>
-                                </Grid>
-                                <TextBlock Text="{Binding SelectedModel.StateLabel}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                           Margin="0,7,0,0" />
-                                <ProgressBar Margin="0,14,0,0" Minimum="0" Maximum="1" Value="{Binding ProgressValue}"
-                                             IsIndeterminate="{Binding IsProgressIndeterminate}" />
-                                <TextBlock Text="{Binding StatusMessage}" Margin="0,9,0,0" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding ErrorMessage}" Foreground="{DynamicResource DangerBrush}" Margin="0,7,0,0"
-                                           TextWrapping="Wrap" Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVisibility}}" />
-                                <TextBlock Text="{Binding TranscriptSummary}" Foreground="{DynamicResource AccentBrush}" Margin="0,7,0,0"
-                                           Visibility="{Binding HasTranscript, Converter={StaticResource BooleanToVisibility}}" />
-                                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                                    <Button Content="Download model" Command="{Binding DownloadModelCommand}" IsEnabled="{Binding CanDownload}" />
-                                    <Button Content="Remove model" Command="{Binding DeleteModelCommand}" IsEnabled="{Binding CanDelete}" Margin="8,0,0,0" />
-                                    <Button Content="Transcribe" Command="{Binding TranscribeCommand}" IsEnabled="{Binding CanTranscribe}"
-                                            Margin="8,0,0,0" Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource OnAccentBrush}"
-                                            BorderBrush="{DynamicResource AccentBrush}" />
-                                    <Button Content="Cancel" Command="{Binding CancelCommand}" IsEnabled="{Binding CanCancel}" Margin="8,0,0,0" />
-                                </StackPanel>
-
-                                <Separator Margin="0,16,0,14" Background="{DynamicResource BorderBrush}" />
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="12" />
-                                        <ColumnDefinition Width="140" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <CheckBox Content="Identify speakers" IsChecked="{Binding IdentifySpeakers}"
-                                              VerticalAlignment="Center"
-                                              ToolTip="Runs local sherpa-onnx speaker clustering on the computer track (or the whole imported track) after Whisper." />
-                                    <ComboBox Grid.Column="2" ItemsSource="{Binding SpeakerCountOptions}" DisplayMemberPath="DisplayName"
-                                              SelectedValuePath="Count" SelectedValue="{Binding ExpectedSpeakerCount}"
-                                              IsEnabled="{Binding IdentifySpeakers}"
-                                              AutomationProperties.Name="Expected speaker count" ToolTip="Speaker count (Auto detects automatically)" />
-                                </Grid>
-                                <TextBlock Text="{Binding SpeakerModelsStateLabel}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                           Margin="0,10,0,0" />
-                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                    <Button Content="Download speaker models" Command="{Binding DownloadSpeakerModelsCommand}"
-                                            IsEnabled="{Binding CanDownloadSpeakerModels}"
-                                            AutomationProperties.Name="Download speaker models" />
-                                    <Button Content="Remove speaker models" Command="{Binding RemoveSpeakerModelsCommand}"
-                                            IsEnabled="{Binding CanRemoveSpeakerModels}" Margin="8,0,0,0"
-                                            AutomationProperties.Name="Remove speaker models" />
-                                </StackPanel>
-
-                                <TextBlock Text="{Binding SpeechModelStateLabel}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                           Margin="0,10,0,0"
-                                           ToolTip="Skips silent stretches before Whisper runs and drops repeated or silence-only lines. Always on once the model is installed." />
-                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                    <Button Content="Download silence detection model" Command="{Binding DownloadSpeechModelCommand}"
-                                            IsEnabled="{Binding CanDownloadSpeechModel}"
-                                            AutomationProperties.Name="Download silence detection model" />
-                                    <Button Content="Remove silence detection model" Command="{Binding RemoveSpeechModelCommand}"
-                                            IsEnabled="{Binding CanRemoveSpeechModel}" Margin="8,0,0,0"
-                                            AutomationProperties.Name="Remove silence detection model" />
-                                </StackPanel>
-
-                                <StackPanel Orientation="Horizontal" Margin="0,20,0,0"
-                                            Visibility="{Binding HasSegments, Converter={StaticResource BooleanToVisibility}}">
-                                    <Button Content="Open transcript  ▶"
-                                            Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource OnAccentBrush}" BorderBrush="{DynamicResource AccentBrush}"
-                                            Command="{Binding DataContext.ShowTranscriptTabCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                            AutomationProperties.Name="Open transcript" ToolTip="Open the full-height transcript tab" />
-                                    <TextBlock Text="{Binding TranscriptSummary}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                               VerticalAlignment="Center" Margin="14,0,0,0" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
-                        <Separator Margin="0,24" Background="{DynamicResource BorderBrush}" />
-                        <Grid>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-                                <Button Content="Open folder" Command="{Binding OpenFolderCommand}"
-                                        AutomationProperties.Name="Open recording folder" ToolTip="Show this recording's files in Explorer" />
-                                <Button Content="Delete recording" Command="{Binding DeleteRecordingCommand}" IsEnabled="{Binding CanDeleteRecording}"
-                                        Background="{DynamicResource DangerBrush}" BorderBrush="{DynamicResource DangerBrush}" Margin="8,0,0,0"
-                                        AutomationProperties.Name="Delete recording" ToolTip="Delete this recording after a confirmation" />
-                            </StackPanel>
-                            <Button Content="New recording" Command="{Binding NewRecordingCommand}" IsEnabled="{Binding IsLibraryActionEnabled}"
-                                    HorizontalAlignment="Right" Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource OnAccentBrush}"
-                                    BorderBrush="{DynamicResource AccentBrush}"
-                                    AutomationProperties.Name="New recording" ToolTip="Return to the recorder (Ctrl+N)" />
-                        </Grid>
-                    </StackPanel>
-                </Border>
 
                 <StackPanel Grid.Row="1" Visibility="{Binding IsSettingsVisible, Converter={StaticResource BooleanToVisibility}}">
                     <Grid>
@@ -933,6 +818,71 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+
+                            <!--
+                                The optional speaker-identification and silence-detection models. They used to live on the
+                                recording sheet's transcription card; stage E redraws this card as the mock's model rows.
+                            -->
+                            <Border Background="{DynamicResource BorderBrush}" Height="1" Margin="0,10,0,0" />
+                            <Grid Margin="0,12,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Speaker identification (sherpa-onnx)" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding Transcription.SpeakerModelsStateLabel}" FontSize="11.5"
+                                               Foreground="{DynamicResource SecondaryTextBrush}" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="Download" Margin="12,0,0,0"
+                                        Command="{Binding Transcription.DownloadSpeakerModelsCommand}"
+                                        IsEnabled="{Binding Transcription.CanDownloadSpeakerModels}"
+                                        AutomationProperties.Name="Download speaker models" />
+                                <Button Grid.Column="2" Content="Remove" Margin="8,0,0,0"
+                                        Command="{Binding Transcription.RemoveSpeakerModelsCommand}"
+                                        IsEnabled="{Binding Transcription.CanRemoveSpeakerModels}"
+                                        AutomationProperties.Name="Remove speaker models" />
+                            </Grid>
+                            <Grid Margin="0,12,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Silence detection (Silero VAD)" FontWeight="SemiBold"
+                                               ToolTip="Skips silent stretches before Whisper runs and drops repeated or silence-only lines. Always on once the model is installed." />
+                                    <TextBlock Text="{Binding Transcription.SpeechModelStateLabel}" FontSize="11.5"
+                                               Foreground="{DynamicResource SecondaryTextBrush}" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="Download" Margin="12,0,0,0"
+                                        Command="{Binding Transcription.DownloadSpeechModelCommand}"
+                                        IsEnabled="{Binding Transcription.CanDownloadSpeechModel}"
+                                        AutomationProperties.Name="Download silence detection model" />
+                                <Button Grid.Column="2" Content="Remove" Margin="8,0,0,0"
+                                        Command="{Binding Transcription.RemoveSpeechModelCommand}"
+                                        IsEnabled="{Binding Transcription.CanRemoveSpeechModel}"
+                                        AutomationProperties.Name="Remove silence detection model" />
+                            </Grid>
+
+                            <!-- A download started here is cancellable here. -->
+                            <Grid Margin="0,14,0,0" Visibility="{Binding Transcription.IsDownloading, Converter={StaticResource BooleanToVisibility}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <ProgressBar Height="6" Minimum="0" Maximum="1" Value="{Binding Transcription.ProgressValue}"
+                                                 IsIndeterminate="{Binding Transcription.IsProgressIndeterminate}"
+                                                 AutomationProperties.Name="Download progress" />
+                                    <TextBlock Text="{Binding Transcription.StatusMessage}" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SecondaryTextBrush}" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="Cancel" Margin="16,0,0,0"
+                                        Command="{Binding Transcription.CancelCommand}" IsEnabled="{Binding Transcription.CanCancel}"
+                                        AutomationProperties.Name="Cancel download" />
+                            </Grid>
                         </StackPanel>
                     </Border>
 
@@ -1014,7 +964,7 @@
 
                             <TextBlock Text="Export" Style="{StaticResource SectionLabel}" Margin="0,18,0,2" />
                             <TextBlock Text="Default transcript format" Style="{StaticResource SectionLabel}" />
-                            <ComboBox ItemsSource="{Binding Transcription.ExportFormats}" SelectedItem="{Binding Transcription.SelectedExportFormat}"
+                            <ComboBox ItemsSource="{Binding Transcription.ExportFormats}" ItemTemplate="{StaticResource ExportFormatItemTemplate}" SelectedItem="{Binding Transcription.SelectedExportFormat}"
                                       MinWidth="200" HorizontalAlignment="Left" AutomationProperties.Name="Default transcript export format" />
                             <TextBlock Text="Default transcript view" Style="{StaticResource SectionLabel}" Margin="0,14,0,7" />
                             <StackPanel Orientation="Horizontal">
@@ -1114,6 +1064,321 @@
                 </StackPanel>
             </Grid>
         </ScrollViewer>
+
+        <!--
+            Completed recording, Recording tab (mock 3): the player card with the waveform, the tags row, the
+            Local transcription card, and the footer strip with the recording's files.
+        -->
+        <Grid Grid.Row="1" Visibility="{Binding IsRecordingDetailsVisible, Converter={StaticResource BooleanToVisibility}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="32,20,32,0">
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource NoticeBanners}" Focusable="False" />
+
+                    <!-- Player card -->
+                    <Border Style="{StaticResource InnerCard}" Margin="0,0,0,14">
+                        <StackPanel>
+                            <ctl:WaveformSeekBar Height="54" Minimum="0" Maximum="{Binding PlaybackDurationSeconds}"
+                                                 Value="{Binding PlaybackPositionSeconds, Mode=TwoWay}"
+                                                 Peaks="{Binding WaveformPeaks}"
+                                                 PlayedBrush="{DynamicResource WaveformPlayedBrush}"
+                                                 UnplayedBrush="{DynamicResource WaveformUnplayedBrush}"
+                                                 Thumb.DragStarted="OnPlaybackScrubStarted" Thumb.DragCompleted="OnPlaybackScrubCompleted"
+                                                 AutomationProperties.Name="Playback position"
+                                                 ToolTip="Click or drag to seek" />
+                            <Grid Margin="0,14,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding PlaybackClockText}" FontSize="12.5" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource SecondaryTextBrush}" Typography.NumeralAlignment="Tabular" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Button Style="{StaticResource IconButton}" Margin="0,0,6,0" Command="{Binding SkipBackCommand}"
+                                            AutomationProperties.Name="Back 15 seconds" ToolTip="Back 15 seconds">
+                                        <Path Width="18" Height="18" Stretch="None" Fill="Transparent"
+                                              Data="M 9,4 A 5,5 0 1 1 4.4,7 M 9,1.6 L 6.4,4 L 9,6.4"
+                                              StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                    </Button>
+                                    <Button Style="{StaticResource PlayCircleButton}" Command="{Binding PlayPauseCommand}" Margin="0,0,6,0"
+                                            AutomationProperties.Name="Play or pause playback" ToolTip="Play / pause (Ctrl+P)">
+                                        <Grid Width="16" Height="16">
+                                            <Path Data="M 5,3.2 L 13,8 L 5,12.8 Z" StrokeThickness="0" Stroke="Transparent"
+                                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
+                                                <Path.Style>
+                                                    <Style TargetType="Path">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsPlaybackPlaying}" Value="True">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Path.Style>
+                                            </Path>
+                                            <Path Data="M 4,3 H 6.8 V 13 H 4 Z M 9.2,3 H 12 V 13 H 9.2 Z" StrokeThickness="0"
+                                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
+                                                <Path.Style>
+                                                    <Style TargetType="Path">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsPlaybackPlaying}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Path.Style>
+                                            </Path>
+                                        </Grid>
+                                    </Button>
+                                    <Button Style="{StaticResource IconButton}" Margin="0,0,6,0" Command="{Binding SkipForwardCommand}"
+                                            AutomationProperties.Name="Forward 15 seconds" ToolTip="Forward 15 seconds">
+                                        <Path Width="18" Height="18" Stretch="None" Fill="Transparent"
+                                              Data="M 9,4 A 5,5 0 1 0 13.6,7 M 9,1.6 L 11.6,4 L 9,6.4"
+                                              StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                    </Button>
+                                    <Button Style="{StaticResource IconButton}" Command="{Binding StopPlaybackCommand}"
+                                            AutomationProperties.Name="Stop playback" ToolTip="Stop playback">
+                                        <Rectangle Width="8" Height="8" RadiusX="2" RadiusY="2"
+                                                   Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                    </Button>
+                                </StackPanel>
+                                <TextBlock Grid.Column="2" Text="{Binding PlaybackFileName}" FontSize="12.5" HorizontalAlignment="Right"
+                                           VerticalAlignment="Center" Foreground="{DynamicResource FaintTextBrush}"
+                                           Typography.NumeralAlignment="Tabular" TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Tags: accent chips with a remove button, then a dashed "+ Add a tag" that opens an inline combo. -->
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ctl:TrackedText FontSize="11" Text="TAGS" Foreground="{DynamicResource LabelTextBrush}" VerticalAlignment="Top" Margin="0,6,10,0" />
+                        <ItemsControl Grid.Column="1" Focusable="False">
+                            <ItemsControl.Resources>
+                                <ctl:BindingProxy x:Key="DetailProxy" Data="{Binding}" />
+                            </ItemsControl.Resources>
+                            <ItemsControl.ItemsSource>
+                                <CompositeCollection>
+                                    <CollectionContainer Collection="{Binding Data.CurrentRecordingTags, Source={StaticResource DetailProxy}}" />
+                                    <Button Content="+ Add a tag" Margin="0,0,8,8"
+                                            Command="{Binding Data.BeginAddTagCommand, Source={StaticResource DetailProxy}}"
+                                            IsEnabled="{Binding Data.CanEditTags, Source={StaticResource DetailProxy}}"
+                                            AutomationProperties.Name="Add a tag" ToolTip="Add a tag to this recording">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource ChipButton}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Data.IsAddingTag, Source={StaticResource DetailProxy}}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                    <ComboBox IsEditable="True" MinHeight="28" Width="170" FontSize="12" Margin="0,-2,8,6"
+                                              ItemsSource="{Binding Data.KnownTags, Source={StaticResource DetailProxy}}"
+                                              Text="{Binding Data.NewTagText, Source={StaticResource DetailProxy}, UpdateSourceTrigger=PropertyChanged}"
+                                              ctl:InlineEdit.EnterCommand="{Binding Data.CommitNewTagCommand, Source={StaticResource DetailProxy}}"
+                                              ctl:InlineEdit.EscapeCommand="{Binding Data.CancelAddTagCommand, Source={StaticResource DetailProxy}}"
+                                              ctl:InlineEdit.LostFocusCommand="{Binding Data.CancelAddTagCommand, Source={StaticResource DetailProxy}}"
+                                              Visibility="{Binding Data.IsAddingTag, Source={StaticResource DetailProxy}, Converter={StaticResource BooleanToVisibility}}"
+                                              AutomationProperties.Name="New tag" ToolTip="Type a tag and press Enter; Esc to cancel" />
+                                </CompositeCollection>
+                            </ItemsControl.ItemsSource>
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <ContentControl Style="{StaticResource ChipAccent}" Margin="0,0,8,8" Focusable="False">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding}" VerticalAlignment="Center" />
+                                            <Button Style="{StaticResource ChipRemoveButton}"
+                                                    Command="{Binding DataContext.RemoveTagCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"
+                                                    IsEnabled="{Binding DataContext.CanEditTags, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    AutomationProperties.Name="Remove tag" ToolTip="Remove this tag" />
+                                        </StackPanel>
+                                    </ContentControl>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Grid>
+
+                    <!-- Local transcription card -->
+                    <Border Style="{StaticResource InnerCard}" Margin="0,8,0,20" DataContext="{Binding Transcription}">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ctl:TrackedText FontSize="11" Text="LOCAL TRANSCRIPTION" Foreground="{DynamicResource LabelTextBrush}" VerticalAlignment="Center" />
+                                <ContentControl Grid.Column="1" Content="{Binding StatusChipText}" Margin="12,0,0,0"
+                                                AutomationProperties.Name="Transcription status">
+                                    <ContentControl.Style>
+                                        <Style TargetType="ContentControl" BasedOn="{StaticResource ChipNeutral}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding StatusChipKind}" Value="Success">
+                                                    <Setter Property="Background" Value="{DynamicResource ChipSuccessBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource ChipSuccessTextBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding StatusChipKind}" Value="Accent">
+                                                    <Setter Property="Background" Value="{DynamicResource ChipAccentBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource ChipAccentTextBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding StatusChipKind}" Value="Warning">
+                                                    <Setter Property="Background" Value="{DynamicResource ChipWarningBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource ChipWarningTextBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ContentControl.Style>
+                                </ContentControl>
+                            </Grid>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="Model" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,0,0,5" />
+                                    <ComboBox ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel}" DisplayMemberPath="DisplayName"
+                                              ToolTip="{Binding SelectedModel.Description}" AutomationProperties.Name="Transcription model" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Language" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,0,0,5" />
+                                    <ComboBox ItemsSource="{Binding Languages}" DisplayMemberPath="DisplayName"
+                                              SelectedValuePath="Code" SelectedValue="{Binding SelectedLanguage}"
+                                              AutomationProperties.Name="Transcription language" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="Speakers" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,0,0,5" />
+                                    <ComboBox ItemsSource="{Binding SpeakerCountOptions}" DisplayMemberPath="DisplayName"
+                                              SelectedValuePath="Count" SelectedValue="{Binding ExpectedSpeakerCount}"
+                                              IsEnabled="{Binding IdentifySpeakers}"
+                                              AutomationProperties.Name="Expected speaker count" ToolTip="Speaker count (Auto detects automatically)" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="6">
+                                    <TextBlock Text="{Binding MatchSensitivityLabel}" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,0,0,5"
+                                               Typography.NumeralAlignment="Tabular" />
+                                    <Grid Height="40">
+                                        <Slider Minimum="0.3" Maximum="0.9" TickFrequency="0.05" SmallChange="0.05" LargeChange="0.05"
+                                                IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                                Value="{Binding SpeakerMatchThreshold, Mode=TwoWay}"
+                                                IsEnabled="{Binding CanAdjustMatchSensitivity}"
+                                                AutomationProperties.Name="Speaker match sensitivity"
+                                                ToolTip="Higher values split speakers more readily. Used only when the speaker count is Auto." />
+                                    </Grid>
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,16,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <CheckBox Content="Identify speakers" IsChecked="{Binding IdentifySpeakers}" VerticalAlignment="Center"
+                                          ToolTip="Runs local sherpa-onnx speaker clustering on the computer track (or the whole imported track) after Whisper." />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Button Content="Re-transcribe" Command="{Binding TranscribeCommand}" IsEnabled="{Binding CanTranscribe}"
+                                            Margin="0,0,8,0" Visibility="{Binding ShowRetranscribeAction, Converter={StaticResource BooleanToVisibility}}"
+                                            AutomationProperties.Name="Re-transcribe" ToolTip="Run the transcription again; the current transcript is replaced when it finishes." />
+                                    <Button Content="Download model" Command="{Binding DownloadModelCommand}" IsEnabled="{Binding CanDownload}"
+                                            Margin="0,0,8,0" Visibility="{Binding ShowSecondaryDownload, Converter={StaticResource BooleanToVisibility}}"
+                                            AutomationProperties.Name="Download model" />
+                                    <Button Style="{StaticResource PrimaryButton}" Content="Transcribe" Command="{Binding TranscribeCommand}"
+                                            IsEnabled="{Binding CanTranscribe}"
+                                            Visibility="{Binding ShowTranscribeAction, Converter={StaticResource BooleanToVisibility}}"
+                                            AutomationProperties.Name="Transcribe" ToolTip="Transcribe this recording on this PC" />
+                                    <Button Style="{StaticResource PrimaryButton}" Content="Download model" Command="{Binding DownloadModelCommand}"
+                                            IsEnabled="{Binding CanDownload}"
+                                            Visibility="{Binding ShowPrimaryDownload, Converter={StaticResource BooleanToVisibility}}"
+                                            AutomationProperties.Name="Download model" ToolTip="Download the selected model to this PC" />
+                                    <Button Style="{StaticResource PrimaryButton}"
+                                            Command="{Binding DataContext.ShowTranscriptTabCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            Visibility="{Binding ShowOpenTranscriptAction, Converter={StaticResource BooleanToVisibility}}"
+                                            AutomationProperties.Name="Open transcript" ToolTip="Open the full-height transcript tab">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="Open transcript" VerticalAlignment="Center" />
+                                            <Path Data="M 5,3 L 9,7 L 5,11" Width="14" Height="14" Margin="8,1,0,0" Stretch="None"
+                                                  StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                  VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Working: a download or a transcription is running. -->
+                            <Grid Margin="0,16,0,0" Visibility="{Binding IsBusy, Converter={StaticResource BooleanToVisibility}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <ProgressBar Height="6" Minimum="0" Maximum="1" Value="{Binding ProgressValue}"
+                                                 IsIndeterminate="{Binding IsProgressIndeterminate}"
+                                                 AutomationProperties.Name="Transcription progress" />
+                                    <TextBlock Text="{Binding StatusMessage}" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SecondaryTextBrush}" Typography.NumeralAlignment="Tabular" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Style="{StaticResource CompactButton}" Content="Cancel" Margin="16,0,0,0"
+                                        Command="{Binding CancelCommand}" IsEnabled="{Binding CanCancel}"
+                                        AutomationProperties.Name="Cancel" ToolTip="Cancel the running download or transcription" />
+                            </Grid>
+
+                            <TextBlock Text="{Binding ErrorMessage}" FontSize="12" Margin="0,12,0,0" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource DangerTextBrush}"
+                                       Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVisibility}}" />
+                            <TextBlock Text="{Binding RunNote}" FontSize="11.5" Margin="0,12,0,0" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                       Visibility="{Binding RunNote, Converter={StaticResource StringToVisibility}}" />
+                            <StackPanel Margin="0,12,0,0" Visibility="{Binding HasMissingModelsNote, Converter={StaticResource BooleanToVisibility}}">
+                                <TextBlock Text="{Binding MissingModelsNote}" FontSize="11.5" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource SecondaryTextBrush}" />
+                                <Button Style="{StaticResource LinkButton}" Content="Download in Settings → Models" Margin="0,4,0,0"
+                                        HorizontalAlignment="Left"
+                                        Command="{Binding DataContext.OpenModelSettingsCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        AutomationProperties.Name="Download in Settings, Models" ToolTip="Open Settings on the Models section" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Footer strip: the recording's files, and whether silence gating will run. -->
+            <Border Grid.Row="1" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="0,1,0,0" Padding="32,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding CompletedFilesLine}" FontSize="11.5" Foreground="{DynamicResource FaintTextBrush}"
+                               Typography.NumeralAlignment="Tabular" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding CurrentRecording.DirectoryPath}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Transcription.GatingStatusText}" FontSize="11.5" Margin="16,0,0,0"
+                               Foreground="{DynamicResource FaintTextBrush}" />
+                </Grid>
+            </Border>
+        </Grid>
 
         <!--
             Recorder setup (mock 1). The microphone and computer cards carry the idle meters, fed by
@@ -1498,7 +1763,7 @@
                                     AutomationProperties.Name="Copy transcript with timestamps" ToolTip="Copy with timestamps" />
                             <Button Content="Copy plain" Command="{Binding CopyPlainTextCommand}" Margin="8,0,0,0"
                                     AutomationProperties.Name="Copy transcript without timestamps" ToolTip="Copy plain text" />
-                            <ComboBox ItemsSource="{Binding ExportFormats}" SelectedItem="{Binding SelectedExportFormat}"
+                            <ComboBox ItemsSource="{Binding ExportFormats}" ItemTemplate="{StaticResource ExportFormatItemTemplate}" SelectedItem="{Binding SelectedExportFormat}"
                                       MinWidth="110" Margin="8,0,0,0" AutomationProperties.Name="Transcript export format" />
                             <Button Content="Export" Command="{Binding ExportTranscriptCommand}" Margin="8,0,0,0"
                                     AutomationProperties.Name="Export transcript" ToolTip="Export the transcript to a file" />

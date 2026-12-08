@@ -72,6 +72,11 @@ public sealed class WhisperNetTranscriptionEngine(
             throw new FileNotFoundException("No source audio track is available for transcription.");
         }
 
+        // Times the whole transcription (model load, every track, speaker identification) for the
+        // "Done · 5m 09s in 48s on Vulkan" status chip.
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        string? usedBackend = null;
+
         logger.LogInformation(
             "Transcription started for recording {RecordingId} with model {Model}, language {Language}, and {TrackCount} track(s)",
             request.RecordingId,
@@ -97,6 +102,7 @@ public sealed class WhisperNetTranscriptionEngine(
         using (factory)
         {
             var runtimeInfo = WhisperFactory.GetRuntimeInfo();
+            usedBackend = ComputeBackendLabel.From(RuntimeOptions.LoadedLibrary);
             logger.LogInformation(
                 "Whisper runtime loaded: backend {Backend}; device {Device}; runtime {RuntimeInfo}",
                 RuntimeOptions.LoadedLibrary,
@@ -424,6 +430,8 @@ public sealed class WhisperNetTranscriptionEngine(
                 results.Where(segment => segment.Source is TranscriptSource.You or TranscriptSource.Imported),
                 results.Where(segment => segment.Source == TranscriptSource.Computer)).ToList(),
             Errors = errors,
+            TranscriptionElapsedMs = stopwatch.ElapsedMilliseconds,
+            ComputeBackend = usedBackend,
         };
         TranscriptSpeakers.EnsureConsistent(transcript);
 

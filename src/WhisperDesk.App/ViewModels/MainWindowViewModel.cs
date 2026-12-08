@@ -15,6 +15,7 @@ using WhisperDesk.Audio.Models;
 using WhisperDesk.Audio.Monitoring;
 using WhisperDesk.Audio.Playback;
 using WhisperDesk.Audio.Recovery;
+using WhisperDesk.Audio.Waveform;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Core.Settings;
 using WhisperDesk.Core.Storage;
@@ -49,6 +50,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly ILogger<MainWindowViewModel> logger;
     private readonly IThemeService? themeService;
     private readonly IInputLevelMonitor? inputMonitor;
+    private readonly IWaveformService? waveformService;
+    private CancellationTokenSource? waveformOperation;
 
     // The idle meters' target as last handed to the monitor (so an unchanged target is not re-sent), and
     // whether a recording is about to open captures (the monitor must stay stopped until it has).
@@ -277,8 +280,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         // Optional for the same reason: tests have no window to flash.
         IWindowAlertService? windowAlertService = null,
         // Optional too: without one the recorder simply has no idle meters.
-        IInputLevelMonitor? inputLevelMonitor = null)
+        IInputLevelMonitor? inputLevelMonitor = null,
+        // Optional too: without one the player simply has no waveform.
+        IWaveformService? waveformService = null)
     {
+        this.waveformService = waveformService;
         this.inputMonitor = inputLevelMonitor;
         this.themeService = themeService;
         this.windowAlertService = windowAlertService;
@@ -468,6 +474,50 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     public string CompletedDurationText => CurrentRecording is null ? "0:00" : RecordingListItemViewModel.FormatDuration(CurrentRecording.Duration);
 
     public string PlayPauseLabel => playbackService.IsPlaying ? "❚❚  Pause" : "▶  Play";
+
+    /// <summary>Whether audio is playing, so the player's round button can show pause instead of play.</summary>
+    public bool IsPlaybackPlaying => playbackService.IsPlaying;
+
+    /// <summary>"02:18 / 05:09" under the waveform.</summary>
+    public string PlaybackClockText => CompletedRecordingText.ClockPair(
+        TimeSpan.FromSeconds(PlaybackPositionSeconds),
+        TimeSpan.FromSeconds(PlaybackDurationSeconds));
+
+    /// <summary>The file being played, shown at the right of the player ("mix.wav", or the imported file's managed copy).</summary>
+    public string PlaybackFileName => CurrentRecording is null ? string.Empty : Path.GetFileName(CurrentRecording.MixPath);
+
+    /// <summary>The completed sheet's meta line: date, length, sources and (with a transcript) speakers.</summary>
+    public string CompletedMetaLine => CurrentRecording is null
+        ? string.Empty
+        : CompletedRecordingText.MetaLine(
+            CurrentRecording.Metadata,
+            CurrentRecording.Duration,
+            Transcription.Transcript is { Speakers.Count: > 0 } transcript ? transcript.Speakers.Count : null);
+
+    /// <summary>The footer's list of the recording's files that exist on disk.</summary>
+    [ObservableProperty]
+    private string completedFilesLine = string.Empty;
+
+    /// <summary>The title is being renamed in place (the pencil button was pressed).</summary>
+    [ObservableProperty]
+    private bool isRenamingRecording;
+
+    /// <summary>The "+ Add a tag" chip has been opened into its editable combo.</summary>
+    [ObservableProperty]
+    private bool isAddingTag;
+
+    /// <summary>Peak values (0..1) for the player's waveform; empty until the background scan finishes.</summary>
+    [ObservableProperty]
+    private IReadOnlyList<float> waveformPeaks = [];
+
+    /// <summary>Completes when the waveform scan for the open recording has settled (for tests).</summary>
+    public Task WaveformCompletion { get; private set; } = Task.CompletedTask;
+
+    /// <summary>How many peak buckets are requested per recording; the view resamples them to its bar count.</summary>
+    public const int WaveformBucketCount = 600;
+
+    /// <summary>How far the back / forward buttons move the play position.</summary>
+    public static readonly TimeSpan SkipInterval = TimeSpan.FromSeconds(15);
 
     public bool CanRenameRecording => CurrentRecording is not null && !IsBusy &&
         !string.IsNullOrWhiteSpace(RecordingName) &&
@@ -963,6 +1013,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         OnPropertyChanged(nameof(PlayPauseLabel));
+        OnPropertyChanged(nameof(IsPlaybackPlaying));
     }
 
     [RelayCommand]
@@ -971,6 +1022,125 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         playbackService.Stop();
         Transcription.NotifyPlaybackStopped();
         RefreshPlaybackValues();
+    }
+
+    /// <summary>Moves the play position back 15 seconds (to the start at the earliest).</summary>
+    [RelayCommand]
+    private void SkipBack() => SeekRelative(-SkipInterval);
+
+    /// <summary>Moves the play position forward 15 seconds (to the end at the latest).</summary>
+    [RelayCommand]
+    private void SkipForward() => SeekRelative(SkipInterval);
+
+    private void SeekRelative(TimeSpan offset)
+    {
+        if (CurrentRecording is null)
+        {
+            return;
+        }
+
+        var target = playbackService.Position + offset;
+        var end = playbackService.Duration;
+        playbackService.Seek(target < TimeSpan.Zero ? TimeSpan.Zero : target > end ? end : target);
+        RefreshPlaybackValues();
+    }
+
+    /// <summary>Starts renaming the open recording in place; Enter or focus loss commits, Esc cancels.</summary>
+    [RelayCommand]
+    private void BeginRename()
+    {
+        if (CurrentRecording is null || IsBusy)
+        {
+            return;
+        }
+
+        RecordingName = CurrentRecording.DisplayName;
+        IsRenamingRecording = true;
+    }
+
+    [RelayCommand]
+    private async Task CommitRenameAsync()
+    {
+        // Enter commits and then the box collapses and loses focus, which commits again: ignore the echo.
+        if (!IsRenamingRecording)
+        {
+            return;
+        }
+
+        IsRenamingRecording = false;
+        if (CanRenameRecording)
+        {
+            await RenameRecordingAsync();
+        }
+        else if (CurrentRecording is not null)
+        {
+            RecordingName = CurrentRecording.DisplayName;
+        }
+    }
+
+    [RelayCommand]
+    private void CancelRename()
+    {
+        if (!IsRenamingRecording)
+        {
+            return;
+        }
+
+        IsRenamingRecording = false;
+        if (CurrentRecording is not null)
+        {
+            RecordingName = CurrentRecording.DisplayName;
+        }
+    }
+
+    /// <summary>Exports the transcript in the chosen format (the "Export ▾" menu).</summary>
+    [RelayCommand]
+    private async Task ExportTranscriptAsAsync(TranscriptExportFormat format)
+    {
+        if (!Transcription.HasTranscript)
+        {
+            return;
+        }
+
+        Transcription.SelectedExportFormat = format;
+        await Transcription.ExportTranscriptCommand.ExecuteAsync(null);
+    }
+
+    /// <summary>Opens Settings on the Models section (the transcription card's "Download in Settings" link).</summary>
+    [RelayCommand]
+    private void OpenModelSettings()
+    {
+        SettingsSection = SettingsSection.Models;
+        ShowSettings();
+    }
+
+    /// <summary>Turns the "+ Add a tag" chip into the editable tag combo.</summary>
+    [RelayCommand]
+    private void BeginAddTag()
+    {
+        if (!CanEditTags)
+        {
+            return;
+        }
+
+        NewTagText = string.Empty;
+        IsAddingTag = true;
+    }
+
+    /// <summary>Adds the typed tag (Enter) and closes the combo.</summary>
+    [RelayCommand]
+    private async Task CommitNewTagAsync()
+    {
+        await AddTagAsync();
+        IsAddingTag = false;
+    }
+
+    /// <summary>Closes the combo without adding anything (Esc or focus loss).</summary>
+    [RelayCommand]
+    private void CancelAddTag()
+    {
+        IsAddingTag = false;
+        NewTagText = string.Empty;
     }
 
     [RelayCommand]
@@ -1465,6 +1635,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
             await playbackService.CloseAsync();
             await recordingStorage.DeleteAsync(recording);
+            waveformService?.Forget(recording.Metadata.Id);
             CurrentRecording = null;
             RecordingName = string.Empty;
             await Transcription.LoadRecordingAsync(null, GetPreferredTranscriptionModel(), settings.TranscriptionLanguage);
@@ -1615,6 +1786,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
             // New recording / delete must return to the recorder, never leave a dangling transcript pane.
             IsTranscriptTabSelected = false;
+            IsRenamingRecording = false;
+            IsAddingTag = false;
+            CancelWaveformLoad();
+            WaveformPeaks = [];
+            CompletedFilesLine = string.Empty;
         }
 
         UpdateCurrentRowFlags();
@@ -1641,6 +1817,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         OnPropertyChanged(nameof(PlaybackPositionText));
+        OnPropertyChanged(nameof(PlaybackClockText));
     }
 
     partial void OnLibrarySearchTextChanged(string value)
@@ -1691,6 +1868,13 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             UpdateTranscribingRow();
             return;
+        }
+
+        if (e.PropertyName == nameof(TranscriptionViewModel.Transcript))
+        {
+            // The header's speaker count and the footer's file list both follow the transcript.
+            OnPropertyChanged(nameof(CompletedMetaLine));
+            RefreshCompletedFiles();
         }
 
         if (e.PropertyName != nameof(TranscriptionViewModel.Transcript) || CurrentRecording is null)
@@ -2121,7 +2305,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
         isScrubbingPlayback = false;
         await playbackService.OpenAsync(recording.MixPath);
+        IsRenamingRecording = false;
+        IsAddingTag = false;
         CurrentRecording = recording;
+        StartWaveformLoad(recording);
         RecordingName = recording.DisplayName;
         CurrentRecordingTags.Clear();
         foreach (var tag in recording.Metadata.Tags)
@@ -2144,7 +2331,83 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         // details tab so the Transcribe controls are in front of the user.
         IsTranscriptTabSelected = Transcription.HasSegments;
 
+        RefreshCompletedFiles();
+        OnPropertyChanged(nameof(CompletedMetaLine));
         RefreshPlaybackValues();
+    }
+
+    /// <summary>
+    /// Scans the recording's mix in the background for the player's waveform. A newer selection cancels the
+    /// scan in flight; the result is applied only if its recording is still the open one. Never throws.
+    /// </summary>
+    private void StartWaveformLoad(RecordingCatalogItem recording)
+    {
+        CancelWaveformLoad();
+        WaveformPeaks = [];
+        if (waveformService is null)
+        {
+            return;
+        }
+
+        var operation = new CancellationTokenSource();
+        waveformOperation = operation;
+        WaveformCompletion = LoadWaveformAsync(waveformService, recording.Metadata.Id, recording.MixPath, operation.Token);
+    }
+
+    private async Task LoadWaveformAsync(IWaveformService service, string recordingId, string path, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var peaks = await service.GetPeaksAsync(recordingId, path, WaveformBucketCount, cancellationToken);
+            if (!cancellationToken.IsCancellationRequested &&
+                string.Equals(CurrentRecording?.Metadata.Id, recordingId, StringComparison.Ordinal))
+            {
+                WaveformPeaks = peaks;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by another selection; nothing to show.
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Could not read the waveform of recording {RecordingId}", recordingId);
+        }
+    }
+
+    private void CancelWaveformLoad()
+    {
+        waveformOperation?.Cancel();
+        waveformOperation?.Dispose();
+        waveformOperation = null;
+    }
+
+    /// <summary>Lists the files of the open recording that exist, for the sheet's footer strip.</summary>
+    private void RefreshCompletedFiles()
+    {
+        if (CurrentRecording is not { } recording)
+        {
+            CompletedFilesLine = string.Empty;
+            return;
+        }
+
+        var names = new List<string>(5);
+        void AddIfPresent(string? fileName)
+        {
+            if (!string.IsNullOrWhiteSpace(fileName) &&
+                !names.Contains(fileName, StringComparer.OrdinalIgnoreCase) &&
+                File.Exists(Path.Combine(recording.DirectoryPath, fileName)))
+            {
+                names.Add(fileName);
+            }
+        }
+
+        AddIfPresent(recording.Metadata.Microphone.File);
+        AddIfPresent(recording.Metadata.ComputerAudio.File);
+        AddIfPresent(recording.Metadata.ImportedAudio?.ManagedFile);
+        AddIfPresent(Path.GetFileName(recording.MixPath));
+        AddIfPresent("transcript.json");
+        CompletedFilesLine = string.Join(" · ", names);
     }
 
     public void BeginPlaybackScrub() => isScrubbingPlayback = true;
@@ -2260,6 +2523,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(PlaybackPositionText));
         OnPropertyChanged(nameof(PlaybackDurationText));
         OnPropertyChanged(nameof(PlayPauseLabel));
+        OnPropertyChanged(nameof(IsPlaybackPlaying));
+        OnPropertyChanged(nameof(PlaybackClockText));
 
         // Keeps the transcript's playing-row highlight in step. It only touches properties when the
         // playing row changes, so this is cheap to call on every tick.
@@ -2284,6 +2549,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanImportRecording));
         OnPropertyChanged(nameof(IsLibraryActionEnabled));
         OnPropertyChanged(nameof(CanEditTags));
+        OnPropertyChanged(nameof(CompletedMetaLine));
+        OnPropertyChanged(nameof(PlaybackFileName));
         OnPropertyChanged(nameof(IsCaptureActive));
         OnPropertyChanged(nameof(IsMicrophoneOn));
         OnPropertyChanged(nameof(MicrophoneChipText));
@@ -2430,6 +2697,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         librarySearchOperation?.Cancel();
         librarySearchOperation?.Dispose();
         librarySearchOperation = null;
+        CancelWaveformLoad();
         Transcription.PropertyChanged -= OnTranscriptionPropertyChanged;
         Transcription.TranscriptSaved -= OnTranscriptSaved;
         Transcription.TranscriptionCompleted -= OnTranscriptionCompleted;

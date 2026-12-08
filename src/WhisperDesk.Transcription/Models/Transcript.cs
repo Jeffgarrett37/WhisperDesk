@@ -31,4 +31,16 @@ public sealed class Transcript
     public List<TranscriptSpeaker> Speakers { get; init; } = [];
 
     public List<string> Errors { get; init; } = [];
+
+    /// <summary>
+    /// Wall-clock time the whole transcription took, in milliseconds. Optional: absent (null) in files
+    /// written before it existed, which the UI shows as a plain "Done". The schema version is unchanged.
+    /// </summary>
+    public long? TranscriptionElapsedMs { get; init; }
+
+    /// <summary>
+    /// The compute backend Whisper actually ran on ("CPU", "Vulkan" or "CUDA"). Optional, like
+    /// <see cref="TranscriptionElapsedMs"/>.
+    /// </summary>
+    public string? ComputeBackend { get; init; }
 }

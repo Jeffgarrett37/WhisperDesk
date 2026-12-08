@@ -219,6 +219,59 @@ public partial class TranscriptionViewModel(
         ? "No transcript yet"
         : $"{Transcript.Segments.Count} segments · {Transcript.Status}";
 
+    // ---- The completed-recording "Local transcription" card ----------------------------------------------
+
+    /// <summary>The card's status chip: "Done · 5m 09s in 48s on Vulkan", "Transcribing 62%" or "Not transcribed".</summary>
+    public RowChip StatusChip => TranscriptionStatusText.Chip(
+        IsTranscribing,
+        IsTranscribing && !IsProgressIndeterminate ? ProgressValue : null,
+        Transcript);
+
+    public string StatusChipText => StatusChip.Text;
+
+    public RowChipKind StatusChipKind => StatusChip.Kind;
+
+    /// <summary>The chosen model is not on disk, so the card offers to download it instead of transcribing.</summary>
+    public bool IsSelectedModelMissing => SelectedModel is { IsInstalled: false };
+
+    /// <summary>Primary "Download model": missing model and no transcript to open.</summary>
+    public bool ShowPrimaryDownload => IsSelectedModelMissing && !HasTranscript && !IsBusy;
+
+    /// <summary>Secondary "Download model": missing model next to an existing transcript's "Open transcript".</summary>
+    public bool ShowSecondaryDownload => IsSelectedModelMissing && HasTranscript && !IsBusy;
+
+    /// <summary>Primary "Transcribe": a usable model and no transcript yet.</summary>
+    public bool ShowTranscribeAction => !IsSelectedModelMissing && !HasTranscript && !IsBusy;
+
+    /// <summary>"Re-transcribe" beside "Open transcript".</summary>
+    public bool ShowRetranscribeAction => !IsSelectedModelMissing && HasTranscript && !IsBusy;
+
+    /// <summary>"Open transcript ›": a transcript exists.</summary>
+    public bool ShowOpenTranscriptAction => HasTranscript && !IsBusy;
+
+    /// <summary>Speaker identification only needs 2+ speakers' worth of clustering when it is not a fixed single speaker.</summary>
+    public bool IsSpeakerCountAuto => ExpectedSpeakerCount == 0;
+
+    /// <summary>The match-sensitivity slider applies only to automatic speaker counting.</summary>
+    public bool CanAdjustMatchSensitivity => IdentifySpeakers && IsSpeakerCountAuto;
+
+    public string MatchSensitivityLabel => string.Create(
+        System.Globalization.CultureInfo.InvariantCulture, $"Match sensitivity {SpeakerMatchThreshold:0.00}");
+
+    /// <summary>
+    /// One muted line when an optional model the next run would use is missing (speaker identification is
+    /// on but its models are not installed, or silence detection is not installed); empty otherwise.
+    /// </summary>
+    public string MissingModelsNote => TranscriptionStatusText.MissingModelsNote(
+        IdentifySpeakers && !SingleSpeakerAssignment.Applies(ExpectedSpeakerCount) && !AreSpeakerModelsInstalled,
+        !IsSpeechModelInstalled);
+
+    public bool HasMissingModelsNote => MissingModelsNote.Length > 0;
+
+    /// <summary>What the last run reported beyond "complete" (skipped speaker identification, partial result, cancel); null otherwise.</summary>
+    [ObservableProperty]
+    private string? runNote;
+
     public bool HasSearchResults => Segments.Any(segment => segment.IsMatch);
 
     /// <summary>Whether there is something to replace: a non-empty search with at least one match.</summary>
@@ -240,6 +293,11 @@ public partial class TranscriptionViewModel(
         ? "Silence detection model installed"
         : $"Silence detection model not installed · {FormatBytes(speechModelManager.ApproximateSizeBytes)}";
 
+    /// <summary>The completed-recording footer's right-hand note on silence gating.</summary>
+    public string GatingStatusText => IsSpeechModelInstalled
+        ? "Silence gating on · hallucination cleanup on"
+        : "Silence gating off — model not installed";
+
     public bool CanDownloadSpeechModel => !IsSpeechModelInstalled && !IsBusy;
 
     public bool CanRemoveSpeechModel => IsSpeechModelInstalled && !IsBusy;
@@ -260,6 +318,7 @@ public partial class TranscriptionViewModel(
             ? null
             : await transcriptRepository.TryLoadAsync(value.DirectoryPath).ConfigureAwait(true);
         ErrorMessage = null;
+        RunNote = null;
         StatusMessage = Transcript is null
             ? "Recording is ready for optional local transcription."
             : Transcript.Status == TranscriptStatus.Complete
@@ -542,6 +601,7 @@ public partial class TranscriptionViewModel(
         IsProgressIndeterminate = true;
         ProgressValue = 0;
         ErrorMessage = null;
+        RunNote = null;
         StatusMessage = "Preparing transcription…";
         NotifyDerivedProperties();
 
@@ -612,6 +672,7 @@ public partial class TranscriptionViewModel(
                 }
 
                 ErrorMessage = generated.Errors.Count == 0 ? null : string.Join(Environment.NewLine, generated.Errors);
+                RunNote = string.Equals(StatusMessage, "Transcription complete", StringComparison.Ordinal) ? null : StatusMessage;
 
                 if (generated.Segments.Count > 0)
                 {
@@ -626,6 +687,7 @@ public partial class TranscriptionViewModel(
                 StatusMessage = lastProgressWasSpeakerIdentification
                     ? "Transcription canceled. Speaker identification is finishing its current chunk in the background; its result is discarded."
                     : "Transcription canceled. The existing transcript was preserved.";
+                RunNote = StatusMessage;
             }
         }
         catch (Exception exception)
@@ -1036,6 +1098,7 @@ public partial class TranscriptionViewModel(
         OnPropertyChanged(nameof(HasSegments));
         OnPropertyChanged(nameof(IsTranscriptEmpty));
         OnPropertyChanged(nameof(TranscriptSummary));
+        NotifyCardProperties();
     }
 
     partial void OnTranscriptFontSizeChanged(double value)
@@ -1085,7 +1148,10 @@ public partial class TranscriptionViewModel(
         if (clamped != value)
         {
             SpeakerMatchThreshold = clamped;
+            return;
         }
+
+        OnPropertyChanged(nameof(MatchSensitivityLabel));
     }
 
     public void RefreshModelsForSettings() =>
@@ -1121,6 +1187,57 @@ public partial class TranscriptionViewModel(
         OnPropertyChanged(nameof(SpeechModelStateLabel));
         OnPropertyChanged(nameof(CanDownloadSpeechModel));
         OnPropertyChanged(nameof(CanRemoveSpeechModel));
+        OnPropertyChanged(nameof(GatingStatusText));
+        NotifyCardProperties();
+    }
+
+    /// <summary>Raises every property the Local transcription card derives from the model, transcript and run state.</summary>
+    private void NotifyCardProperties()
+    {
+        OnPropertyChanged(nameof(StatusChip));
+        OnPropertyChanged(nameof(StatusChipText));
+        OnPropertyChanged(nameof(StatusChipKind));
+        OnPropertyChanged(nameof(IsSelectedModelMissing));
+        OnPropertyChanged(nameof(ShowPrimaryDownload));
+        OnPropertyChanged(nameof(ShowSecondaryDownload));
+        OnPropertyChanged(nameof(ShowTranscribeAction));
+        OnPropertyChanged(nameof(ShowRetranscribeAction));
+        OnPropertyChanged(nameof(ShowOpenTranscriptAction));
+        OnPropertyChanged(nameof(IsSpeakerCountAuto));
+        OnPropertyChanged(nameof(CanAdjustMatchSensitivity));
+        OnPropertyChanged(nameof(MissingModelsNote));
+        OnPropertyChanged(nameof(HasMissingModelsNote));
+    }
+
+    partial void OnProgressValueChanged(double value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(StatusChip));
+        OnPropertyChanged(nameof(StatusChipText));
+    }
+
+    partial void OnIsProgressIndeterminateChanged(bool value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(StatusChip));
+        OnPropertyChanged(nameof(StatusChipText));
+    }
+
+    partial void OnIdentifySpeakersChanged(bool value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(CanAdjustMatchSensitivity));
+        OnPropertyChanged(nameof(MissingModelsNote));
+        OnPropertyChanged(nameof(HasMissingModelsNote));
+    }
+
+    partial void OnExpectedSpeakerCountChanged(int value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(IsSpeakerCountAuto));
+        OnPropertyChanged(nameof(CanAdjustMatchSensitivity));
+        OnPropertyChanged(nameof(MissingModelsNote));
+        OnPropertyChanged(nameof(HasMissingModelsNote));
     }
 
     private Action<ModelDownloadProgress> CreateDownloadProgressHandler(string displayName) => value =>
