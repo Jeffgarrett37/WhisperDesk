@@ -1321,7 +1321,8 @@ public sealed class MainWindowViewModelTests
 
         public static Task<Fixture> CreateAsync(
             WhisperDesk.Audio.Monitoring.IInputLevelMonitor? inputLevelMonitor = null,
-            WhisperDesk.Audio.Waveform.IWaveformService? waveformService = null)
+            WhisperDesk.Audio.Waveform.IWaveformService? waveformService = null,
+            IModelManager? modelManager = null)
         {
             var temporary = new TemporaryDirectory();
             var appDataPaths = new AppDataPaths(temporary.Path);
@@ -1334,7 +1335,7 @@ public sealed class MainWindowViewModelTests
             var recoveryService = new FakeRecordingRecoveryService();
             var clipboard = new FakeClipboardService();
             var transcription = new TranscriptionViewModel(
-                new StubModelManager(),
+                modelManager ?? new StubModelManager(),
                 new StubTranscriptionEngine(),
                 transcriptRepository,
                 new TranscriptExporter(),

@@ -683,6 +683,52 @@ internal sealed class GatedDownloadModelManager : IModelManager
 }
 
 /// <summary>
+/// A model manager with three models (Small.en installed, Large v3 Turbo recommended but missing, Medium Q5_0
+/// missing) whose download reports 38 % and then waits for <see cref="Release"/> or cancellation, so Settings →
+/// Models can be observed (and rendered) with a download in flight.
+/// </summary>
+internal sealed class ProgressingModelManager : IModelManager
+{
+    private readonly TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly HashSet<TranscriptionModel> installed = [TranscriptionModel.SmallEn];
+
+    public Task Started => started.Task;
+
+    public void Release() => release.TrySetResult();
+
+    public IReadOnlyList<ModelDescriptor> GetModels() =>
+    [
+        new(TranscriptionModel.SmallEn, "Small.en", "English only · good balance for interviews", "ggml-small.en.bin", installed.Contains(TranscriptionModel.SmallEn), 488_000_000, 488_000_000),
+        new(TranscriptionModel.LargeV3Turbo, "Large v3 Turbo", "Multilingual · best accuracy", "ggml-large-v3-turbo.bin", installed.Contains(TranscriptionModel.LargeV3Turbo), null, 1_700_000_000),
+        new(TranscriptionModel.MediumEnQ5_0, "Medium Q5_0", "Quantised · downloading", "ggml-medium.en-q5_0.bin", installed.Contains(TranscriptionModel.MediumEnQ5_0), null, 565_000_000),
+    ];
+
+    public string GetModelPath(TranscriptionModel model) => $"progressing-{model}.bin";
+
+    public bool IsInstalled(TranscriptionModel model) => installed.Contains(model);
+
+    public TranscriptionModel GetRecommendedModel(ComputeBackend backend) => TranscriptionModel.LargeV3Turbo;
+
+    public async Task DownloadAsync(
+        TranscriptionModel model,
+        IProgress<ModelDownloadProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        progress?.Report(new ModelDownloadProgress(38, 100));
+        started.TrySetResult();
+        await release.Task.WaitAsync(cancellationToken);
+        installed.Add(model);
+    }
+
+    public Task DeleteAsync(TranscriptionModel model, CancellationToken cancellationToken = default)
+    {
+        installed.Remove(model);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>
 /// A transcription engine whose completion is controlled by the test via <see cref="Release"/>,
 /// used to deterministically reproduce races between an in-flight transcription and a recording switch.
 /// Deliberately does not honor <paramref name="cancellationToken"/> in <see cref="TranscribeAsync"/>: it

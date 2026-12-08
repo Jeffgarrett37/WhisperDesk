@@ -31,6 +31,8 @@ public partial class TranscriptionViewModel(
 {
     private CancellationTokenSource? transcriptionOperation;
     private CancellationTokenSource? downloadOperation;
+    private DownloadTarget activeDownload;
+    private TranscriptionModel? downloadingModel;
     private CancellationTokenSource? reidentifyOperation;
 
     // What the transcript looked like when it was last loaded or saved, to tell unsaved edits apart.
@@ -393,7 +395,7 @@ public partial class TranscriptionViewModel(
         var selected = model.Model;
         var selectedDisplayName = model.DisplayName;
         downloadOperation = new CancellationTokenSource();
-        IsDownloading = true;
+        BeginDownload(DownloadTarget.WhisperModel, selected);
         IsProgressIndeterminate = true;
         ProgressValue = 0;
         ErrorMessage = null;
@@ -427,8 +429,7 @@ public partial class TranscriptionViewModel(
         {
             downloadOperation.Dispose();
             downloadOperation = null;
-            IsDownloading = false;
-            IsProgressIndeterminate = false;
+            EndDownload();
             NotifyDerivedProperties();
         }
     }
@@ -471,7 +472,7 @@ public partial class TranscriptionViewModel(
         }
 
         downloadOperation = new CancellationTokenSource();
-        IsDownloading = true;
+        BeginDownload(DownloadTarget.SpeakerModels);
         IsProgressIndeterminate = true;
         ProgressValue = 0;
         ErrorMessage = null;
@@ -498,8 +499,7 @@ public partial class TranscriptionViewModel(
         {
             downloadOperation.Dispose();
             downloadOperation = null;
-            IsDownloading = false;
-            IsProgressIndeterminate = false;
+            EndDownload();
             NotifyDerivedProperties();
         }
     }
@@ -526,7 +526,7 @@ public partial class TranscriptionViewModel(
         }
 
         downloadOperation = new CancellationTokenSource();
-        IsDownloading = true;
+        BeginDownload(DownloadTarget.SpeechModel);
         IsProgressIndeterminate = true;
         ProgressValue = 0;
         ErrorMessage = null;
@@ -553,8 +553,7 @@ public partial class TranscriptionViewModel(
         {
             downloadOperation.Dispose();
             downloadOperation = null;
-            IsDownloading = false;
-            IsProgressIndeterminate = false;
+            EndDownload();
             NotifyDerivedProperties();
         }
     }
@@ -1403,6 +1402,7 @@ public partial class TranscriptionViewModel(
     partial void OnSelectedModelChanged(ModelOptionViewModel? value)
     {
         _ = value;
+        MarkDefaultModel();
         NotifyDerivedProperties();
     }
 
@@ -1528,6 +1528,9 @@ public partial class TranscriptionViewModel(
     {
         _ = value;
         OnPropertyChanged(nameof(IsBusy));
+        OnPropertyChanged(nameof(IsDownloadingSpeakerModels));
+        OnPropertyChanged(nameof(IsDownloadingSpeechModel));
+        SyncDownloadRows();
     }
 
     partial void OnIsReidentifyingChanged(bool value)
@@ -1564,10 +1567,79 @@ public partial class TranscriptionViewModel(
         Models.Clear();
         foreach (var descriptor in modelManager.GetModels())
         {
-            Models.Add(new ModelOptionViewModel(descriptor, descriptor.Model == recommended));
+            Models.Add(new ModelOptionViewModel(descriptor, descriptor.Model == recommended, Cancel));
         }
 
         SelectedModel = Models.FirstOrDefault(item => item.Model == preferred) ?? Models.FirstOrDefault();
+
+        // The rows are new objects: carry the default mark and any download still running onto them.
+        MarkDefaultModel();
+        SyncDownloadRows();
+    }
+
+    /// <summary>Puts the "Default" chip on the selected model's row only.</summary>
+    private void MarkDefaultModel()
+    {
+        foreach (var row in Models)
+        {
+            row.IsDefault = ReferenceEquals(row, SelectedModel);
+        }
+    }
+
+    /// <summary>
+    /// Mirrors the running download onto the row it belongs to (and clears every other row), so Settings →
+    /// Models can draw per-row progress and Cancel. Safe to call at any time; does nothing when idle.
+    /// </summary>
+    private void SyncDownloadRows()
+    {
+        foreach (var row in Models)
+        {
+            if (downloadingModel is { } model && row.Model == model && IsDownloading)
+            {
+                row.SetDownloadState(true, IsProgressIndeterminate ? 0 : ProgressValue);
+            }
+            else if (row.IsDownloading)
+            {
+                row.SetDownloadState(false, 0);
+            }
+        }
+    }
+
+    /// <summary>Which download the shared <see cref="IsDownloading"/> flag currently stands for.</summary>
+    private enum DownloadTarget
+    {
+        None,
+        WhisperModel,
+        SpeakerModels,
+        SpeechModel,
+    }
+
+    /// <summary>The speaker-identification models are downloading (Settings → Models row).</summary>
+    public bool IsDownloadingSpeakerModels => IsDownloading && activeDownload == DownloadTarget.SpeakerModels;
+
+    /// <summary>The silence-detection model is downloading (Settings → Models row).</summary>
+    public bool IsDownloadingSpeechModel => IsDownloading && activeDownload == DownloadTarget.SpeechModel;
+
+    public string SpeakerModelsSizeLabel => FormatBytes(speakerModelManager.ApproximateSizeBytes);
+
+    public string SpeechModelSizeLabel => FormatBytes(speechModelManager.ApproximateSizeBytes);
+
+    private void BeginDownload(DownloadTarget target, TranscriptionModel? model = null)
+    {
+        activeDownload = target;
+        downloadingModel = model;
+        IsDownloading = true;
+    }
+
+    private void EndDownload()
+    {
+        IsDownloading = false;
+        IsProgressIndeterminate = false;
+        activeDownload = DownloadTarget.None;
+        downloadingModel = null;
+        SyncDownloadRows();
+        OnPropertyChanged(nameof(IsDownloadingSpeakerModels));
+        OnPropertyChanged(nameof(IsDownloadingSpeechModel));
     }
 
     private void NotifyDerivedProperties()
@@ -1616,6 +1688,7 @@ public partial class TranscriptionViewModel(
         _ = value;
         OnPropertyChanged(nameof(StatusChip));
         OnPropertyChanged(nameof(StatusChipText));
+        SyncDownloadRows();
     }
 
     partial void OnIsProgressIndeterminateChanged(bool value)
@@ -1623,6 +1696,7 @@ public partial class TranscriptionViewModel(
         _ = value;
         OnPropertyChanged(nameof(StatusChip));
         OnPropertyChanged(nameof(StatusChipText));
+        SyncDownloadRows();
     }
 
     partial void OnIdentifySpeakersChanged(bool value)

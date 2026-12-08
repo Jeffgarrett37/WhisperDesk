@@ -42,9 +42,97 @@
         <converters:WidthMinusConverter x:Key="WidthMinus" />
         <converters:ScaleConverter x:Key="Scale" />
         <converters:ExportFormatLabelConverter x:Key="ExportFormatLabel" />
+        <converters:FractionToPercentConverter x:Key="FractionToPercent" />
         <DataTemplate x:Key="ExportFormatItemTemplate">
             <TextBlock Text="{Binding Converter={StaticResource ExportFormatLabel}}" />
         </DataTemplate>
+
+        <!-- Settings (mock 5): chips are 23 high, 10.5 SemiBold; model rows share one text scale. -->
+        <Style x:Key="SettingsChipNeutral" TargetType="ContentControl" BasedOn="{StaticResource ChipNeutral}">
+            <Setter Property="Height" Value="23" />
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="9,0" />
+        </Style>
+        <Style x:Key="SettingsChipAccent" TargetType="ContentControl" BasedOn="{StaticResource ChipAccent}">
+            <Setter Property="Height" Value="23" />
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="9,0" />
+        </Style>
+        <Style x:Key="SettingsChipSuccess" TargetType="ContentControl" BasedOn="{StaticResource ChipSuccess}">
+            <Setter Property="Height" Value="23" />
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="9,0" />
+        </Style>
+        <Style x:Key="SettingsChipAmber" TargetType="ContentControl" BasedOn="{StaticResource ChipAmber}">
+            <Setter Property="Height" Value="23" />
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="9,0" />
+        </Style>
+        <!-- "Installed" (success) or "Not installed" (neutral), stretched across the 120 px state column. -->
+        <Style x:Key="InstalledStateChip" TargetType="ContentControl" BasedOn="{StaticResource SettingsChipNeutral}">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="Content" Value="Not installed" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsInstalled}" Value="True">
+                    <Setter Property="Content" Value="Installed" />
+                    <Setter Property="Background" Value="{DynamicResource ChipSuccessBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource ChipSuccessTextBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsDownloading}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="ModelRowName" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="ModelRowDescription" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Margin" Value="0,2,0,0" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        </Style>
+        <Style x:Key="ModelRowSize" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+        </Style>
+        <Style x:Key="ModelRowPercent" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Margin" Value="0,2,0,0" />
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+        </Style>
+        <!-- The hairline above every model row but the first (the first row's template sets AlternationIndex 0). -->
+        <Style x:Key="ModelRowBorder" TargetType="Border">
+            <Setter Property="BorderBrush" Value="{DynamicResource SubtleBorderBrush}" />
+            <Setter Property="BorderThickness" Value="0,1,0,0" />
+            <Setter Property="Padding" Value="0,11" />
+        </Style>
+        <!-- The Whisper list: the first row sits directly under the card header, so it has no hairline (AlternationIndex 0). -->
+        <Style x:Key="FirstRowBorder" TargetType="Border" BasedOn="{StaticResource ModelRowBorder}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=ContentPresenter}}" Value="0">
+                    <Setter Property="BorderThickness" Value="0" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <!-- A section card inside the Settings pane: the inner-card shape with a 14 gap below it. -->
+        <Style x:Key="SettingsCard" TargetType="Border">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource InnerCardBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Padding" Value="20,18" />
+            <Setter Property="Margin" Value="0,0,0,14" />
+        </Style>
         <!-- A card inside the content sheet (mock 1): hairline border, radius 14, padding 18,20. -->
         <Style x:Key="InnerCard" TargetType="Border">
             <Setter Property="Background" Value="Transparent" />
@@ -623,43 +711,37 @@
                 </StackPanel>
             </Border>
 
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
-                          Visibility="{Binding IsScrollingContentVisible, Converter={StaticResource BooleanToVisibility}}">
-            <Grid Margin="34,28,34,36" MaxWidth="820" HorizontalAlignment="Center">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
+            <!--
+                Settings (mock 5), inside the content sheet: the section list on the shell ground at the left,
+                and the pane at the right with the section's title and one-line description, its cards, and a
+                footer strip. The list binds straight to MainWindowViewModel.SettingsSection through the same
+                enum-to-boolean converter the computer-audio modes use.
+            -->
+            <Grid Grid.Row="1" Visibility="{Binding IsSettingsVisible, Converter={StaticResource BooleanToVisibility}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="240" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Row="1" Visibility="{Binding IsSettingsVisible, Converter={StaticResource BooleanToVisibility}}">
+                <Border Grid.Column="0" Background="{DynamicResource WindowBrush}" CornerRadius="17,0,0,17" Padding="12">
                     <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="Settings" FontSize="28" FontWeight="SemiBold" />
-                            <TextBlock Text="Defaults, reliability, storage, and diagnostics."
-                                       Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,6,0,0" />
-                        </StackPanel>
-                        <Button Grid.Column="1" Content="← Back" Command="{Binding CloseSettingsCommand}" VerticalAlignment="Top"
-                                AutomationProperties.Name="Close settings" ToolTip="Return to the recorder" />
-                    </Grid>
-
-                    <!--
-                        Settings used to be one long scroll. The list on the left shows one group at
-                        a time; every control inside the groups is unchanged, and the list binds
-                        straight to MainWindowViewModel.SettingsSection through the same
-                        enum-to-boolean converter the computer-audio modes use.
-                    -->
-                    <Grid Margin="0,22,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="196" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Button Grid.Row="0" Style="{StaticResource SettingsButton}" HorizontalAlignment="Left" Margin="0,0,0,14"
+                                Command="{Binding CloseSettingsCommand}"
+                                AutomationProperties.Name="Close settings" ToolTip="Close settings and return to the library">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M 9,3 L 5,7 L 9,11" Width="13" Height="13" Stretch="None" Margin="0,0,7,0"
+                                      StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      VerticalAlignment="Center" />
+                                <TextBlock Text="Back to library" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <StackPanel Grid.Row="1">
                             <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Transcription"
                                          IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Transcription}" />
                             <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Display"
@@ -679,392 +761,691 @@
                             <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="About"
                                          IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=About}" />
                         </StackPanel>
+                        <TextBlock Grid.Row="2" Text="{Binding AppVersion, StringFormat=Version {0} · no account\, no telemetry.}"
+                                   FontSize="11.5" Margin="12,12,12,0" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource FaintTextBrush}" Typography.NumeralAlignment="Tabular" />
+                    </Grid>
+                </Border>
 
-                        <StackPanel Grid.Column="1" Margin="22,0,0,0">
-                    <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Transcription}" Style="{StaticResource Card}" Margin="0">
-                        <StackPanel>
-                            <ctl:TrackedText Text="TRANSCRIPTION" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,9" />
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="2*" />
-                                    <ColumnDefinition Width="12" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Text="Default model" Style="{StaticResource SectionLabel}" />
-                                    <ComboBox ItemsSource="{Binding Transcription.Models}" SelectedItem="{Binding Transcription.SelectedModel}"
-                                              DisplayMemberPath="DisplayLabel" AutomationProperties.Name="Default transcription model" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="Default language" Style="{StaticResource SectionLabel}" />
-                                    <ComboBox ItemsSource="{Binding Transcription.Languages}" DisplayMemberPath="DisplayName"
-                                              SelectedValuePath="Code" SelectedValue="{Binding Transcription.SelectedLanguage}"
-                                              AutomationProperties.Name="Default transcription language" />
-                                </StackPanel>
-                            </Grid>
-                            <CheckBox Content="Transcribe automatically after a recording finishes"
-                                      IsChecked="{Binding AutoTranscribeAfterRecording}" Margin="0,14,0,0"
-                                      ToolTip="Only runs when a model is already installed; never downloads one." />
-                        </StackPanel>
-                    </Border>
+                <Grid Grid.Column="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-                    <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Acceleration}" Style="{StaticResource Card}" Margin="0">
-                        <StackPanel>
-                            <ctl:TrackedText Text="ACCELERATION" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,9" />
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="2*" />
-                                    <ColumnDefinition Width="12" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="12" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Text="Compute backend" Style="{StaticResource SectionLabel}" />
-                                    <ComboBox ItemsSource="{Binding ComputeBackends}" SelectedItem="{Binding SelectedComputeBackend}"
-                                              AutomationProperties.Name="Transcription compute backend" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="GPU device index" Style="{StaticResource SectionLabel}" />
-                                    <TextBox Text="{Binding Transcription.GpuDeviceIndex, UpdateSourceTrigger=PropertyChanged}"
-                                             AutomationProperties.Name="GPU device index" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="4">
-                                    <TextBlock Text="Transcription / speaker-identification threads (0 = automatic)" Style="{StaticResource SectionLabel}" />
-                                    <TextBox Text="{Binding Transcription.ThreadCount, UpdateSourceTrigger=PropertyChanged}"
-                                             AutomationProperties.Name="Transcription thread count"
-                                             ToolTip="Also controls how many speaker-identification chunks run in parallel." />
-                                </StackPanel>
-                            </Grid>
-                            <CheckBox Content="Use Flash Attention" IsChecked="{Binding Transcription.UseFlashAttention}"
-                                      Margin="0,14,0,0" />
-                            <TextBlock Text="{Binding BackendRestartNotice}" Foreground="{DynamicResource AccentBrush}"
-                                       Margin="0,12,0,0" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding AccelerationStatusText}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                       Margin="0,4,0,0" TextWrapping="Wrap" />
+                    <StackPanel Grid.Row="0" Margin="30,24,30,16">
+                        <TextBlock Text="{Binding SettingsSectionTitle}" FontSize="22" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding SettingsSectionDescription}" FontSize="13" Margin="0,5,0,0" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource SecondaryTextBrush}" />
+                    </StackPanel>
 
-                            <Border Background="{DynamicResource BorderBrush}" Height="1" Margin="0,16,0,0" />
-                            <Grid Margin="0,14,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="CUDA 13 runtime pack (NVIDIA)" FontWeight="SemiBold" />
-                                    <TextBlock Text="{Binding CudaPackStatusText}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                               TextWrapping="Wrap" Margin="0,2,0,0" />
-                                </StackPanel>
-                                <Button Grid.Column="1" Content="Download pack" Margin="12,0,0,0"
-                                        IsEnabled="{Binding CanDownloadCudaPack}"
-                                        Command="{Binding DownloadCudaPackCommand}"
-                                        AutomationProperties.Name="Download CUDA runtime pack" />
-                                <Button Grid.Column="2" Content="Remove" Margin="8,0,0,0"
-                                        IsEnabled="{Binding CanRemoveCudaPack}"
-                                        Command="{Binding RemoveCudaPackCommand}"
-                                        AutomationProperties.Name="Remove CUDA runtime pack" />
-                            </Grid>
-                            <StackPanel Margin="0,10,0,0" Visibility="{Binding IsCudaPackBusy, Converter={StaticResource BooleanToVisibility}}">
-                                <ProgressBar Value="{Binding CudaPackProgress}" Minimum="0" Maximum="1"
-                                             IsIndeterminate="{Binding IsCudaPackProgressIndeterminate}" />
-                                <Button Content="Cancel" HorizontalAlignment="Right" Margin="0,10,0,0"
-                                        Command="{Binding CancelCudaPackDownloadCommand}"
-                                        AutomationProperties.Name="Cancel CUDA runtime pack download" />
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="30,0,30,10">
+                            <!-- Transcription -->
+                            <StackPanel Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Transcription}">
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <ctl:TrackedText Text="DEFAULTS" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,14" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="2*" />
+                                                <ColumnDefinition Width="14" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel>
+                                                <TextBlock Text="Default model" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,0,0,5" />
+                                                <ComboBox Style="{StaticResource CompactComboBox}" ItemsSource="{Binding Transcription.Models}"
+                                                          SelectedItem="{Binding Transcription.SelectedModel}"
+                                                          DisplayMemberPath="DisplayLabel" AutomationProperties.Name="Default transcription model" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Default language" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,0,0,5" />
+                                                <ComboBox Style="{StaticResource CompactComboBox}" ItemsSource="{Binding Transcription.Languages}"
+                                                          DisplayMemberPath="DisplayName" SelectedValuePath="Code"
+                                                          SelectedValue="{Binding Transcription.SelectedLanguage}"
+                                                          AutomationProperties.Name="Default transcription language" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <CheckBox Style="{StaticResource ToggleSwitch}" Content="Transcribe automatically after a recording finishes"
+                                                  FontSize="12.5" Margin="0,18,0,0"
+                                                  IsChecked="{Binding AutoTranscribeAfterRecording}"
+                                                  ToolTip="Only runs when a model is already installed; never downloads one." />
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
-                        </StackPanel>
-                    </Border>
 
-                    <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Models}" Style="{StaticResource Card}" Margin="0">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <ctl:TrackedText Text="MODELS" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,9" />
-                                <Button Grid.Column="1" Content="Use recommended"
-                                        Command="{Binding Transcription.UseRecommendedModelCommand}"
-                                        AutomationProperties.Name="Use recommended transcription model" />
-                            </Grid>
-                            <ItemsControl ItemsSource="{Binding Transcription.Models}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid Margin="0,6">
+                            <!-- Display -->
+                            <StackPanel Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Display}">
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <ctl:TrackedText Text="APPEARANCE" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,14" />
+                                        <TextBlock Text="Theme" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,0,0,5" />
+                                        <Border Style="{StaticResource SegmentedTrack}" HorizontalAlignment="Left">
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton Style="{StaticResource SegmentedItem}" Content="Follow Windows" GroupName="AppTheme"
+                                                             IsChecked="{Binding ThemeSetting, Converter={StaticResource StringEquals}, ConverterParameter=System}"
+                                                             AutomationProperties.Name="Follow the Windows app theme"
+                                                             ToolTip="Match the light or dark setting Windows is using" />
+                                                <RadioButton Style="{StaticResource SegmentedItem}" Content="Light" GroupName="AppTheme" Margin="3,0,0,0"
+                                                             IsChecked="{Binding ThemeSetting, Converter={StaticResource StringEquals}, ConverterParameter=Light}"
+                                                             AutomationProperties.Name="Light theme" />
+                                                <RadioButton Style="{StaticResource SegmentedItem}" Content="Dark" GroupName="AppTheme" Margin="3,0,0,0"
+                                                             IsChecked="{Binding ThemeSetting, Converter={StaticResource StringEquals}, ConverterParameter=Dark}"
+                                                             AutomationProperties.Name="Dark theme" />
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <ctl:TrackedText Text="TRANSCRIPT" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,14" />
+                                        <TextBlock Text="Default transcript format" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,0,0,5" />
+                                        <ComboBox Style="{StaticResource CompactComboBox}" ItemsSource="{Binding Transcription.ExportFormats}"
+                                                  ItemTemplate="{StaticResource ExportFormatItemTemplate}"
+                                                  SelectedItem="{Binding Transcription.SelectedExportFormat}"
+                                                  MinWidth="220" HorizontalAlignment="Left"
+                                                  AutomationProperties.Name="Default transcript export format" />
+                                        <TextBlock Text="Default transcript view" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,16,0,5" />
+                                        <Border Style="{StaticResource SegmentedTrack}" HorizontalAlignment="Left">
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton Style="{StaticResource SegmentedItem}" Content="Speakers" GroupName="DefaultTranscriptView"
+                                                             IsChecked="{Binding Transcription.IsSpeakerView}"
+                                                             AutomationProperties.Name="Default transcript view: Speakers" />
+                                                <RadioButton Style="{StaticResource SegmentedItem}" Content="Segments" GroupName="DefaultTranscriptView" Margin="3,0,0,0"
+                                                             IsChecked="{Binding Transcription.IsSpeakerView, Converter={StaticResource BooleanNot}}"
+                                                             AutomationProperties.Name="Default transcript view: Segments" />
+                                            </StackPanel>
+                                        </Border>
+                                        <CheckBox Style="{StaticResource ToggleSwitch}" Content="Identify speakers by default"
+                                                  FontSize="12.5" Margin="0,18,0,0"
+                                                  IsChecked="{Binding Transcription.IdentifySpeakers}"
+                                                  ToolTip="Runs local sherpa-onnx speaker clustering after Whisper when speaker models are installed." />
+                                        <TextBlock Text="{Binding Transcription.MatchSensitivityLabel}" Style="{StaticResource SectionLabel}" FontWeight="Normal"
+                                                   Margin="0,16,0,0" Typography.NumeralAlignment="Tabular" />
+                                        <Slider Minimum="0.3" Maximum="0.9" TickFrequency="0.05" SmallChange="0.05" LargeChange="0.05"
+                                                IsSnapToTickEnabled="True" Width="360" HorizontalAlignment="Left"
+                                                Value="{Binding Transcription.SpeakerMatchThreshold, Mode=TwoWay}"
+                                                AutomationProperties.Name="Speaker match sensitivity"
+                                                ToolTip="Lower values find more speakers. Only applies when the speaker count is Auto." />
+                                        <TextBlock Text="Lower values find more speakers. Only used when the speaker count is Auto." FontSize="11.5"
+                                                   Foreground="{DynamicResource FaintTextBrush}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- Library -->
+                            <StackPanel Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Library}">
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <ctl:TrackedText Text="ORDER" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,14" />
+                                        <TextBlock Text="Default sort order" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,0,0,5" />
+                                        <ComboBox Style="{StaticResource CompactComboBox}" ItemsSource="{Binding SortOrders}" DisplayMemberPath="DisplayName"
+                                                  MinWidth="220" HorizontalAlignment="Left" SelectedValuePath="Order"
+                                                  SelectedValue="{Binding LibrarySortOrder}"
+                                                  AutomationProperties.Name="Default library sort order" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- Models: the Whisper models, then the optional speaker and silence models, as the mock's model rows. -->
+                            <StackPanel Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Models}">
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <ctl:TrackedText Text="WHISPER" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" VerticalAlignment="Center" />
+                                            <Button Grid.Column="1" Style="{StaticResource SettingsButton}" Content="Use recommended"
+                                                    Command="{Binding Transcription.UseRecommendedModelCommand}"
+                                                    AutomationProperties.Name="Use recommended transcription model" />
+                                        </Grid>
+                                        <ItemsControl ItemsSource="{Binding Transcription.Models}" AlternationCount="1000" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Style="{StaticResource FirstRowBorder}">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="12" />
+                                                                <ColumnDefinition Width="90" />
+                                                                <ColumnDefinition Width="12" />
+                                                                <ColumnDefinition Width="120" />
+                                                                <ColumnDefinition Width="12" />
+                                                                <ColumnDefinition Width="190" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <StackPanel VerticalAlignment="Center">
+                                                                <WrapPanel>
+                                                                    <TextBlock Style="{StaticResource ModelRowName}" Text="{Binding DisplayName}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                                    <ContentControl Style="{StaticResource SettingsChipAccent}" Content="Default" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                                                    Visibility="{Binding IsDefault, Converter={StaticResource BooleanToVisibility}}" />
+                                                                    <ContentControl Style="{StaticResource SettingsChipAmber}" Content="{Binding RecommendationLabel}" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                                                    Visibility="{Binding RecommendationLabel, Converter={StaticResource StringToVisibility}}" />
+                                                                    <ContentControl Style="{StaticResource SettingsChipAmber}" Content="{Binding BadgeLabel}" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                                                    Visibility="{Binding BadgeLabel, Converter={StaticResource StringToVisibility}}" />
+                                                                </WrapPanel>
+                                                                <TextBlock Style="{StaticResource ModelRowDescription}" Text="{Binding Description}" />
+                                                            </StackPanel>
+                                                            <TextBlock Grid.Column="2" Style="{StaticResource ModelRowSize}" Text="{Binding SizeLabel}" />
+                                                            <ContentControl Grid.Column="4" Style="{StaticResource InstalledStateChip}" />
+                                                            <StackPanel Grid.Column="4" VerticalAlignment="Center"
+                                                                        Visibility="{Binding IsDownloading, Converter={StaticResource BooleanToVisibility}}">
+                                                                <ProgressBar Height="6" Minimum="0" Maximum="1" Value="{Binding DownloadProgress, Mode=OneWay}"
+                                                                             AutomationProperties.Name="Download progress" />
+                                                                <TextBlock Style="{StaticResource ModelRowPercent}"
+                                                                           Text="{Binding DownloadProgress, Converter={StaticResource FractionToPercent}}" />
+                                                            </StackPanel>
+                                                            <StackPanel Grid.Column="6" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                                <Button Style="{StaticResource SettingsButton}" Content="Remove"
+                                                                        Visibility="{Binding IsInstalled, Converter={StaticResource BooleanToVisibility}}"
+                                                                        IsEnabled="{Binding DataContext.Transcription.IsBusy, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BooleanNot}}"
+                                                                        Command="{Binding DataContext.Transcription.DeleteModelRowCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                        CommandParameter="{Binding}"
+                                                                        AutomationProperties.Name="{Binding DisplayName, StringFormat=Remove {0}}" />
+                                                                <Button Style="{StaticResource SettingsPrimaryButton}" Content="Download"
+                                                                        Visibility="{Binding CanDownload, Converter={StaticResource BooleanToVisibility}}"
+                                                                        IsEnabled="{Binding DataContext.Transcription.IsBusy, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BooleanNot}}"
+                                                                        Command="{Binding DataContext.Transcription.DownloadModelRowCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                        CommandParameter="{Binding}"
+                                                                        AutomationProperties.Name="{Binding DisplayName, StringFormat=Download {0}}" />
+                                                                <Button Style="{StaticResource SettingsButton}" Content="Cancel"
+                                                                        Visibility="{Binding IsDownloading, Converter={StaticResource BooleanToVisibility}}"
+                                                                        Command="{Binding CancelDownloadCommand}"
+                                                                        AutomationProperties.Name="{Binding DisplayName, StringFormat=Cancel downloading {0}}" />
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <ctl:TrackedText Text="SPEAKER AND SILENCE MODELS" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,4" />
+
+                                        <!-- Speaker identification (sherpa-onnx) -->
+                                        <Border Style="{StaticResource ModelRowBorder}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="12" />
+                                                    <ColumnDefinition Width="90" />
+                                                    <ColumnDefinition Width="12" />
+                                                    <ColumnDefinition Width="120" />
+                                                    <ColumnDefinition Width="12" />
+                                                    <ColumnDefinition Width="190" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Style="{StaticResource ModelRowName}" Text="Speaker identification (sherpa-onnx)" />
+                                                    <TextBlock Style="{StaticResource ModelRowDescription}" Text="Groups the computer track into speakers, locally" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="2" Style="{StaticResource ModelRowSize}" Text="{Binding Transcription.SpeakerModelsSizeLabel}" />
+                                                <ContentControl Grid.Column="4" AutomationProperties.Name="Speaker model state">
+                                                    <ContentControl.Style>
+                                                        <Style TargetType="ContentControl" BasedOn="{StaticResource SettingsChipNeutral}">
+                                                            <Setter Property="HorizontalAlignment" Value="Stretch" />
+                                                            <Setter Property="Content" Value="Not installed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Transcription.AreSpeakerModelsInstalled}" Value="True">
+                                                                    <Setter Property="Content" Value="Installed" />
+                                                                    <Setter Property="Background" Value="{DynamicResource ChipSuccessBrush}" />
+                                                                    <Setter Property="Foreground" Value="{DynamicResource ChipSuccessTextBrush}" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Transcription.IsDownloadingSpeakerModels}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </ContentControl.Style>
+                                                </ContentControl>
+                                                <StackPanel Grid.Column="4" VerticalAlignment="Center"
+                                                            Visibility="{Binding Transcription.IsDownloadingSpeakerModels, Converter={StaticResource BooleanToVisibility}}">
+                                                    <ProgressBar Height="6" Minimum="0" Maximum="1" Value="{Binding Transcription.ProgressValue, Mode=OneWay}"
+                                                                 AutomationProperties.Name="Speaker model download progress" />
+                                                    <TextBlock Style="{StaticResource ModelRowPercent}"
+                                                               Text="{Binding Transcription.ProgressValue, Converter={StaticResource FractionToPercent}}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="6" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <Button Style="{StaticResource SettingsButton}" Content="Remove"
+                                                            Visibility="{Binding Transcription.AreSpeakerModelsInstalled, Converter={StaticResource BooleanToVisibility}}"
+                                                            Command="{Binding Transcription.RemoveSpeakerModelsCommand}"
+                                                            IsEnabled="{Binding Transcription.CanRemoveSpeakerModels}"
+                                                            AutomationProperties.Name="Remove speaker models" />
+                                                    <Button Content="Download" Command="{Binding Transcription.DownloadSpeakerModelsCommand}"
+                                                            IsEnabled="{Binding Transcription.CanDownloadSpeakerModels}"
+                                                            AutomationProperties.Name="Download speaker models">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsPrimaryButton}">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Transcription.AreSpeakerModelsInstalled}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding Transcription.IsDownloadingSpeakerModels}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
+                                                    <Button Style="{StaticResource SettingsButton}" Content="Cancel"
+                                                            Visibility="{Binding Transcription.IsDownloadingSpeakerModels, Converter={StaticResource BooleanToVisibility}}"
+                                                            Command="{Binding Transcription.CancelCommand}"
+                                                            AutomationProperties.Name="Cancel speaker model download" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+
+                                        <!-- Silence detection (Silero VAD) -->
+                                        <Border Style="{StaticResource ModelRowBorder}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="12" />
+                                                    <ColumnDefinition Width="90" />
+                                                    <ColumnDefinition Width="12" />
+                                                    <ColumnDefinition Width="120" />
+                                                    <ColumnDefinition Width="12" />
+                                                    <ColumnDefinition Width="190" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Style="{StaticResource ModelRowName}" Text="Silence detection (Silero VAD)"
+                                                               ToolTip="Skips silent stretches before Whisper runs and drops repeated or silence-only lines. Always on once the model is installed." />
+                                                    <TextBlock Style="{StaticResource ModelRowDescription}" Text="When installed, silence is skipped and filler lines are cleaned" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="2" Style="{StaticResource ModelRowSize}" Text="{Binding Transcription.SpeechModelSizeLabel}" />
+                                                <ContentControl Grid.Column="4" AutomationProperties.Name="Silence detection model state">
+                                                    <ContentControl.Style>
+                                                        <Style TargetType="ContentControl" BasedOn="{StaticResource SettingsChipNeutral}">
+                                                            <Setter Property="HorizontalAlignment" Value="Stretch" />
+                                                            <Setter Property="Content" Value="Not installed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Transcription.IsSpeechModelInstalled}" Value="True">
+                                                                    <Setter Property="Content" Value="Installed" />
+                                                                    <Setter Property="Background" Value="{DynamicResource ChipSuccessBrush}" />
+                                                                    <Setter Property="Foreground" Value="{DynamicResource ChipSuccessTextBrush}" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Transcription.IsDownloadingSpeechModel}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </ContentControl.Style>
+                                                </ContentControl>
+                                                <StackPanel Grid.Column="4" VerticalAlignment="Center"
+                                                            Visibility="{Binding Transcription.IsDownloadingSpeechModel, Converter={StaticResource BooleanToVisibility}}">
+                                                    <ProgressBar Height="6" Minimum="0" Maximum="1" Value="{Binding Transcription.ProgressValue, Mode=OneWay}"
+                                                                 AutomationProperties.Name="Silence detection model download progress" />
+                                                    <TextBlock Style="{StaticResource ModelRowPercent}"
+                                                               Text="{Binding Transcription.ProgressValue, Converter={StaticResource FractionToPercent}}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="6" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <Button Style="{StaticResource SettingsButton}" Content="Remove"
+                                                            Visibility="{Binding Transcription.IsSpeechModelInstalled, Converter={StaticResource BooleanToVisibility}}"
+                                                            Command="{Binding Transcription.RemoveSpeechModelCommand}"
+                                                            IsEnabled="{Binding Transcription.CanRemoveSpeechModel}"
+                                                            AutomationProperties.Name="Remove silence detection model" />
+                                                    <Button Content="Download" Command="{Binding Transcription.DownloadSpeechModelCommand}"
+                                                            IsEnabled="{Binding Transcription.CanDownloadSpeechModel}"
+                                                            AutomationProperties.Name="Download silence detection model">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsPrimaryButton}">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Transcription.IsSpeechModelInstalled}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding Transcription.IsDownloadingSpeechModel}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
+                                                    <Button Style="{StaticResource SettingsButton}" Content="Cancel"
+                                                            Visibility="{Binding Transcription.IsDownloadingSpeechModel, Converter={StaticResource BooleanToVisibility}}"
+                                                            Command="{Binding Transcription.CancelCommand}"
+                                                            AutomationProperties.Name="Cancel silence detection model download" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- A failed download is reported here (the status text itself lives in the row's state). -->
+                                <TextBlock Text="{Binding Transcription.ErrorMessage}" FontSize="12" TextWrapping="Wrap" Margin="2,0,0,14"
+                                           Foreground="{DynamicResource DangerTextBrush}"
+                                           Visibility="{Binding Transcription.ErrorMessage, Converter={StaticResource StringToVisibility}}" />
+                            </StackPanel>
+
+                            <!-- Acceleration -->
+                            <StackPanel Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Acceleration}">
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,14">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <ctl:TrackedText Text="ACCELERATION" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" VerticalAlignment="Center" />
+                                            <ContentControl Grid.Column="1" Style="{StaticResource SettingsChipAccent}" Content="{Binding AccelerationChipText}"
+                                                            AutomationProperties.Name="Active compute backend"
+                                                            ToolTip="The backend Whisper will use for the next transcription" />
+                                        </Grid>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="14" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="14" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel>
+                                                <TextBlock Text="Compute backend" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,0,0,5" />
+                                                <ComboBox Style="{StaticResource CompactComboBox}" ItemsSource="{Binding ComputeBackends}"
+                                                          SelectedItem="{Binding SelectedComputeBackend}"
+                                                          AutomationProperties.Name="Transcription compute backend" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="GPU device index" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,0,0,5" />
+                                                <TextBox Style="{StaticResource CompactTextBox}" FontSize="13" Typography.NumeralAlignment="Tabular"
+                                                         Text="{Binding Transcription.GpuDeviceIndex, UpdateSourceTrigger=PropertyChanged}"
+                                                         AutomationProperties.Name="GPU device index" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="4">
+                                                <TextBlock Text="Threads (0 = automatic)" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,0,0,5" />
+                                                <TextBox Style="{StaticResource CompactTextBox}" FontSize="13" Typography.NumeralAlignment="Tabular"
+                                                         Text="{Binding Transcription.ThreadCount, UpdateSourceTrigger=PropertyChanged}"
+                                                         AutomationProperties.Name="Transcription thread count"
+                                                         ToolTip="Transcription and speaker-identification threads. Also controls how many speaker-identification chunks run in parallel." />
+                                            </StackPanel>
+                                        </Grid>
+                                        <CheckBox Style="{StaticResource ToggleSwitch}" Content="Flash attention" FontSize="12.5" Margin="0,18,0,0"
+                                                  IsChecked="{Binding Transcription.UseFlashAttention}" />
+                                        <TextBlock Text="{Binding BackendRestartNotice}" FontSize="12" Foreground="{DynamicResource AccentBrush}"
+                                                   Margin="0,14,0,0" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding AccelerationStatusText}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}"
+                                                   Margin="0,4,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <ctl:TrackedText Text="NVIDIA CUDA 13" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,4" />
+                                        <Border Style="{StaticResource ModelRowBorder}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="12" />
+                                                    <ColumnDefinition Width="120" />
+                                                    <ColumnDefinition Width="12" />
+                                                    <ColumnDefinition Width="190" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Style="{StaticResource ModelRowName}" Text="CUDA 13 runtime pack (NVIDIA)" />
+                                                    <TextBlock Style="{StaticResource ModelRowDescription}" Text="{Binding CudaPackStatusText}" />
+                                                </StackPanel>
+                                                <ContentControl Grid.Column="2" AutomationProperties.Name="CUDA runtime pack state">
+                                                    <ContentControl.Style>
+                                                        <Style TargetType="ContentControl" BasedOn="{StaticResource SettingsChipNeutral}">
+                                                            <Setter Property="HorizontalAlignment" Value="Stretch" />
+                                                            <Setter Property="Content" Value="Not installed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsCudaPackInstalled}" Value="True">
+                                                                    <Setter Property="Content" Value="Installed" />
+                                                                    <Setter Property="Background" Value="{DynamicResource ChipSuccessBrush}" />
+                                                                    <Setter Property="Foreground" Value="{DynamicResource ChipSuccessTextBrush}" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding IsCudaPackBusy}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </ContentControl.Style>
+                                                </ContentControl>
+                                                <StackPanel Grid.Column="2" VerticalAlignment="Center"
+                                                            Visibility="{Binding IsCudaPackBusy, Converter={StaticResource BooleanToVisibility}}">
+                                                    <ProgressBar Height="6" Minimum="0" Maximum="1" Value="{Binding CudaPackProgress, Mode=OneWay}"
+                                                                 AutomationProperties.Name="CUDA runtime pack progress" />
+                                                    <TextBlock Style="{StaticResource ModelRowPercent}"
+                                                               Text="{Binding CudaPackProgress, Converter={StaticResource FractionToPercent}}" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="4" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <Button Style="{StaticResource SettingsButton}" Content="Remove"
+                                                            Visibility="{Binding CanRemoveCudaPack, Converter={StaticResource BooleanToVisibility}}"
+                                                            Command="{Binding RemoveCudaPackCommand}"
+                                                            AutomationProperties.Name="Remove CUDA runtime pack" />
+                                                    <Button Style="{StaticResource SettingsPrimaryButton}" Content="Download pack"
+                                                            Visibility="{Binding CanDownloadCudaPack, Converter={StaticResource BooleanToVisibility}}"
+                                                            Command="{Binding DownloadCudaPackCommand}"
+                                                            AutomationProperties.Name="Download CUDA runtime pack" />
+                                                    <Button Style="{StaticResource SettingsButton}" Content="Cancel"
+                                                            Visibility="{Binding IsCudaPackBusy, Converter={StaticResource BooleanToVisibility}}"
+                                                            Command="{Binding CancelCudaPackDownloadCommand}"
+                                                            AutomationProperties.Name="Cancel CUDA runtime pack download" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- Updates -->
+                            <StackPanel Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Updates}">
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <ctl:TrackedText Text="UPDATE SOURCE" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" VerticalAlignment="Center" />
+                                            <ContentControl Grid.Column="1" AutomationProperties.Name="Update token state">
+                                                <ContentControl.Style>
+                                                    <Style TargetType="ContentControl" BasedOn="{StaticResource SettingsChipNeutral}">
+                                                        <Setter Property="Content" Value="No token saved" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasSavedUpdateToken}" Value="True">
+                                                                <Setter Property="Content" Value="Token saved" />
+                                                                <Setter Property="Background" Value="{DynamicResource ChipSuccessBrush}" />
+                                                                <Setter Property="Foreground" Value="{DynamicResource ChipSuccessTextBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </ContentControl.Style>
+                                            </ContentControl>
+                                        </Grid>
+                                        <TextBlock Text="{Binding AppVersion, StringFormat=Current version: {0}}" FontWeight="SemiBold" FontSize="13.5"
+                                                   Typography.NumeralAlignment="Tabular" />
+                                        <TextBlock Text="Updates come from the private WhisperDesk GitHub repository. The token needs read access only to this repository."
+                                                   FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                        <TextBlock Text="GitHub token" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,16,0,5" />
+                                        <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <StackPanel>
-                                                <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" />
-                                                    <TextBlock Text="{Binding SizeLabel, StringFormat= · {0}}"
-                                                               Foreground="{DynamicResource SecondaryTextBrush}" />
-                                                </StackPanel>
-                                                <TextBlock Text="{Binding Description}" Foreground="{DynamicResource SecondaryTextBrush}" />
-                                                <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Text="{Binding StateLabel}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" />
-                                                    <TextBlock Text="{Binding BadgeLabel, StringFormat= · {0}}" FontSize="11" Foreground="{DynamicResource NoticeBrush}" />
-                                                    <TextBlock Text="{Binding RecommendationLabel, StringFormat= · {0}}" FontSize="11"
-                                                               Foreground="{DynamicResource AccentBrush}" />
-                                                </StackPanel>
-                                            </StackPanel>
-                                            <Button Grid.Column="1" Content="Download" Margin="12,0,0,0" IsEnabled="{Binding CanDownload}"
-                                                    Command="{Binding DataContext.Transcription.DownloadModelRowCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}" />
-                                            <Button Grid.Column="2" Content="Remove" Margin="8,0,0,0" IsEnabled="{Binding CanRemove}"
-                                                    Command="{Binding DataContext.Transcription.DeleteModelRowCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}" />
+                                            <PasswordBox x:Name="UpdateTokenPasswordBox" Style="{StaticResource CompactPasswordBox}"
+                                                         AutomationProperties.Name="GitHub update token" />
+                                            <Button Grid.Column="1" Style="{StaticResource SettingsButton}" Content="Save" Margin="8,0,0,0"
+                                                    Click="OnSaveUpdateTokenClick"
+                                                    AutomationProperties.Name="Save GitHub update token" />
+                                            <Button Grid.Column="2" Style="{StaticResource SettingsButton}" Content="Clear" Margin="8,0,0,0"
+                                                    Click="OnClearUpdateTokenClick"
+                                                    AutomationProperties.Name="Clear GitHub update token" />
                                         </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-
-                            <!--
-                                The optional speaker-identification and silence-detection models. They used to live on the
-                                recording sheet's transcription card; stage E redraws this card as the mock's model rows.
-                            -->
-                            <Border Background="{DynamicResource BorderBrush}" Height="1" Margin="0,10,0,0" />
-                            <Grid Margin="0,12,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Text="Speaker identification (sherpa-onnx)" FontWeight="SemiBold" />
-                                    <TextBlock Text="{Binding Transcription.SpeakerModelsStateLabel}" FontSize="11.5"
-                                               Foreground="{DynamicResource SecondaryTextBrush}" />
-                                </StackPanel>
-                                <Button Grid.Column="1" Content="Download" Margin="12,0,0,0"
-                                        Command="{Binding Transcription.DownloadSpeakerModelsCommand}"
-                                        IsEnabled="{Binding Transcription.CanDownloadSpeakerModels}"
-                                        AutomationProperties.Name="Download speaker models" />
-                                <Button Grid.Column="2" Content="Remove" Margin="8,0,0,0"
-                                        Command="{Binding Transcription.RemoveSpeakerModelsCommand}"
-                                        IsEnabled="{Binding Transcription.CanRemoveSpeakerModels}"
-                                        AutomationProperties.Name="Remove speaker models" />
-                            </Grid>
-                            <Grid Margin="0,12,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Text="Silence detection (Silero VAD)" FontWeight="SemiBold"
-                                               ToolTip="Skips silent stretches before Whisper runs and drops repeated or silence-only lines. Always on once the model is installed." />
-                                    <TextBlock Text="{Binding Transcription.SpeechModelStateLabel}" FontSize="11.5"
-                                               Foreground="{DynamicResource SecondaryTextBrush}" />
-                                </StackPanel>
-                                <Button Grid.Column="1" Content="Download" Margin="12,0,0,0"
-                                        Command="{Binding Transcription.DownloadSpeechModelCommand}"
-                                        IsEnabled="{Binding Transcription.CanDownloadSpeechModel}"
-                                        AutomationProperties.Name="Download silence detection model" />
-                                <Button Grid.Column="2" Content="Remove" Margin="8,0,0,0"
-                                        Command="{Binding Transcription.RemoveSpeechModelCommand}"
-                                        IsEnabled="{Binding Transcription.CanRemoveSpeechModel}"
-                                        AutomationProperties.Name="Remove silence detection model" />
-                            </Grid>
-
-                            <!-- A download started here is cancellable here. -->
-                            <Grid Margin="0,14,0,0" Visibility="{Binding Transcription.IsDownloading, Converter={StaticResource BooleanToVisibility}}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center">
-                                    <ProgressBar Height="6" Minimum="0" Maximum="1" Value="{Binding Transcription.ProgressValue}"
-                                                 IsIndeterminate="{Binding Transcription.IsProgressIndeterminate}"
-                                                 AutomationProperties.Name="Download progress" />
-                                    <TextBlock Text="{Binding Transcription.StatusMessage}" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"
-                                               Foreground="{DynamicResource SecondaryTextBrush}" />
-                                </StackPanel>
-                                <Button Grid.Column="1" Content="Cancel" Margin="16,0,0,0"
-                                        Command="{Binding Transcription.CancelCommand}" IsEnabled="{Binding Transcription.CanCancel}"
-                                        AutomationProperties.Name="Cancel download" />
-                            </Grid>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Updates}" Style="{StaticResource Card}" Margin="0">
-                        <StackPanel>
-                            <ctl:TrackedText Text="UPDATES" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,9" />
-                            <TextBlock Text="{Binding AppVersion, StringFormat=Current version: {0}}" FontWeight="SemiBold" />
-                            <TextBlock Text="Updates come from the private WhisperDesk GitHub repository. The token needs read access only to this repository."
-                                       Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
-                            <TextBlock Text="GitHub token" Style="{StaticResource SectionLabel}" Margin="0,14,0,0" />
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <PasswordBox x:Name="UpdateTokenPasswordBox"
-                                             AutomationProperties.Name="GitHub update token" />
-                                <Button Grid.Column="1" Content="Save" Margin="8,0,0,0"
-                                        Click="OnSaveUpdateTokenClick"
-                                        AutomationProperties.Name="Save GitHub update token" />
-                                <Button Grid.Column="2" Content="Clear" Margin="8,0,0,0"
-                                        Click="OnClearUpdateTokenClick"
-                                        AutomationProperties.Name="Clear GitHub update token" />
-                            </Grid>
-                            <TextBlock Text="{Binding HasSavedUpdateToken, StringFormat=Token saved: {0}}" FontSize="11"
-                                       Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4,0,0" />
-                            <CheckBox Content="Include prerelease updates" IsChecked="{Binding IncludePrereleaseUpdates}"
-                                      Margin="0,14,0,0" />
-                            <CheckBox Content="Check for updates on startup" IsChecked="{Binding CheckForUpdatesOnStartup}"
-                                      Margin="0,8,0,0" ToolTip="Off by default; enabling it allows a GitHub request when WhisperDesk starts." />
-                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                                <Button Content="Check for updates" Command="{Binding CheckForUpdatesCommand}"
-                                        IsEnabled="{Binding CanCheckForUpdates}"
-                                        AutomationProperties.Name="Check for WhisperDesk updates" />
-                                <Button Content="Download and install" Command="{Binding DownloadAndInstallUpdateCommand}"
-                                        IsEnabled="{Binding CanDownloadAndInstallUpdate}" Margin="8,0,0,0"
-                                        AutomationProperties.Name="Download and install WhisperDesk update" />
-                            </StackPanel>
-                            <TextBlock Text="{Binding UpdateStatusText}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                       TextWrapping="Wrap" Margin="0,10,0,0" />
-                            <StackPanel Margin="0,10,0,0" Visibility="{Binding IsUpdateBusy, Converter={StaticResource BooleanToVisibility}}">
-                                <ProgressBar Value="{Binding UpdateProgress}" Minimum="0" Maximum="1"
-                                             IsIndeterminate="{Binding IsUpdateProgressIndeterminate}" />
-                                <Button Content="Cancel" HorizontalAlignment="Right" Margin="0,10,0,0"
-                                        Command="{Binding CancelUpdateDownloadCommand}"
-                                        AutomationProperties.Name="Cancel update download" />
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Library}" Style="{StaticResource Card}" Margin="0">
-                        <StackPanel>
-                            <ctl:TrackedText Text="LIBRARY" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,9" />
-                            <TextBlock Text="Default sort order" Style="{StaticResource SectionLabel}" />
-                            <ComboBox ItemsSource="{Binding SortOrders}" DisplayMemberPath="DisplayName" MinWidth="200"
-                                      HorizontalAlignment="Left" SelectedValuePath="Order" SelectedValue="{Binding LibrarySortOrder}"
-                                      AutomationProperties.Name="Default library sort order" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Display}" Style="{StaticResource Card}" Margin="0">
-                        <StackPanel>
-                            <ctl:TrackedText Text="DISPLAY" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,9" />
-
-                            <TextBlock Text="Theme" Style="{StaticResource SectionLabel}" Margin="0,0,0,2" />
-                            <StackPanel Orientation="Horizontal">
-                                <RadioButton Content="Follow Windows" GroupName="AppTheme" Margin="0,7,20,0"
-                                             IsChecked="{Binding ThemeSetting, Converter={StaticResource StringEquals}, ConverterParameter=System}"
-                                             AutomationProperties.Name="Follow the Windows app theme"
-                                             ToolTip="Match the light or dark setting Windows is using" />
-                                <RadioButton Content="Light" GroupName="AppTheme" Margin="0,7,20,0"
-                                             IsChecked="{Binding ThemeSetting, Converter={StaticResource StringEquals}, ConverterParameter=Light}"
-                                             AutomationProperties.Name="Light theme" />
-                                <RadioButton Content="Dark" GroupName="AppTheme" Margin="0,7,0,0"
-                                             IsChecked="{Binding ThemeSetting, Converter={StaticResource StringEquals}, ConverterParameter=Dark}"
-                                             AutomationProperties.Name="Dark theme" />
+                                        <TextBlock Text="{Binding HasSavedUpdateToken, StringFormat=Token saved: {0}}" FontSize="11"
+                                                   Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,5,0,0" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <ctl:TrackedText Text="UPDATE CHECKS" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,14" />
+                                        <CheckBox Style="{StaticResource ToggleSwitch}" Content="Include prerelease updates" FontSize="12.5"
+                                                  IsChecked="{Binding IncludePrereleaseUpdates}" />
+                                        <CheckBox Style="{StaticResource ToggleSwitch}" Content="Check for updates on startup" FontSize="12.5" Margin="0,12,0,0"
+                                                  IsChecked="{Binding CheckForUpdatesOnStartup}"
+                                                  ToolTip="Off by default; enabling it allows a GitHub request when WhisperDesk starts." />
+                                        <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+                                            <Button Style="{StaticResource SettingsButton}" Content="Check for updates"
+                                                    Command="{Binding CheckForUpdatesCommand}" IsEnabled="{Binding CanCheckForUpdates}"
+                                                    AutomationProperties.Name="Check for WhisperDesk updates" />
+                                            <Button Style="{StaticResource SettingsPrimaryButton}" Content="Download and install" Margin="8,0,0,0"
+                                                    Command="{Binding DownloadAndInstallUpdateCommand}" IsEnabled="{Binding CanDownloadAndInstallUpdate}"
+                                                    AutomationProperties.Name="Download and install WhisperDesk update" />
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding UpdateStatusText}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}"
+                                                   TextWrapping="Wrap" Margin="0,12,0,0" />
+                                        <Grid Margin="0,12,0,0" Visibility="{Binding IsUpdateBusy, Converter={StaticResource BooleanToVisibility}}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <ProgressBar Height="6" Value="{Binding UpdateProgress, Mode=OneWay}" Minimum="0" Maximum="1"
+                                                         IsIndeterminate="{Binding IsUpdateProgressIndeterminate}" VerticalAlignment="Center" />
+                                            <Button Grid.Column="1" Style="{StaticResource SettingsButton}" Content="Cancel" Margin="16,0,0,0"
+                                                    Command="{Binding CancelUpdateDownloadCommand}"
+                                                    AutomationProperties.Name="Cancel update download" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
 
-                            <TextBlock Text="Export" Style="{StaticResource SectionLabel}" Margin="0,18,0,2" />
-                            <TextBlock Text="Default transcript format" Style="{StaticResource SectionLabel}" />
-                            <ComboBox ItemsSource="{Binding Transcription.ExportFormats}" ItemTemplate="{StaticResource ExportFormatItemTemplate}" SelectedItem="{Binding Transcription.SelectedExportFormat}"
-                                      MinWidth="200" HorizontalAlignment="Left" AutomationProperties.Name="Default transcript export format" />
-                            <TextBlock Text="Default transcript view" Style="{StaticResource SectionLabel}" Margin="0,14,0,7" />
-                            <StackPanel Orientation="Horizontal">
-                                <RadioButton Content="Speakers" GroupName="DefaultTranscriptView" VerticalAlignment="Center"
-                                             IsChecked="{Binding Transcription.IsSpeakerView}"
-                                             AutomationProperties.Name="Default transcript view: Speakers" />
-                                <RadioButton Content="Segments" GroupName="DefaultTranscriptView" VerticalAlignment="Center" Margin="14,0,0,0"
-                                             IsChecked="{Binding Transcription.IsSpeakerView, Converter={StaticResource BooleanNot}}"
-                                             AutomationProperties.Name="Default transcript view: Segments" />
+                            <!-- Reliability -->
+                            <StackPanel Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Reliability}">
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <ctl:TrackedText Text="RECOVERY" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,14" />
+                                        <CheckBox Style="{StaticResource ToggleSwitch}" Content="Recover interrupted recordings on startup" FontSize="12.5"
+                                                  IsChecked="{Binding RecoverInterruptedRecordings}"
+                                                  ToolTip="Repairs and finalizes recordings left behind by a crash the next time WhisperDesk starts." />
+                                        <TextBlock Text="Repairs and finalises recordings left behind by a crash or power loss the next time WhisperDesk starts."
+                                                   FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="48,4,0,0" />
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
-                            <CheckBox Content="Identify speakers by default" IsChecked="{Binding Transcription.IdentifySpeakers}"
-                                      Margin="0,14,0,0"
-                                      ToolTip="Runs local sherpa-onnx speaker clustering after Whisper when speaker models are installed." />
-                            <TextBlock Text="Speaker match sensitivity (0.3-0.9, lower = more speakers)"
-                                       Style="{StaticResource SectionLabel}" Margin="0,14,0,7" />
-                            <TextBox Text="{Binding Transcription.SpeakerMatchThreshold, UpdateSourceTrigger=PropertyChanged}"
-                                     MinWidth="120" HorizontalAlignment="Left"
-                                     AutomationProperties.Name="Speaker match sensitivity"
-                                     ToolTip="Only applies when the speaker count is Auto. Lower values merge more aggressively into fewer speakers." />
-                        </StackPanel>
-                    </Border>
 
-                    <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Reliability}" Style="{StaticResource Card}" Margin="0">
-                        <StackPanel>
-                            <ctl:TrackedText Text="RELIABILITY" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,9" />
-                            <CheckBox Content="Recover interrupted recordings on startup"
-                                      IsChecked="{Binding RecoverInterruptedRecordings}"
-                                      ToolTip="Repairs and finalizes recordings left behind by a crash the next time WhisperDesk starts." />
-                        </StackPanel>
-                    </Border>
+                            <!-- Storage and diagnostics: the folder rows use the model-row grid. -->
+                            <StackPanel Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Storage}">
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <ctl:TrackedText Text="FOLDERS" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,4" />
+                                        <Border Style="{StaticResource ModelRowBorder}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="12" />
+                                                    <ColumnDefinition Width="190" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Style="{StaticResource ModelRowName}" Text="Recordings" />
+                                                    <TextBlock Style="{StaticResource ModelRowDescription}" Text="{Binding RecordingsPath}" TextWrapping="NoWrap"
+                                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding RecordingsPath}" Typography.NumeralAlignment="Tabular" />
+                                                </StackPanel>
+                                                <Button Grid.Column="2" Style="{StaticResource SettingsButton}" Content="Open folder" HorizontalAlignment="Right"
+                                                        Command="{Binding OpenRecordingsFolderCommand}" AutomationProperties.Name="Open recordings folder" />
+                                            </Grid>
+                                        </Border>
+                                        <Border Style="{StaticResource ModelRowBorder}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="12" />
+                                                    <ColumnDefinition Width="190" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Style="{StaticResource ModelRowName}" Text="Models" />
+                                                    <TextBlock Style="{StaticResource ModelRowDescription}" Text="{Binding ModelsPath}" TextWrapping="NoWrap"
+                                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding ModelsPath}" Typography.NumeralAlignment="Tabular" />
+                                                </StackPanel>
+                                                <Button Grid.Column="2" Style="{StaticResource SettingsButton}" Content="Open folder" HorizontalAlignment="Right"
+                                                        Command="{Binding OpenModelsFolderCommand}" AutomationProperties.Name="Open models folder" />
+                                            </Grid>
+                                        </Border>
+                                        <Border Style="{StaticResource ModelRowBorder}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="12" />
+                                                    <ColumnDefinition Width="190" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Style="{StaticResource ModelRowName}" Text="Logs" />
+                                                    <TextBlock Style="{StaticResource ModelRowDescription}" Text="{Binding LogsPath}" TextWrapping="NoWrap"
+                                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding LogsPath}" Typography.NumeralAlignment="Tabular" />
+                                                </StackPanel>
+                                                <Button Grid.Column="2" Style="{StaticResource SettingsButton}" Content="Open folder" HorizontalAlignment="Right"
+                                                        Command="{Binding OpenLogsFolderCommand}" AutomationProperties.Name="Open logs folder" />
+                                            </Grid>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <ctl:TrackedText Text="DIAGNOSTICS" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,10" />
+                                        <TextBlock Text="{Binding LogRetentionText}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}"
+                                                   TextWrapping="Wrap" />
+                                        <Button Style="{StaticResource SettingsButton}" Content="Copy diagnostics" Command="{Binding CopyDiagnosticsCommand}"
+                                                HorizontalAlignment="Left" Margin="0,14,0,0"
+                                                AutomationProperties.Name="Copy diagnostics to clipboard" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
 
-                    <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Storage}" Style="{StaticResource Card}" Margin="0">
-                        <StackPanel>
-                            <ctl:TrackedText Text="STORAGE &amp; DIAGNOSTICS" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,9" />
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="Recordings" FontWeight="SemiBold" />
-                                    <TextBlock Text="{Binding RecordingsPath}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"
-                                               TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
-                                <Button Grid.Column="1" Content="Open folder" Command="{Binding OpenRecordingsFolderCommand}"
-                                        Margin="12,0,0,0" AutomationProperties.Name="Open recordings folder" />
-                            </Grid>
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="Models" FontWeight="SemiBold" />
-                                    <TextBlock Text="{Binding ModelsPath}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"
-                                               TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
-                                <Button Grid.Column="1" Content="Open folder" Command="{Binding OpenModelsFolderCommand}"
-                                        Margin="12,0,0,0" AutomationProperties.Name="Open models folder" />
-                            </Grid>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="Logs" FontWeight="SemiBold" />
-                                    <TextBlock Text="{Binding LogsPath}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"
-                                               TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
-                                <Button Grid.Column="1" Content="Open folder" Command="{Binding OpenLogsFolderCommand}"
-                                        Margin="12,0,0,0" AutomationProperties.Name="Open logs folder" />
-                            </Grid>
-                            <TextBlock Text="{Binding LogRetentionText}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"
-                                       Margin="0,12,0,0" TextWrapping="Wrap" />
-                            <Button Content="Copy diagnostics" Command="{Binding CopyDiagnosticsCommand}" HorizontalAlignment="Left"
-                                    Margin="0,14,0,0" AutomationProperties.Name="Copy diagnostics to clipboard" />
+                            <!-- About -->
+                            <StackPanel Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=About}">
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <ctl:TrackedText Text="WHISPERDESK" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,14" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="110" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <TextBlock Grid.Row="0" Text="Version" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,0,0,9" />
+                                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding AppVersion}" Margin="0,0,0,9" Typography.NumeralAlignment="Tabular" />
+                                            <TextBlock Grid.Row="1" Text="System" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,0,0,9" />
+                                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding OperatingSystemText}" Margin="0,0,0,9" TextWrapping="Wrap" />
+                                            <TextBlock Grid.Row="2" Text="Architecture" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,0,0,9" />
+                                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ArchitectureText}" Margin="0,0,0,9" />
+                                            <TextBlock Grid.Row="3" Text="Licence" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0" />
+                                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding LicenseStatusText}" TextWrapping="Wrap" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
                         </StackPanel>
-                    </Border>
+                    </ScrollViewer>
 
-                    <Border Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=About}" Style="{StaticResource Card}" Margin="0">
-                        <StackPanel>
-                            <ctl:TrackedText Text="ABOUT" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,9" />
-                            <TextBlock Text="WhisperDesk" FontWeight="SemiBold" FontSize="15" />
-                            <TextBlock Text="{Binding AppVersion, StringFormat=Version {0}}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                       Margin="0,4,0,0" />
-                            <TextBlock Text="{Binding OperatingSystemText}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,2,0,0"
-                                       TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding ArchitectureText, StringFormat=Architecture: {0}}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                       Margin="0,2,0,0" />
-                            <TextBlock Text="{Binding LicenseStatusText}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,10,0,0"
-                                       TextWrapping="Wrap" />
-                        </StackPanel>
+                    <Border Grid.Row="2" BorderBrush="{DynamicResource SubtleBorderBrush}" BorderThickness="0,1,0,0" Padding="30,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding SettingsFooterNote}" FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource FaintTextBrush}" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="16,0,0,0"
+                                        Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Models}">
+                                <Button Style="{StaticResource SettingsButton}" Content="Open models folder" Command="{Binding OpenModelsFolderCommand}"
+                                        AutomationProperties.Name="Open models folder" ToolTip="Show the downloaded models in Explorer" />
+                                <Button Style="{StaticResource SettingsButton}" Content="Copy diagnostics" Command="{Binding CopyDiagnosticsCommand}" Margin="8,0,0,0"
+                                        AutomationProperties.Name="Copy diagnostics to clipboard" ToolTip="Copy version and system details to the clipboard" />
+                            </StackPanel>
+                        </Grid>
                     </Border>
-                        </StackPanel>
-                    </Grid>
-                </StackPanel>
+                </Grid>
             </Grid>
-        </ScrollViewer>
+
 
         <!--
             Completed recording, Recording tab (mock 3): the player card with the waveform, the tags row, the
@@ -1286,7 +1667,7 @@
                                                 Value="{Binding SpeakerMatchThreshold, Mode=TwoWay}"
                                                 IsEnabled="{Binding CanAdjustMatchSensitivity}"
                                                 AutomationProperties.Name="Speaker match sensitivity"
-                                                ToolTip="Higher values split speakers more readily. Used only when the speaker count is Auto." />
+                                                ToolTip="Lower values find more speakers. Used only when the speaker count is Auto." />
                                     </Grid>
                                 </StackPanel>
                             </Grid>
@@ -2212,7 +2593,7 @@
                                         Value="{Binding SpeakerMatchThreshold, Mode=TwoWay}"
                                         IsEnabled="{Binding CanAdjustMatchSensitivity}"
                                         AutomationProperties.Name="Speaker match sensitivity"
-                                        ToolTip="Higher values split speakers more readily. Used only when the speaker count is Auto." />
+                                        ToolTip="Lower values find more speakers. Used only when the speaker count is Auto." />
                                 <Button Content="Identify speakers again" Margin="0,8,0,0"
                                         Command="{Binding ReidentifySpeakersCommand}"
                                         AutomationProperties.Name="Identify speakers again"

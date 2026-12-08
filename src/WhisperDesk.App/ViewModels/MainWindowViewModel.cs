@@ -246,6 +246,18 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public string BackendRestartNotice => "Backend changes take effect after restarting WhisperDesk.";
 
+    /// <summary>Settings section title, one-line description and footer note (mock 5), following <see cref="SettingsSection"/>.</summary>
+    public string SettingsSectionTitle => SettingsText.Title(SettingsSection);
+
+    public string SettingsSectionDescription => SettingsText.Description(SettingsSection);
+
+    public string SettingsFooterNote => SettingsText.FooterNote(SettingsSection);
+
+    /// <summary>The Acceleration card's chip: the backend Whisper will use, with the GPU device index ("Vulkan · device 0").</summary>
+    public string AccelerationChipText => SettingsText.AccelerationChip(activeBackend, Transcription.GpuDeviceIndex);
+
+    private ComputeBackend activeBackend = ComputeBackend.Auto;
+
     public bool CanDownloadCudaPack => !IsCudaPackInstalled && !IsCudaPackBusy;
 
     public bool CanRemoveCudaPack => IsCudaPackInstalled && !IsCudaPackBusy;
@@ -758,6 +770,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private void RefreshAccelerationStatus()
     {
         var capabilities = accelerationManager.Probe();
+        activeBackend = capabilities.SelectedBackend;
+        OnPropertyChanged(nameof(AccelerationChipText));
 
         IsCudaPackInstalled = accelerationPackManager.IsInstalled;
         if (!IsCudaPackBusy)
@@ -1775,6 +1789,14 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         NotifyDerivedProperties();
     }
 
+    partial void OnSettingsSectionChanged(SettingsSection value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(SettingsSectionTitle));
+        OnPropertyChanged(nameof(SettingsSectionDescription));
+        OnPropertyChanged(nameof(SettingsFooterNote));
+    }
+
     partial void OnSelectedComputeBackendChanged(ComputeBackend value)
     {
         _ = value;
@@ -1882,6 +1904,12 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void OnTranscriptionPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(TranscriptionViewModel.GpuDeviceIndex))
+        {
+            OnPropertyChanged(nameof(AccelerationChipText));
+            return;
+        }
+
         if (e.PropertyName == nameof(TranscriptionViewModel.IsBusy))
         {
             // Deleting the open recording must not race an in-flight transcription's file access.
