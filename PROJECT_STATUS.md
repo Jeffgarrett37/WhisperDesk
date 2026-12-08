@@ -1070,6 +1070,37 @@ absence of the jump were never viewed by the assistant, which cannot see the GUI
 NOT RUN**. The headless window test exercises layout and scrolling for real but is not a substitute
 for the owner watching it.
 
+### MIT licence, third-party notices, new app icon (2026-12-08)
+
+The owner chose the MIT License on 2026-12-08 while weighing a public repository (the repository is
+still **private**; making it public is a separate owner step). Added `LICENSE` (MIT) and
+`THIRD-PARTY-NOTICES.txt` (every bundled package and native runtime, the downloadable models, and the
+full MIT and Apache-2.0 texts); both ship beside the executable (`LICENSE.txt`,
+`THIRD-PARTY-NOTICES.txt`, next to `Licenses\Inter-OFL.txt`) and so in the installer and portable ZIP.
+The Settings > About licence line now says MIT. `LicenseFilesTests` guards the files and their
+`Content` items. No dependency or model licence conflicts with MIT: all are MIT, Apache-2.0 or OFL.
+Before going public, the owner should know that 42 older commits carry a personal email address as
+author and that the updater docs assume a private releases feed (a public repo would let the
+updater drop its token).
+
+The application icon was redrawn to match the redesign: the title bar's app mark (four rounded
+level bars, two white and two soft violet) on a rounded `#5B50D6` tile, at 16, 20, 24, 32, 40, 48,
+64 and 256 px, with frames up to 48 px snapped to whole pixels. `tools/WhisperDesk.IconGenerator`
+draws it and gained `--preview <dir>` (each frame plus a magnified sheet on light and dark grounds).
+
+The leftover `work/0.6-device-fixes` branch and its `WhisperDesk-work` worktree were deleted (local
+and origin): it was a backport of main's device-switching commits onto `v0.6.0-beta.1`, never tagged,
+and its one unique commit only re-pointed the device row at the pre-redesign brushes.
+
+Validation (2026-12-08): Release x64 build 0 warnings, 0 errors; 853 tests passed, 0 failed, 0
+skipped on two consecutive runs. The first run had one failure,
+`PlaybackServiceTests.DeviceInvalidated_RebuildsPlayerOnCurrentDevice_KeepsPositionAndStaysPaused`,
+thrown from `TemporaryDirectory.Dispose` (temp-folder delete), which did not recur; treat it as a
+possible file-lock flake. Controlled startup/shutdown smoke test on the fresh Release exe: a live
+window titled `WhisperDesk`, `CloseMainWindow()`, exit code 0, no Error/Fatal log lines; the exe's
+embedded icon is the new violet tile, and `LICENSE.txt` / `THIRD-PARTY-NOTICES.txt` are in the output.
+**Not seen:** the icon on the owner's taskbar, Start menu and installer at real DPI scales.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -1097,7 +1128,7 @@ for the owner watching it.
 
 - Environment: Windows NT 10.0 build 26200, x64; .NET SDK 10.0.401.
 - Latest Release x64 solution build: 0 warnings, 0 errors (now also `-warnaserror` locally via `Directory.Build.props`).
-- Latest test run: 503 passed, 0 failed, 0 skipped (2026-12-05, after the transcript-follows-playback work; 459 on 2026-12-04 after the device-switching work, and the earlier history follows). Before that: 363 passed, 0 failed, 0 skipped (rerun 2026-11-25 after the transcript-editing /
+- Latest test run: 853 passed, 0 failed, 0 skipped (2026-12-08, after the MIT licence and icon change; one possible file-lock flake on an earlier run, see that section). Before that: 503 passed (2026-12-05, after the transcript-follows-playback work; 459 on 2026-12-04 after the device-switching work, and the earlier history follows). Before that: 363 passed, 0 failed, 0 skipped (rerun 2026-11-25 after the transcript-editing /
   find-and-replace feature; 339 before it, +24 - see that section above. Before that, 339 after the multi-channel capture
   fold-down fix; 320 before it, +19 - see that section above. Before that, 320 after checkpoint 10's silence
   detection/cleanup; 290 before it, +30 — see that section above for names. Before that, 290 passed

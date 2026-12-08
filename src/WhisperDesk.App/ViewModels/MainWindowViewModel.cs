@@ -574,7 +574,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     public string ArchitectureText => Environment.Is64BitProcess ? "x64" : "x86";
 
     public string LicenseStatusText =>
-        "All rights reserved. No open-source license has been granted for WhisperDesk.";
+        "MIT License. Third-party notices are in THIRD-PARTY-NOTICES.txt in the install folder.";
 
     public async Task InitializeAsync()
     {

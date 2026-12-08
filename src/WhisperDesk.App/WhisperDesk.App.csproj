@@ -13,6 +13,9 @@
     <!-- Inter (SIL OFL 1.1) is embedded; the licence text ships beside the executable and in the installer. -->
     <Resource Include="Assets\Fonts\*.ttf" />
     <Content Include="Assets\Fonts\Inter-OFL.txt" Link="Licenses\Inter-OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- WhisperDesk's own MIT licence and the third-party notices ship beside the executable and in the installer. -->
+    <Content Include="..\..\LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\WhisperDesk.Audio\WhisperDesk.Audio.csproj" />

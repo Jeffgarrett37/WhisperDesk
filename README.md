@@ -132,6 +132,6 @@ WhisperDesk uses Semantic Versioning. `Directory.Build.props` is the canonical v
 
 Potential future work includes multi-speaker diarization, video-file transcription, meeting detection, tray controls, pause/resume, global shortcuts, code signing, translation, word-level timestamps, and a waveform editor.
 
-## License Status
+## License
 
-No open-source license has been granted. All rights are reserved unless the project owner explicitly chooses a license later.
+WhisperDesk is released under the [MIT License](LICENSE). Third-party components and the optional downloadable models keep their own licenses, listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt); both files ship beside the executable and in the installer.

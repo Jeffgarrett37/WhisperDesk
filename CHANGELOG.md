@@ -16,6 +16,12 @@ All notable user-visible changes to WhisperDesk are documented here.
   until the recording was stopped by hand.
 - A recording whose every source has been dead for five minutes stops itself and saves normally, with a
   note in the recording's issues; the banner counts down to it.
+- WhisperDesk is now released under the MIT License. `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt`
+  (the licences of every bundled component and downloadable model) install beside the app.
+
+### Changed
+
+- A new application icon in the redesign's style: the title bar's four-bar mark on a violet tile.
 
 ## [0.6.0-beta.1] - 2026-11-25
 

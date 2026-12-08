@@ -11,7 +11,7 @@ WhisperDesk is a native x64 Windows recorder with optional local, post-recording
 - Do not replace the working WASAPI recording pipeline merely for style or architectural preference.
 - Preserve microphone and computer source separation and their shared real-world timeline.
 - `0.6.0-beta.1` is released (`0.5.1-beta.1` and `0.5.0-beta.1` before it). The consolidated real-hardware/manual acceptance gate remains unrun; the owner waived it on 2026-11-11 and authorized `0.5.1-beta.1` on 2026-11-17 and `0.6.0-beta.1` on 2026-11-25 on the same terms.
-- Do not add an open-source license without explicit owner authorization.
+- WhisperDesk is MIT-licensed (`LICENSE`, owner-authorized 2026-12-08). Keep `THIRD-PARTY-NOTICES.txt` current when a bundled package, native runtime, or downloadable model is added or changed.
 
 ## Architecture
 
