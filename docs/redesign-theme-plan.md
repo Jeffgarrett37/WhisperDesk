@@ -2,6 +2,11 @@
 
 Status (2026-12-01): **stages 1, 2, 3, 4 and 5 have landed; stage 6 is outstanding.**
 
+> **Superseded for layout (2026-12-08).** The owner found this restyle kept the old layout and asked
+> for an exact match to the mocks. `docs/redesign-mock-fidelity-plan.md` (stages A-E, landed) now
+> governs the layout and replaces this plan's stage 4 "deliberately not done" list and its scope
+> boundary for that work. This plan's token rules, theme switch and stage 6 rows still apply.
+
 | Stage | State | Commits |
 | --- | --- | --- |
 | 1 + 2 — token layer and control templates | landed | `9a7ff82` |

@@ -1,13 +1,15 @@
 # WhisperDesk Project Status
 
-Status date: 2026-12-01
+Status date: 2026-12-08
 
 Checkpoint 10 is implementation-complete for `0.5.0-beta.1`: silence-gated transcription and hallucination cleanup, on top of checkpoint 9 (`0.4.0-beta.1`: recording tags and a universal library search across recording names and transcript text), checkpoints 8 and 8b (`0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view, made chunk-parallel and promptly cancellable), and checkpoint 7 (`0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager). The owner explicitly authorized all five checkpoints ahead of the unrun `0.1.0-beta.1` gate. `0.5.1-beta.1` adds the capture fold-down for devices wider than stereo (see the post-checkpoint-10 fix section below). `0.6.0-beta.1` follows it with transcript editing in the reading view, find/replace, the speech-region packing speedup, and the `1` option in the speaker-count dropdown (all in the post-checkpoint-10 sections below). The consolidated gate (`docs/acceptance/0.5.1-beta.1.md`, superseding `0.5.0-beta.1.md`, adding row S6) has not been run; the owner waived it on 2026-11-11 and authorized the `v0.5.0-beta.1`, `v0.5.1-beta.1`, and `v0.6.0-beta.1` tags on those terms, so all three tags exist with the gate unrun. Use `git rev-parse HEAD` for the exact checked-out HEAD.
 
-**A UI redesign is in progress on `main` and is not in any release.** `main` is ahead of
-`v0.6.0-beta.1` by the plan (`ba48fda`) and the theme token layer (`9a7ff82`). The application on
-`main` therefore renders in a light palette with the pre-redesign layout, which is an expected
-intermediate state, not a regression. See "UI redesign" below and `docs/redesign-theme-plan.md`.
+**A UI redesign is on `main`, code-complete, and not in any release.** `main` is ahead of
+`v0.6.0-beta.1` by the restyle (`docs/redesign-theme-plan.md`, 2026-12-01) and the mock-fidelity
+rebuild (`docs/redesign-mock-fidelity-plan.md`, stages A-E, 2026-12-08, through `2e533b8`), which
+also added idle input meters, a waveform player with ±15 s, pitch-preserving playback speed,
+"view original", per-speaker split and "identify speakers again". Manual rows R1-R12 are NOT RUN.
+See "UI redesign" below.
 
 Branch: `main`
 
@@ -823,6 +825,42 @@ misspelled `{StaticResource …}` style key. That matters here because a bad key
 `DataTemplate` throws the first time a transcript is opened, not at startup — which is exactly what
 the startup smoke test cannot see.
 
+### UI redesign — mock fidelity, stages A-E (2026-12-08)
+
+The owner compared the restyle with the mocks and found it had changed the palette and radii but
+kept the old layout, and asked for a 100 % match including the controls and features the mocks
+draw. Decisions: build the drawn features for real, bundle Inter, keep the library sidebar on the
+Transcript and Settings screens, and implement with Sonnet subagents reviewed by Opus. Plan, commit
+list, corrections and deliberate deviations: `docs/redesign-mock-fidelity-plan.md`.
+
+- **A `dc79b19`** — Inter 4.1 (four static TTFs + `Inter-OFL.txt`, now permitted committed
+  binaries; the notice ships under `Licenses\`), the full token set in both themes, the control
+  style set, `TrackedText` (letter-spaced labels), `HighlightedText`, and a custom `WindowChrome`
+  title bar with the Windows 11 snap-layout hit test (`Controls/WindowCaption.cs`).
+- **B `87bcc6d`** — sidebar, recorder and recording screens; `InputLevelMonitor`
+  (`WhisperDesk.Audio/Monitoring`) meters the selected sources before recording, writes nothing,
+  and is stopped and awaited before `RecordingService.StartAsync` (tested with fakes and with the
+  real monitor over fake captures); extensible-format metering fix; pill-radius fix.
+- **C `1f3e670`** — completed-recording screen; `WaveformService` (streaming, cancellable,
+  memory-only cache); ±15 s skip; optional `TranscriptionElapsedMs` and `ComputeBackend` on
+  `transcript.json` (schema stays 2).
+- **D `7da51ae`, `d2bfc69`** — transcript screen with click-to-edit paragraphs (same `LostFocus`
+  `Text` binding), inline highlights, 1.72 line height, "Edited · view original", per-speaker split;
+  in-house WSOLA `TimeStretchSampleProvider` behind `IPlaybackService.PlaybackRate` (no new
+  package); `SpeakerReidentifier` re-runs only diarization on an existing transcript, sharing
+  `SpeakerTrackAssignment`/`SpeakerClusterIds` with the engine (engine behaviour unchanged).
+- **E `2e533b8`** — Settings to mock 5 with a per-row Models table (progress + Cancel), toggle
+  switches and segmented pickers; dark pass needed no key changes.
+
+Verified: every commit built Release x64 with zero warnings, passed all tests (852 after E),
+`git diff --check`, and the startup/shutdown smoke test; each screen was compared as a headless
+render with its mock. The idle monitor ran once against the real speaker loopback (which found the
+extensible-format bug). Not verified: anything on the real window — title-bar behaviour and snap
+layouts, real microphone metering and the Windows mic-in-use indicator, the waveform on a long
+recording, audible quality at each speed, real re-identification (speaker models not installed
+here), real model and CUDA-pack downloads from the new rows, and both themes by eye. Those are rows
+R6-R12 in `docs/manual-test-plan.md`, all NOT RUN.
+
 Verified for stage 4: Release x64 build 0 warnings / 0 errors, 387 tests passing, and a controlled
 WPF startup/shutdown smoke test on the rebuilt Release exe (live window titled `WhisperDesk` after
 9 s, `CloseMainWindow()` exit code 0, no `Error`/`Fatal`/`XamlParseException` entries in
@@ -1133,9 +1171,12 @@ Not tested: the real tag-triggered publishing path, installer lifecycle or user-
 
 ## Exact next milestone
 
-There are two live tracks. The **active development work** is the UI redesign, and all five code
-stages of `docs/redesign-theme-plan.md` have landed; what remains is **stage 6, validation**. Two
-stage 6 rows are now written: `docs/manual-test-plan.md` gained a "Theme and appearance" section
+There are two live tracks. The **active development work** is the UI redesign, now code-complete
+twice over: the restyle (`docs/redesign-theme-plan.md`) and the mock-fidelity rebuild
+(`docs/redesign-mock-fidelity-plan.md`, stages A-E). What remains is the owner's on-screen review,
+rows **R1-R12**; R6-R12 (title bar, idle meters, waveform, speed, identify again, editing/view
+original/split, side-by-side with the mocks) were added on 2026-12-08 and are all NOT RUN. The
+earlier stage 6 rows: `docs/manual-test-plan.md` gained a "Theme and appearance" section
 with rows **R1-R5** (each theme setting starts clean with no first-paint flash; a theme switch with
 a transcript open and during a live recording, verified not to interrupt capture; a Windows theme
 change reaching a running app on `Follow Windows`; 125 %/150 % scaling on both themes including the

@@ -1,6 +1,9 @@
 # Redesign, part 2 — make the app match the mocks exactly
 
-Status (2026-12-08): **planned; stages A-E not started.** The owner reviewed the shipped restyle
+Status (2026-12-08): **all five stages have landed; only the owner's on-screen review is left**
+(manual rows R6-R12 in `docs/manual-test-plan.md`, all NOT RUN). See "As built" at the end.
+
+The owner reviewed the shipped restyle
 against the mocks and found that it changed the palette and radii but kept the old layout. He
 asked for the app to look **100 %** like the mocks, including the new controls and the features
 they draw. This plan supersedes the "deliberately not done" list in `docs/redesign-theme-plan.md`
@@ -12,11 +15,11 @@ segment timings or (for text edits) speaker ids.
 
 | Stage | What | State |
 | --- | --- | --- |
-| A | Foundation: Inter font, tokens, control styles, title bar, helper controls | not started |
-| B | Sidebar + recorder + recording-in-progress (mocks 1, 2) incl. idle meters | not started |
-| C | Completed recording (mock 3) incl. waveform, ±15 s, transcription stats | not started |
-| D | Transcript (mock 4) incl. highlights, view original, split, re-identify, speed | not started |
-| E | Settings (mock 5) + dark-theme pass against mock 7 | not started |
+| A | Foundation: Inter font, tokens, control styles, title bar, helper controls | landed `dc79b19` |
+| B | Sidebar + recorder + recording-in-progress (mocks 1, 2) incl. idle meters | landed `87bcc6d` |
+| C | Completed recording (mock 3) incl. waveform, ±15 s, transcription stats | landed `1f3e670` |
+| D | Transcript (mock 4) incl. highlights, view original, split, re-identify, speed | landed `7da51ae` (UI), `d2bfc69` (speed, identify again) |
+| E | Settings (mock 5) + dark-theme pass against mock 7 | landed `2e533b8` |
 
 ## Owner decisions (2026-12-08)
 
@@ -457,3 +460,44 @@ the stage letter in the message. After stage E: update `PROJECT_STATUS.md`,
 idle meters incl. the mic-in-use indicator and stop-before-record ordering on real hardware;
 waveform on a long recording; speed at each rate; identify-again on a real transcript; split;
 view original; title bar snap layouts, maximise, high-DPI), and memory.
+
+## As built (2026-12-08)
+
+Each stage was implemented by a Sonnet subagent and reviewed by Opus against headless 1360×900
+renders of the real `MainWindow` compared with the mock PNGs; review fixes were applied before each
+commit. Every commit passed the Release x64 build with zero warnings, the full test suite (852 tests
+after stage E, up from 591 after stage A), `git diff --check`, and the startup/shutdown smoke test.
+No one has yet looked at the real window, clicked through it, or listened to it: rows R6-R12 in
+`docs/manual-test-plan.md` are all **NOT RUN**.
+
+Corrections to this plan found while building:
+
+- The font URI is `/WhisperDesk.App;component/Assets/Fonts/#Inter, …`; the `pack://application:,,,`
+  form silently never loads, because its commas are read as font-list separators.
+- `CornerRadius="999"` draws ovals in WPF (oversized radii scale proportionally). Pills use
+  `PillRadiusConverter` (radius = height / 2); a `ControlTemplateTests` check keeps "999" out.
+- The mock waveform is ~18 wide blocks, not thin 6 px bars; the mock's speaker names render at the
+  paragraph size (15.5), because `.turn p` out-specifies `.spk` in its CSS — the render is the target.
+- The shared `TextBox` template had been applying its padding twice since stage 1+2; fixed in D1.
+- Loopback endpoints report an extensible float format; `AudioLevel` resolves it (found by a real
+  hardware run of the idle monitor).
+
+Deliberate deviations from the mocks:
+
+- The library sidebar stays visible on the Transcript and Settings screens (owner decision); both
+  reproduce the mock's internal layout inside the content sheet, and Settings' nav column sits on
+  the shell colour inside the sheet.
+- The view-original chip reads **Edited · view original**, not "Cleaned up": it shows `OriginalText`,
+  which is the pre-edit text; segments dropped by cleanup are not stored.
+- Search highlights are square (a WPF `Run` background cannot be rounded) and are not drawn inside
+  a paragraph while it is being edited (a `TextBox` cannot highlight ranges).
+- Acceleration stays its own Settings section rather than also appearing on the Models page.
+- Model names use the app's display labels (e.g. "Small (English)"); a model row with two chips
+  wraps them under its name.
+- The red Recording chip stays visible on Settings while recording, so the indicator never hides.
+- The sidebar footer follows board 1 everywhere (board 3's differs).
+- Things the mocks do not draw are kept: the recording alert banner and per-source device rows, the
+  output-device picker for All system audio, error/selection/recovery banners, and the
+  model-not-installed / transcribing / missing-model states of the transcription card.
+- At speeds other than 1.0× the reported position runs about 60 ms ahead of what is audible (the
+  stretcher's lookahead).

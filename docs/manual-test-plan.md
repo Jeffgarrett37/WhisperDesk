@@ -701,6 +701,78 @@ Subjective check: the Recovered chip reads as informational rather than as an er
 
 Record: theme, chip and notice legibility, download row at a mid-download moment, any colour that looked wrong for the theme, PASS/FAIL.
 
+## Mock fidelity and the features the mocks added
+
+Rows R6-R12 cover [redesign-mock-fidelity-plan.md](redesign-mock-fidelity-plan.md) (stages A-E, 2026-12-08). Every screen was checked only as a headless render of `MainWindow` against the mock PNGs; nobody has yet looked at the real window, clicked through it, or listened to it. None of these rows may be reported as passed unless actually run.
+
+### R6 — Custom title bar [BLOCKING]
+
+Preconditions: Windows 11, Release build, a monitor at 100 % and one at 125 % or 150 % if available.
+
+Steps: Drag the window by the title bar; double-click it to maximise and again to restore; hover the maximise button and wait for the snap-layout flyout, then pick a layout; use minimise and close; maximise and check the window's edges; start a recording and look at the title-bar chip; open Settings.
+
+Objective check: dragging, double-click maximise/restore, minimise and close all work; the Windows 11 snap-layout flyout appears over the maximise button and snapping works; maximised content is not clipped at any edge; the chip reads **Local only** idle and red **● Recording** while recording (also on Settings); the name reads **WhisperDesk · Settings** on Settings.
+
+Record: scale, each action PASS/FAIL, any clipping.
+
+### R7 — Idle input meters before recording [BLOCKING]
+
+Preconditions: A working microphone; something playing on the speakers; an application (e.g. a browser) playing audio.
+
+Steps: On the recorder screen pick the microphone and speak; set Computer audio to **All system audio**, then **Specific application** and pick the playing app. Note the Windows microphone-in-use indicator. Minimise the window, restore it, open Settings, return. Then press Record, record 20 seconds, stop, and play the result.
+
+Objective check: each meter moves with its source and shows a plausible dB value; an unopenable source shows a dash, not an error; the Windows indicator is on while the recorder screen is visible and goes off when minimised or on another view (log: "Input level monitor stopped"); the log shows the monitor stopped **before** the recording started; the 20-second recording is complete on both tracks with no gap at the start.
+
+Record: devices used, indicator behaviour, log lines and timestamps, recording durations, PASS/FAIL.
+
+### R8 — Waveform and skip on a long recording [BLOCKING]
+
+Preconditions: A recording of 30 minutes or more.
+
+Steps: Select it; watch the waveform appear; click and drag across the waveform; use back/forward 15 s; switch to another recording while the waveform is still loading.
+
+Objective check: the waveform appears within a few seconds without freezing the UI; seeking lands where clicked; ±15 s moves by 15 s and clamps at the ends; switching mid-load shows the new recording's waveform, never the old one; memory does not climb by the file's size.
+
+Record: length, load time, memory before/after, PASS/FAIL.
+
+### R9 — Playback speed [BLOCKING]
+
+Steps: Open a transcript with speech; play; cycle the speed button through 1.25×, 1.5×, 2×, 0.75× and back to 1.0×; at 1.5× click a timestamp; unplug or switch the output device at 1.5×.
+
+Objective check: every rate plays at the right pace with normal pitch and no clicks or warble that makes speech hard to follow; the playing row keeps following the audio (about 60 ms early at non-1.0 rates is expected); seeking at speed lands correctly; after the device change playback resumes at the same rate; the rate resets to 1.0× after restarting the app.
+
+Subjective check: 2× is still intelligible; 0.75× does not sound robotic beyond what WSOLA normally does.
+
+Record: each rate's quality notes, follow behaviour, PASS/FAIL.
+
+### R10 — Identify speakers again [BLOCKING]
+
+Preconditions: Speaker models installed; a transcribed mic + computer recording with at least two remote speakers.
+
+Steps: Rename one speaker; edit one paragraph without saving; change Speakers to a fixed count and choose **Identify speakers again**; cancel one run part-way; run it again to the end.
+
+Objective check: the unsaved edit is saved first; a cancelled run leaves the transcript exactly as it was; a finished run changes only who-said-what on computer lines — every line's text, original text and timing, and every "You" line, are unchanged (compare `transcript.json` before/after); Whisper does not run (log); a renamed speaker keeps its name where it maps to the same voice.
+
+Record: speaker counts before/after, cancel latency, the before/after comparison, PASS/FAIL.
+
+### R11 — Click-to-edit, view original, split [BLOCKING]
+
+Steps: Search a word that appears several times; click a paragraph, edit it, click away; press Enter/F2 on a selected row; choose **Edited · view original** and back; select a remote speaker's turn and press that speaker's split button; Save edits; reopen the recording.
+
+Objective check: highlights show on every match with the current one stronger; clicking swaps to an edit box with the "editing · click away to keep" chip and commits on focus loss; the original view is read-only and disables Replace and Save; split moves only the selected turn to a new speaker; after reopening, the edit and the split persist and `OriginalText` is unchanged.
+
+Record: each step PASS/FAIL.
+
+### R12 — Side-by-side with the mocks, both themes [BLOCKING]
+
+Preconditions: The mock canvas (<https://claude.ai/artifact/FgevuEzgCQ5PgboLMT7Mec>) open beside the app at 1360×900.
+
+Steps: Walk boards 1-5 in Light and board 7 (and the other screens) in Dark: recorder, recording in progress, completed recording, transcript, Settings → Models and every other Settings section.
+
+Objective check: layout, sizes, spacing, fonts (Inter), chips, buttons and colours match the mock except for the deviations listed in the plan's "As built" section.
+
+Record: per screen, every visible difference not on the deviation list, PASS/FAIL.
+
 ## Finish
 
 Run `.\scripts\collect-acceptance-evidence.ps1`, then copy measured numbers from its printed, ignored evidence directory into the acceptance record. Never commit audio, transcript text, model bytes, or full logs. A tag is prohibited while any blocking row is `FAIL` or `NOT RUN`.

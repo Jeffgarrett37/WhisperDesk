@@ -96,12 +96,14 @@ Before a checkpoint commit, also run `git diff --check`, inspect the full diff/s
 
 Checkpoints 0–10 are complete. The owner explicitly authorized checkpoint 7 (`0.2.0-beta.1`: bundled Vulkan and optional CUDA 13 local transcription acceleration, an authenticated private-repository in-app updater, and an expanded in-app model manager), checkpoint 8 (`0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view), checkpoint 9 (`0.4.0-beta.1`: recording tags and universal transcript search), and checkpoint 10 (`0.5.0-beta.1`: silence-gated transcription and hallucination cleanup) ahead of the unrun `0.1.0-beta.1` gate. The consolidated gate in `docs/manual-test-plan.md` must cover all previously unrun rows plus checkpoints 7, 8, 9, and 10; complete `docs/acceptance/0.5.1-beta.1.md` (which supersedes `0.5.0-beta.1.md` and adds row S6 for capture devices wider than stereo). Tags no longer block on it: the owner waived the gate and authorized the `v0.5.0-beta.1`, `v0.5.1-beta.1`, and `v0.6.0-beta.1` tags.
 
-**A UI redesign is in progress on `main`, ahead of every tag.** The owner asked for a lighter,
-rounder look with no loss of functionality and decided the accent is violet and that both a light
-and a dark theme ship. `docs/redesign-theme-plan.md` holds the six-stage plan and links the mocks;
-it is authoritative for that work. Stages 1 and 2 landed at `9a7ff82`, so `main` currently renders
-light with the pre-redesign layout — an expected intermediate state. Stages 3, 4 and 5 remain, and
-no one has yet reviewed the palette on screen.
+**A UI redesign is on `main`, ahead of every tag, and is code-complete.** The owner asked for a
+lighter, rounder look with no loss of functionality, violet accent, light and dark themes
+(`docs/redesign-theme-plan.md`, stages 1-5), and then for the app to match the mocks exactly,
+including the features they draw (`docs/redesign-mock-fidelity-plan.md`, stages A-E, all landed
+2026-12-08 through `2e533b8`; that plan is authoritative for the current layout and lists its
+deliberate deviations). What remains is the owner's on-screen review: manual rows R1-R12 in
+`docs/manual-test-plan.md`, all NOT RUN. The redesign ships only with a version bump, a
+`CHANGELOG.md` entry, and an owner-authorized tag.
 
 Rules that follow from it, for any change touching the WPF layer:
 
