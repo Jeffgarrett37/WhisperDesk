@@ -14,6 +14,9 @@ public sealed class PlaybackService(
     private readonly Func<IPlaybackPlayer> createPlayer = playerFactory ?? (() => new WasapiPlaybackPlayer());
     private readonly object sync = new();
     private AudioFileReader? reader;
+    private TimeStretchSampleProvider? stretcher;
+    private IWaveProvider? waveSource;
+    private double playbackRate = PlaybackRates.Normal;
     private IPlaybackPlayer? player;
     private bool paused;
 
@@ -30,14 +33,38 @@ public sealed class PlaybackService(
 
     public TimeSpan Duration => reader?.TotalTime ?? TimeSpan.Zero;
 
+    public double PlaybackRate
+    {
+        get => playbackRate;
+        set
+        {
+            var snapped = PlaybackRates.Snap(value);
+            lock (sync)
+            {
+                playbackRate = snapped;
+                if (stretcher is not null)
+                {
+                    stretcher.Rate = snapped;
+                }
+            }
+
+            PlaybackChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
     public async Task OpenAsync(string filePath, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         await CloseAsync();
         reader = new AudioFileReader(filePath);
+
+        // reader -> time stretcher (a bit-exact passthrough at 1.0) -> player. The same chain feeds a
+        // replacement player after a device change, so the rate and position survive it.
+        stretcher = new TimeStretchSampleProvider(reader, playbackRate);
+        waveSource = stretcher.ToWaveProvider();
         player = createPlayer();
         player.PlaybackStopped += OnPlaybackStopped;
-        player.Init(reader);
+        player.Init(waveSource);
         paused = false;
         needsRebuild = false;
         logger.LogInformation("Opened recording for playback: {FilePath}", filePath);
@@ -86,7 +113,7 @@ public sealed class PlaybackService(
         }
 
         player?.Stop();
-        reader.CurrentTime = TimeSpan.Zero;
+        MoveReader(TimeSpan.Zero);
         paused = false;
         PlaybackChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -98,10 +125,29 @@ public sealed class PlaybackService(
             return;
         }
 
-        reader.CurrentTime = position < TimeSpan.Zero
+        MoveReader(position < TimeSpan.Zero
             ? TimeSpan.Zero
-            : position > reader.TotalTime ? reader.TotalTime : position;
+            : position > reader.TotalTime ? reader.TotalTime : position);
         PlaybackChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Moves the source and clears the stretcher's overlap state in one step, between the audio thread's reads.</summary>
+    private void MoveReader(TimeSpan position)
+    {
+        var current = reader;
+        if (current is null)
+        {
+            return;
+        }
+
+        if (stretcher is { } active)
+        {
+            active.Seek(() => current.CurrentTime = position);
+        }
+        else
+        {
+            current.CurrentTime = position;
+        }
     }
 
     public async ValueTask DisposeAsync() => await CloseAsync();
@@ -119,6 +165,8 @@ public sealed class PlaybackService(
         {
             reader?.Dispose();
             reader = null;
+            stretcher = null;
+            waveSource = null;
             needsRebuild = false;
         }
 
@@ -228,7 +276,7 @@ public sealed class PlaybackService(
                 }
 
                 replacement.PlaybackStopped += OnPlaybackStopped;
-                replacement.Init(reader);
+                replacement.Init(waveSource!);
                 player = replacement;
                 paused = true;
                 needsRebuild = false;

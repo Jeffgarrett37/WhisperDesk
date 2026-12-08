@@ -238,6 +238,7 @@ public sealed class TranscriptionViewModelTests
             new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
             new StubSpeakerModelManager(),
             new StubSpeechModelManager(),
+            new StubSpeakerReidentifier(),
             NullLogger<TranscriptionViewModel>.Instance);
         await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
         await viewModel.TranscribeCommand.ExecuteAsync(null);
@@ -371,6 +372,7 @@ public sealed class TranscriptionViewModelTests
             new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
             new StubSpeakerModelManager(),
             new StubSpeechModelManager(),
+            new StubSpeakerReidentifier(),
             NullLogger<TranscriptionViewModel>.Instance);
         var raisedCount = 0;
         viewModel.TranscriptionCompleted += (_, _) => raisedCount++;
@@ -427,6 +429,7 @@ public sealed class TranscriptionViewModelTests
             new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
             speakerModels,
             speechModel,
+            new StubSpeakerReidentifier(),
             NullLogger<TranscriptionViewModel>.Instance);
         await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
         viewModel.IdentifySpeakers = true;
@@ -458,6 +461,7 @@ public sealed class TranscriptionViewModelTests
             new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
             speakerModels,
             new StubSpeechModelManager { IsInstalled = true },
+            new StubSpeakerReidentifier(),
             NullLogger<TranscriptionViewModel>.Instance);
         await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
         viewModel.IdentifySpeakers = true;
@@ -517,6 +521,7 @@ public sealed class TranscriptionViewModelTests
             new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
             new StubSpeakerModelManager(),
             new StubSpeechModelManager(),
+            new StubSpeakerReidentifier(),
             NullLogger<TranscriptionViewModel>.Instance);
 
         await viewModel.LoadRecordingAsync(recordingA, TranscriptionModel.SmallEn, "auto");
@@ -575,6 +580,7 @@ public sealed class TranscriptionViewModelTests
             new WhisperAccelerationManager(paths),
             new StubSpeakerModelManager(),
             new StubSpeechModelManager(),
+            new StubSpeakerReidentifier(),
             NullLogger<TranscriptionViewModel>.Instance);
 
         await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
@@ -686,6 +692,7 @@ public sealed class TranscriptionViewModelTests
             new WhisperAccelerationManager(paths),
             new StubSpeakerModelManager(),
             new StubSpeechModelManager(),
+            new StubSpeakerReidentifier(),
             NullLogger<TranscriptionViewModel>.Instance);
 
         await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
@@ -771,6 +778,7 @@ public sealed class TranscriptionViewModelTests
             new WhisperAccelerationManager(paths),
             new StubSpeakerModelManager(),
             new StubSpeechModelManager(),
+            new StubSpeakerReidentifier(),
             NullLogger<TranscriptionViewModel>.Instance);
 
         await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
@@ -811,6 +819,7 @@ public sealed class TranscriptionViewModelTests
             new WhisperAccelerationManager(paths),
             new StubSpeakerModelManager(),
             new StubSpeechModelManager(),
+            new StubSpeakerReidentifier(),
             NullLogger<TranscriptionViewModel>.Instance);
 
         await viewModel.LoadRecordingAsync(recordingA, TranscriptionModel.TinyEn, "auto");
@@ -855,6 +864,7 @@ public sealed class TranscriptionViewModelTests
             new WhisperAccelerationManager(paths),
             new StubSpeakerModelManager(),
             new StubSpeechModelManager(),
+            new StubSpeakerReidentifier(),
             NullLogger<TranscriptionViewModel>.Instance);
 
         await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
@@ -893,6 +903,7 @@ public sealed class TranscriptionViewModelTests
             new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
             new StubSpeakerModelManager(),
             speechModel,
+            new StubSpeakerReidentifier(),
             NullLogger<TranscriptionViewModel>.Instance);
 
         Assert.True(viewModel.CanDownloadSpeechModel);
@@ -933,6 +944,7 @@ public sealed class TranscriptionViewModelTests
             new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
             new StubSpeakerModelManager(),
             speechModel,
+            new StubSpeakerReidentifier(),
             NullLogger<TranscriptionViewModel>.Instance);
 
         Assert.True(viewModel.CanRemoveSpeechModel);
@@ -966,6 +978,7 @@ public sealed class TranscriptionViewModelTests
             new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
             new StubSpeakerModelManager(),
             speechModel,
+            new StubSpeakerReidentifier(),
             NullLogger<TranscriptionViewModel>.Instance);
         await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
 
@@ -996,6 +1009,7 @@ public sealed class TranscriptionViewModelTests
             new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
             new StubSpeakerModelManager(),
             speechModel,
+            new StubSpeakerReidentifier(),
             NullLogger<TranscriptionViewModel>.Instance);
         await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");
 
@@ -1081,6 +1095,7 @@ public sealed class TranscriptionViewModelTests
                 new WhisperAccelerationManager(new AppDataPaths(temporary.Path)),
                 new StubSpeakerModelManager(),
                 new StubSpeechModelManager(),
+                new StubSpeakerReidentifier(),
                 NullLogger<TranscriptionViewModel>.Instance);
 
             await viewModel.LoadRecordingAsync(recording, TranscriptionModel.SmallEn, "auto");

@@ -250,11 +250,13 @@ public sealed class TranscriptStageDTests
     }
 
     [Fact]
-    public async Task IdentifySpeakersAgain_IsADisabledPlaceholder()
+    public async Task IdentifySpeakersAgain_IsDisabledWithoutComputerAudio()
     {
         await using var fixture = await CreateAsync();
 
+        // The fixture's recording has a microphone only, so there is nothing to identify.
         Assert.False(fixture.ViewModel.ReidentifySpeakersCommand.CanExecute(null));
+        Assert.Contains("no computer or imported audio", fixture.ViewModel.ReidentifyTooltip);
     }
 
     // ---- Find counter and current match ---------------------------------------------------------------

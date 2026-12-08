@@ -213,6 +213,8 @@ internal sealed class FakePlaybackService : IPlaybackService
 
     public TimeSpan? LastSeek { get; private set; }
 
+    public double PlaybackRate { get; set; } = 1.0;
+
     /// <summary>Sets where playback is and how long the open file is, as a longer real recording would report.</summary>
     public void Configure(TimeSpan position, TimeSpan duration)
     {
@@ -491,6 +493,40 @@ internal sealed class StubSpeechDetector : ISpeechDetector
         }
 
         return Task.FromResult(results.Count > 0 ? results.Dequeue() : (IReadOnlyList<SpeechSpan>)[]);
+    }
+}
+
+/// <summary>
+/// A speaker re-identifier test double: records requests, optionally reassigns the requested source's
+/// segments to scripted ids, and can be held open to exercise Cancel.
+/// </summary>
+internal sealed class StubSpeakerReidentifier : ISpeakerReidentifier
+{
+    public List<SpeakerReidentificationRequest> Requests { get; } = [];
+
+    public Func<SpeakerReidentificationRequest, Transcript>? Result { get; set; }
+
+    public TaskCompletionSource? Gate { get; set; }
+
+    public Task<Transcript> ReidentifyAsync(
+        SpeakerReidentificationRequest request,
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        Requests.Add(request);
+        return RunAsync(request, progress, cancellationToken);
+    }
+
+    private async Task<Transcript> RunAsync(SpeakerReidentificationRequest request, IProgress<double>? progress, CancellationToken cancellationToken)
+    {
+        progress?.Report(0.5);
+        if (Gate is { } gate)
+        {
+            await gate.Task.WaitAsync(cancellationToken);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return Result?.Invoke(request) ?? request.Transcript;
     }
 }
 

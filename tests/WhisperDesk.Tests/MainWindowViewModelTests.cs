@@ -1111,12 +1111,22 @@ public sealed class MainWindowViewModelTests
     }
 
     [Fact]
-    public async Task PlaybackSpeedButton_IsAnInertPlaceholderUntilSpeedLands()
+    public async Task PlaybackSpeedButton_CyclesThroughTheRatesAndShowsThem()
     {
         await using var fixture = await Fixture.CreateAsync();
 
         Assert.Equal("1.0×", fixture.ViewModel.PlaybackRateLabel);
-        Assert.False(fixture.ViewModel.CyclePlaybackRateCommand.CanExecute(null));
+        Assert.True(fixture.ViewModel.CyclePlaybackRateCommand.CanExecute(null));
+
+        var seen = new List<string>();
+        for (var i = 0; i < 5; i++)
+        {
+            fixture.ViewModel.CyclePlaybackRateCommand.Execute(null);
+            seen.Add(fixture.ViewModel.PlaybackRateLabel);
+        }
+
+        Assert.Equal(["1.25×", "1.5×", "2.0×", "0.75×", "1.0×"], seen);
+        Assert.Equal(1.0, fixture.Playback.PlaybackRate);
     }
 
     [Fact]
@@ -1334,6 +1344,7 @@ public sealed class MainWindowViewModelTests
                 new WhisperAccelerationManager(appDataPaths),
                 new StubSpeakerModelManager(),
                 new StubSpeechModelManager(),
+                new StubSpeakerReidentifier(),
                 NullLogger<TranscriptionViewModel>.Instance);
 
             var recordingService = new StubRecordingService();
@@ -1399,6 +1410,7 @@ public sealed class MainWindowViewModelTests
                 new WhisperAccelerationManager(new AppDataPaths(Temporary.Path)),
                 new StubSpeakerModelManager(),
                 new StubSpeechModelManager(),
+                new StubSpeakerReidentifier(),
                 NullLogger<TranscriptionViewModel>.Instance);
 
             return new MainWindowViewModel(

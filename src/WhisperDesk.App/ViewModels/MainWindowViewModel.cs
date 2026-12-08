@@ -1028,15 +1028,19 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsPlaybackPlaying));
     }
 
-    /// <summary>The transcript playback bar's speed button label. Always "1.0×" until playback speed lands (stage D part 2).</summary>
-    public string PlaybackRateLabel => "1.0×";
+    /// <summary>The transcript playback bar's speed button label: "1.0×", "1.25×", "1.5×", "2.0×" or "0.75×".</summary>
+    public string PlaybackRateLabel => PlaybackRates.Label(playbackService.PlaybackRate);
 
-    /// <summary>Whether the playback-speed button can be used. False until the time-stretch playback provider exists.</summary>
-    public bool CanCyclePlaybackRate => false;
-
-    /// <summary>Cycles the playback speed. A disabled placeholder so the playback bar's layout is complete; part 2 implements it.</summary>
-    [RelayCommand(CanExecute = nameof(CanCyclePlaybackRate))]
-    private void CyclePlaybackRate() => OnPropertyChanged(nameof(PlaybackRateLabel));
+    /// <summary>
+    /// Cycles the playback speed 1.0 → 1.25 → 1.5 → 2.0 → 0.75 → 1.0. The rate lives in the playback
+    /// service for the app session only (never persisted), so it resets to 1.0× on the next launch.
+    /// </summary>
+    [RelayCommand]
+    private void CyclePlaybackRate()
+    {
+        playbackService.PlaybackRate = PlaybackRates.Next(playbackService.PlaybackRate);
+        OnPropertyChanged(nameof(PlaybackRateLabel));
+    }
 
     [RelayCommand]
     private void StopPlayback()
@@ -1755,6 +1759,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     partial void OnCurrentStateChanged(RecordingState value)
     {
         _ = value;
+        Transcription.IsCaptureActive = IsCaptureActive;
         NotifyDerivedProperties();
     }
 

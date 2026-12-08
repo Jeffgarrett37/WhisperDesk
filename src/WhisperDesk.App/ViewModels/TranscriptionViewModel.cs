@@ -26,10 +26,16 @@ public partial class TranscriptionViewModel(
     IAccelerationManager accelerationManager,
     ISpeakerModelManager speakerModelManager,
     ISpeechModelManager speechModelManager,
+    ISpeakerReidentifier speakerReidentifier,
     ILogger<TranscriptionViewModel> logger) : ObservableObject, IDisposable
 {
     private CancellationTokenSource? transcriptionOperation;
     private CancellationTokenSource? downloadOperation;
+    private CancellationTokenSource? reidentifyOperation;
+
+    // What the transcript looked like when it was last loaded or saved, to tell unsaved edits apart.
+    private Dictionary<string, (string Text, string? SpeakerId)> savedSegments = new(StringComparer.Ordinal);
+    private Dictionary<string, string> savedSpeakerNames = new(StringComparer.Ordinal);
     private RecordingCatalogItem? recording;
     private bool lastProgressWasSpeakerIdentification;
     private bool isApplyingTurnEdit;
@@ -89,6 +95,14 @@ public partial class TranscriptionViewModel(
 
     [ObservableProperty]
     private bool isDownloading;
+
+    /// <summary>"Identify speakers again" is running (it never runs Whisper).</summary>
+    [ObservableProperty]
+    private bool isReidentifying;
+
+    /// <summary>A recording is being captured; set by <see cref="MainWindowViewModel"/>. Speaker identification never runs during capture.</summary>
+    [ObservableProperty]
+    private bool isCaptureActive;
 
     [ObservableProperty]
     private bool isProgressIndeterminate;
@@ -197,7 +211,7 @@ public partial class TranscriptionViewModel(
         new("en", "English"),
     ];
 
-    public bool IsBusy => IsTranscribing || IsDownloading;
+    public bool IsBusy => IsTranscribing || IsDownloading || IsReidentifying;
 
     public bool HasTranscript => Transcript is not null;
 
@@ -636,12 +650,215 @@ public partial class TranscriptionViewModel(
             : $"Added {created.Name}. Choose Save edits to keep it.";
     }
 
-    /// <summary>Whether "Identify speakers again" can run. False until it is implemented (stage D part 2).</summary>
-    public bool CanReidentifySpeakers => false;
+    /// <summary>Whether "Identify speakers again" can run right now.</summary>
+    public bool CanReidentifySpeakers => ReidentifyDisabledReason is null;
 
-    /// <summary>Re-runs speaker identification on the existing transcript. A disabled placeholder so the side panel's layout is complete; part 2 implements it.</summary>
+    /// <summary>Why "Identify speakers again" is disabled, or null when it is available.</summary>
+    public string? ReidentifyDisabledReason
+    {
+        get
+        {
+            if (IsCaptureActive)
+            {
+                return "Not available while recording.";
+            }
+
+            if (IsBusy)
+            {
+                return "Wait for the current download, transcription or speaker identification to finish.";
+            }
+
+            if (Transcript is null || recording is null)
+            {
+                return "Open a transcript first.";
+            }
+
+            if (IsShowingOriginal)
+            {
+                return "Switch back to the edited text first.";
+            }
+
+            if (TryGetReidentifyTrack() is null)
+            {
+                return "This recording has no computer or imported audio to identify speakers in. The microphone is always \"You\".";
+            }
+
+            if (!SingleSpeakerAssignment.Applies(ExpectedSpeakerCount) && !speakerModelManager.IsInstalled)
+            {
+                return "Download the speaker models in Settings → Models.";
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>The tooltip for "Identify speakers again": what it does, or why it is disabled.</summary>
+    public string ReidentifyTooltip => ReidentifyDisabledReason
+        ?? "Re-run speaker identification on this transcript. The text and timings are kept; Whisper does not run again.";
+
+    /// <summary>The audio file and source "Identify speakers again" would diarize, or null when there is none.</summary>
+    private (string Path, TranscriptSource Source)? TryGetReidentifyTrack()
+    {
+        if (Transcript is null || recording is null)
+        {
+            return null;
+        }
+
+        var metadata = recording.Metadata;
+        if (metadata.ImportedAudio is not null)
+        {
+            return Transcript.Segments.Any(segment => segment.Source == TranscriptSource.Imported)
+                ? (recording.MixPath, TranscriptSource.Imported)
+                : null;
+        }
+
+        var computerPath = ResolveSourcePath(recording.DirectoryPath, metadata.ComputerAudio.File);
+        return computerPath is not null && Transcript.Segments.Any(segment => segment.Source == TranscriptSource.Computer)
+            ? (computerPath, TranscriptSource.Computer)
+            : null;
+    }
+
+    /// <summary>Some text, speaker assignment or speaker name differs from what was last loaded or saved.</summary>
+    public bool HasUnsavedChanges
+    {
+        get
+        {
+            if (Transcript is null)
+            {
+                return false;
+            }
+
+            foreach (var segment in Transcript.Segments)
+            {
+                if (!savedSegments.TryGetValue(segment.Id, out var saved)
+                    || !string.Equals(saved.Text, segment.Text, StringComparison.Ordinal)
+                    || !string.Equals(saved.SpeakerId, segment.SpeakerId, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return Transcript.Speakers.Any(speaker =>
+                !savedSpeakerNames.TryGetValue(speaker.Id, out var name)
+                || !string.Equals(name, speaker.Name, StringComparison.Ordinal));
+        }
+    }
+
+    private void CaptureSavedState()
+    {
+        savedSegments = Transcript is null
+            ? new(StringComparer.Ordinal)
+            : Transcript.Segments.ToDictionary(segment => segment.Id, segment => (segment.Text, segment.SpeakerId), StringComparer.Ordinal);
+        savedSpeakerNames = Transcript is null
+            ? new(StringComparer.Ordinal)
+            : Transcript.Speakers.ToDictionary(speaker => speaker.Id, speaker => speaker.Name, StringComparer.Ordinal);
+    }
+
+    private void NotifyReidentifyState()
+    {
+        OnPropertyChanged(nameof(CanReidentifySpeakers));
+        OnPropertyChanged(nameof(ReidentifyDisabledReason));
+        OnPropertyChanged(nameof(ReidentifyTooltip));
+        ReidentifySpeakersCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// Re-runs speaker identification on the existing transcript's computer (or imported) track: no
+    /// Whisper, and no change to any text or timing. Unsaved edits are saved first. Cancelling, or a
+    /// failure, leaves the stored transcript untouched.
+    /// </summary>
     [RelayCommand(CanExecute = nameof(CanReidentifySpeakers))]
-    private void ReidentifySpeakers() => StatusMessage = "Identify speakers again is not available yet.";
+    private async Task ReidentifySpeakersAsync()
+    {
+        if (!CanReidentifySpeakers || Transcript is null || recording is null || TryGetReidentifyTrack() is not { } track)
+        {
+            return;
+        }
+
+        var recordingId = recording.Metadata.Id;
+        var recordingDirectory = recording.DirectoryPath;
+
+        if (HasUnsavedChanges)
+        {
+            await SaveTranscriptAsync();
+            if (HasUnsavedChanges)
+            {
+                StatusMessage = "Your edits could not be saved, so speaker identification was not started.";
+                return;
+            }
+        }
+
+        var input = Transcript;
+        reidentifyOperation = new CancellationTokenSource();
+        var token = reidentifyOperation.Token;
+        IsReidentifying = true;
+        IsProgressIndeterminate = true;
+        ProgressValue = 0;
+        ErrorMessage = null;
+        RunNote = null;
+        StatusMessage = "Identifying speakers…";
+        NotifyDerivedProperties();
+
+        try
+        {
+            var request = new SpeakerReidentificationRequest(
+                input,
+                recordingDirectory,
+                track.Path,
+                track.Source,
+                ExpectedSpeakerCount,
+                SpeakerMatchThreshold,
+                ThreadCount);
+            var progress = new Progress<double>(fraction =>
+            {
+                IsProgressIndeterminate = false;
+                ProgressValue = fraction;
+                StatusMessage = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Identifying speakers · {fraction:P0}");
+            });
+
+            var updated = await speakerReidentifier.ReidentifyAsync(request, progress, token);
+            await transcriptRepository.SaveAsync(recordingDirectory, updated, token);
+
+            if (recording?.Metadata.Id == recordingId)
+            {
+                Transcript = updated;
+                var found = updated.Segments
+                    .Where(segment => segment.Source == track.Source)
+                    .Select(segment => segment.SpeakerId)
+                    .Distinct()
+                    .Count();
+                StatusMessage = $"Speakers identified: {found} found. Text and timings are unchanged.";
+                RunNote = StatusMessage;
+                TranscriptSaved?.Invoke(this, EventArgs.Empty);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (recording?.Metadata.Id == recordingId)
+            {
+                StatusMessage = "Speaker identification canceled. The transcript was not changed.";
+                RunNote = StatusMessage;
+            }
+        }
+        catch (Exception exception)
+        {
+            if (recording?.Metadata.Id == recordingId)
+            {
+                ErrorMessage = $"Speaker identification failed: {exception.Message}";
+                StatusMessage = "Speaker identification failed. The transcript was not changed.";
+            }
+
+            logger.LogError(exception, "Speaker identification failed for recording {RecordingId}", recordingId);
+        }
+        finally
+        {
+            reidentifyOperation.Dispose();
+            reidentifyOperation = null;
+            IsReidentifying = false;
+            IsProgressIndeterminate = false;
+            NotifyDerivedProperties();
+        }
+    }
 
     /// <summary>The toolbar's "Speakers" segment: group the transcript into paragraphs by speaker.</summary>
     [RelayCommand]
@@ -843,6 +1060,7 @@ public partial class TranscriptionViewModel(
     {
         transcriptionOperation?.Cancel();
         downloadOperation?.Cancel();
+        reidentifyOperation?.Cancel();
     }
 
     [RelayCommand]
@@ -1080,6 +1298,7 @@ public partial class TranscriptionViewModel(
                     StringComparison.Ordinal));
             Transcript.Edited = Segments.Any(segment => segment.HasEdit) || speakerAssignmentsChanged || speakerNamesChanged;
             await transcriptRepository.SaveAsync(recording.DirectoryPath, Transcript);
+            CaptureSavedState();
             TranscriptSaved?.Invoke(this, EventArgs.Empty);
             StatusMessage = Transcript.Edited ? "Transcript edits saved." : "Transcript saved.";
             OnPropertyChanged(nameof(TranscriptSummary));
@@ -1177,6 +1396,7 @@ public partial class TranscriptionViewModel(
         downloadOperation?.Cancel();
         downloadOperation?.Dispose();
         downloadOperation = null;
+        reidentifyOperation?.Cancel();
         GC.SuppressFinalize(this);
     }
 
@@ -1221,6 +1441,7 @@ public partial class TranscriptionViewModel(
             }
         }
 
+        CaptureSavedState();
         segmentsByStart = [.. Segments.OrderBy(segment => segment.Segment.Start)];
         RebuildTurns();
         ApplySearch();
@@ -1249,6 +1470,7 @@ public partial class TranscriptionViewModel(
         OnPropertyChanged(nameof(ViewOriginalChipText));
         OnPropertyChanged(nameof(CanEditTranscript));
         OnPropertyChanged(nameof(CanReplace));
+        NotifyReidentifyState();
     }
 
     partial void OnIsShowingOriginalChanged(bool value)
@@ -1308,6 +1530,19 @@ public partial class TranscriptionViewModel(
         OnPropertyChanged(nameof(IsBusy));
     }
 
+    partial void OnIsReidentifyingChanged(bool value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(IsBusy));
+        NotifyReidentifyState();
+    }
+
+    partial void OnIsCaptureActiveChanged(bool value)
+    {
+        _ = value;
+        NotifyReidentifyState();
+    }
+
     partial void OnSpeakerMatchThresholdChanged(double value)
     {
         var clamped = Math.Clamp(value, 0.3, 0.9);
@@ -1354,6 +1589,7 @@ public partial class TranscriptionViewModel(
         OnPropertyChanged(nameof(CanDownloadSpeechModel));
         OnPropertyChanged(nameof(CanRemoveSpeechModel));
         OnPropertyChanged(nameof(GatingStatusText));
+        NotifyReidentifyState();
         NotifyCardProperties();
     }
 
@@ -1400,6 +1636,7 @@ public partial class TranscriptionViewModel(
     partial void OnExpectedSpeakerCountChanged(int value)
     {
         _ = value;
+        NotifyReidentifyState();
         OnPropertyChanged(nameof(IsSpeakerCountAuto));
         OnPropertyChanged(nameof(CanAdjustMatchSensitivity));
         OnPropertyChanged(nameof(MissingModelsNote));

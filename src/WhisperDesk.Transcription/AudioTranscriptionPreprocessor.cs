@@ -3,7 +3,7 @@ using NAudio.Wave.SampleProviders;
 
 namespace WhisperDesk.Transcription;
 
-public sealed class AudioTranscriptionPreprocessor
+public sealed class AudioTranscriptionPreprocessor : IAudioPreprocessor
 {
     private const int TargetSampleRate = 16_000;
 
@@ -85,6 +85,16 @@ public sealed class AudioTranscriptionPreprocessor
             return frames;
         }
     }
+}
+
+/// <summary>Converts a source track to a temporary 16 kHz mono PCM file; a seam so callers can be tested without audio files.</summary>
+public interface IAudioPreprocessor
+{
+    Task<PreprocessedAudio> PrepareAsync(
+        string sourcePath,
+        string recordingDirectory,
+        string sourceName,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed class PreprocessedAudio(string filePath, TimeSpan duration) : IAsyncDisposable

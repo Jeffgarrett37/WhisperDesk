@@ -314,7 +314,7 @@ public sealed class WhisperNetTranscriptionEngine(
                         try
                         {
                             cancellationToken.ThrowIfCancellationRequested();
-                            var clusterPrefix = track.Source == TranscriptSource.Computer ? "computer" : "imported";
+                            var clusterPrefix = SpeakerClusterIds.PrefixFor(track.Source);
                             if (SingleSpeakerAssignment.Applies(request.ExpectedSpeakerCount))
                             {
                                 // One speaker requested: nothing to tell apart, so skip the (slow)
@@ -322,7 +322,7 @@ public sealed class WhisperNetTranscriptionEngine(
                                 logger.LogInformation(
                                     "Speaker identification skipped for {Source}: 1 speaker requested",
                                     track.Source);
-                                SingleSpeakerAssignment.Assign(trackSegments, track.Source, CreateClusterIdMapper(clusterPrefix));
+                                SingleSpeakerAssignment.Assign(trackSegments, track.Source, SpeakerClusterIds.CreateMapper(clusterPrefix));
                                 LogSpeakerAssignment(request, track.Source, trackSegments);
                             }
                             else
@@ -350,14 +350,15 @@ public sealed class WhisperNetTranscriptionEngine(
                                 // never surface as an unobserved task exception.
                                 var recordingId = request.RecordingId;
                                 var trackSource = track.Source;
-                                var spans = await CancellableSpeakerDiarization.RunAsync(
-                                    token => speakerDiarizer.DiarizeAsync(
-                                        prepared.FilePath,
-                                        request.ExpectedSpeakerCount,
-                                        resolvedThreadCount,
-                                        request.SpeakerMatchThreshold,
-                                        diarizationProgress,
-                                        token),
+                                await SpeakerTrackAssignment.DiarizeAndAssignAsync(
+                                    trackSegments,
+                                    track.Source,
+                                    prepared.FilePath,
+                                    request.ExpectedSpeakerCount,
+                                    resolvedThreadCount,
+                                    request.SpeakerMatchThreshold,
+                                    speakerDiarizer,
+                                    diarizationProgress,
                                     exception =>
                                     {
                                         if (exception is null)
@@ -376,9 +377,8 @@ public sealed class WhisperNetTranscriptionEngine(
                                                 trackSource);
                                         }
                                     },
+                                    SpeakerClusterIds.CreateMapper(clusterPrefix),
                                     cancellationToken).ConfigureAwait(false);
-
-                                SpeakerAssigner.Assign(trackSegments, spans, track.Source, CreateClusterIdMapper(clusterPrefix));
                                 LogSpeakerAssignment(request, track.Source, trackSegments);
                             }
                         }
@@ -477,27 +477,6 @@ public sealed class WhisperNetTranscriptionEngine(
         TranscriptSource.Computer => "computer",
         _ => "imported",
     };
-
-    /// <summary>
-    /// Builds a closure that assigns a stable speaker id to each distinct sherpa cluster index the
-    /// first time it is seen. Called by <see cref="SpeakerAssigner.Assign"/> in segment (time) order,
-    /// so ids come out numbered by order of first appearance: <c>{prefix}-1</c>, <c>{prefix}-2</c>, ...
-    /// </summary>
-    private static Func<int, string> CreateClusterIdMapper(string prefix)
-    {
-        var idsByCluster = new Dictionary<int, string>();
-        var nextNumber = 1;
-        return cluster =>
-        {
-            if (!idsByCluster.TryGetValue(cluster, out var id))
-            {
-                id = $"{prefix}-{nextNumber++}";
-                idsByCluster[cluster] = id;
-            }
-
-            return id;
-        };
-    }
 
     private sealed record SourceTrack(string Path, TranscriptSource Source);
 }

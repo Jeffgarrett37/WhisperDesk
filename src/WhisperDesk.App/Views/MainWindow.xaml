@@ -2216,7 +2216,19 @@
                                 <Button Content="Identify speakers again" Margin="0,8,0,0"
                                         Command="{Binding ReidentifySpeakersCommand}"
                                         AutomationProperties.Name="Identify speakers again"
-                                        ToolTip="Coming in the next build step" ToolTipService.ShowOnDisabled="True" />
+                                        ToolTip="{Binding ReidentifyTooltip}" ToolTipService.ShowOnDisabled="True" />
+
+                                <!-- Working: speaker identification is running. -->
+                                <StackPanel Margin="0,12,0,0" Visibility="{Binding IsReidentifying, Converter={StaticResource BooleanToVisibility}}">
+                                    <ProgressBar Height="6" Minimum="0" Maximum="1" Value="{Binding ProgressValue}"
+                                                 IsIndeterminate="{Binding IsProgressIndeterminate}"
+                                                 AutomationProperties.Name="Speaker identification progress" />
+                                    <TextBlock Text="{Binding StatusMessage}" FontSize="12" Margin="0,8,0,8" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SecondaryTextBrush}" Typography.NumeralAlignment="Tabular" />
+                                    <Button Style="{StaticResource CompactButton}" Content="Cancel"
+                                            Command="{Binding CancelCommand}" IsEnabled="{Binding CanCancel}"
+                                            AutomationProperties.Name="Cancel speaker identification" ToolTip="Cancel speaker identification" />
+                                </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
 
@@ -2234,7 +2246,7 @@
                 </Border>
             </Grid>
 
-            <!-- Playback bar (70 h): play/pause circle, position, progress, duration, speed (placeholder), stop. -->
+            <!-- Playback bar (70 h): play/pause circle, position, progress, duration, speed, stop. -->
             <Border Grid.Row="2" Height="70" Background="{DynamicResource TranscriptToolbarBrush}" BorderBrush="{DynamicResource TranscriptDividerBrush}"
                     BorderThickness="0,1,0,0" Padding="20,0" CornerRadius="0,0,17,17">
                 <Grid>
@@ -2288,12 +2300,12 @@
                     <TextBlock Grid.Column="3" Text="{Binding PlaybackDurationText}" FontSize="12.5"
                                Foreground="{DynamicResource FaintTextBrush}"
                                VerticalAlignment="Center" Margin="16,0,0,0" Typography.NumeralAlignment="Tabular" />
-                    <!-- Speed: a placeholder until playback speed lands; disabled with an explanation. -->
+                    <!-- Speed: cycles 1.0x, 1.25x, 1.5x, 2.0x, 0.75x (pitch preserved; session only). -->
                     <Button Grid.Column="4" Style="{StaticResource CompactButton}" Content="{Binding PlaybackRateLabel}" Padding="13,0"
                             Margin="16,0,0,0" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"
                             Command="{Binding CyclePlaybackRateCommand}"
                             AutomationProperties.Name="Playback speed"
-                            ToolTip="Coming in the next build step" ToolTipService.ShowOnDisabled="True" />
+                            ToolTip="Playback speed (click to change; pitch is preserved)" />
                     <Button Grid.Column="5" Style="{StaticResource IconButtonOutlined}" Margin="16,0,0,0" VerticalAlignment="Center"
                             Command="{Binding StopPlaybackCommand}"
                             AutomationProperties.Name="Stop playback" ToolTip="Stop playback">

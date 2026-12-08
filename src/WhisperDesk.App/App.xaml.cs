@@ -121,6 +121,8 @@ public partial class App : Application, IDisposable
                 services.AddSingleton<ITranscriptSearchIndex, TranscriptSearchIndex>();
                 services.AddSingleton<ITranscriptExporter, TranscriptExporter>();
                 services.AddSingleton<AudioTranscriptionPreprocessor>();
+                services.AddSingleton<IAudioPreprocessor>(provider => provider.GetRequiredService<AudioTranscriptionPreprocessor>());
+                services.AddSingleton<ISpeakerReidentifier, SpeakerReidentifier>();
                 services.AddSingleton<ITranscriptionEngine, WhisperNetTranscriptionEngine>();
                 services.AddSingleton<IRecordingImportService, RecordingImportService>();
                 services.AddSingleton<IThemeService>(_ => new ThemeService(this));
