@@ -715,6 +715,78 @@ Objective check: each row shows the right recording count; a rename changes the 
 
 Record: tags and counts before/after, PASS/FAIL.
 
+## 0.9.0-beta.1 features
+
+### U3 — Update check without a token [BLOCKING]
+
+Status: **NOT RUN** (written 2026-12-09).
+
+Steps: With no token saved, press Check for updates in Settings. Then download and install a newer release if one exists.
+
+Objective check: the check succeeds with no token; the installer hash is verified; no token text appears anywhere.
+
+Record: version found, PASS/FAIL.
+
+### H1 — Global hotkeys and tray recording [BLOCKING]
+
+Status: **NOT RUN** (written 2026-12-09).
+
+Steps: With WhisperDesk hidden in the tray and another app focused, press Ctrl+Alt+R, speak, press Ctrl+Alt+R again. Repeat with the tray menu's Start/Stop recording. Change the record hotkey in Settings → Shortcuts, turn it off, and set it to a combination another app owns.
+
+Objective check: each start/stop produces a normal completed recording; the changed hotkey works and the old one does not; Off disables it; an owned combination shows "Unavailable".
+
+Record: hotkeys used, PASS/FAIL.
+
+### H2 — Hotkey while a transcription runs [BLOCKING]
+
+Status: **NOT RUN** (written 2026-12-09).
+
+Steps: Start a manual transcription, hide to the tray, press Ctrl+Alt+R.
+
+Objective check: no recording starts and the window appears with the explanation.
+
+Record: PASS/FAIL.
+
+### K1 — Markers [BLOCKING]
+
+Status: **NOT RUN** (written 2026-12-09).
+
+Steps: During a recording add markers with Ctrl+Alt+M, the Marker button and the tray item. Stop. Open the Transcript tab, click a marker, edit a label, delete one, restart, export Markdown and JSON.
+
+Objective check: the live count matches; marker times match when they were added (within a second); ticks show on the waveform; clicking seeks; edits and deletes persist across restart (`recording.json` `markers`); exports list the markers.
+
+Record: marker times expected vs shown, PASS/FAIL.
+
+### C1 — Compression of old recordings [BLOCKING]
+
+Status: **NOT RUN** (written 2026-12-09).
+
+Steps: Note the size of the recordings folder. Launch with compression on and recordings older than 14 days present; wait for the Settings → Storage status line to report a result. Play, scrub and re-transcribe a compressed recording. Start a recording while a compression pass is running.
+
+Objective check: old recordings' `mic`/`computer`/`mix` files are `.flac`, `recording.json` names them, no `.wav` or `.part.flac` leftovers remain, playback and transcription work, the folder is about half its size, and starting a recording stops compression immediately.
+
+Record: folder size before/after, PASS/FAIL.
+
+### Q1 — Batch transcription queue [BLOCKING]
+
+Status: **NOT RUN** (written 2026-12-09).
+
+Steps: Select three recordings and Transcribe selected. While the second runs, start a recording with the hotkey, record 30 seconds, stop. Then Transcribe all untranscribed and Cancel queue part way.
+
+Objective check: one item runs at a time; starting the recording cancels the running item and it runs again after the recording is saved; no transcription runs during capture (check the log timestamps); cancel keeps any earlier transcript.
+
+Record: order and statuses observed, PASS/FAIL.
+
+### V1 — Remembered voices [BLOCKING]
+
+Status: **NOT RUN** (written 2026-12-09).
+
+Steps: In a transcript with speaker identification, name a computer-side speaker and press Remember. Transcribe another recording with the same person. Rename and delete the voice in Settings → Voices.
+
+Objective check: the second transcript names that speaker automatically and nobody else gets the name; `You` is never renamed; `Voices\voices.json` contains numbers only, no audio; rename/delete persist.
+
+Record: similarity notes (missed or wrong matches), PASS/FAIL.
+
 ## Theme and appearance
 
 These five rows cover stage 6 of [redesign-theme-plan.md](redesign-theme-plan.md). None of them can be automated: the resource dictionaries are resolved at runtime, and a stale `StaticResource`, a missing key inside a `DataTemplate`, or a first-paint flash is visible only on screen. Do not report any of them as passed unless it was actually run.

@@ -1217,6 +1217,28 @@ Validation: Release x64 build 0 warnings; 907/907 tests passed (2 new: the max-d
 `CanRecord` while transcribing); Release smoke test passed. **NOT RUN:** a real 3-hour recording, a
 real disk-full recording, and the next-launch recovery of a failed finalization on hardware.
 
+### 0.9.0-beta.1 feature batch (2026-12-09)
+
+Owner-approved plan: `docs/next-features-plan.md`. Built in five stages by subagents, each reviewed,
+built and tested before its commit: `c9fb91e` (token-free updates, tray Start/Stop, global hotkeys
+via `RegisterHotKey` on the main `HwndSource`), `5fc5307` (markers), `9090b22` (FLAC compression
+of recordings older than 14 days through the Windows Media Foundation FLAC encoder, verified
+sample by sample before the WAV is deleted), `c363a1f` (batch transcription queue on a shared
+`TranscriptionJobRunner`; recording pre-empts queued work and waits for abandoned diarization
+chunks), `e4440db` (remembered voices: in-memory diarization centroids, `voices.json`, greedy
+cosine matching at 0.6).
+
+Validation: Release x64 build 0 warnings; 1069/1069 tests passed (four consecutive runs; the stage 5
+agent saw one unidentified failure in one of its four runs, not reproduced). Release smoke tests
+passed with compression switched off so the owner's recordings were not converted. **NOT RUN:**
+real hotkey delivery, every new screen on display, a real FLAC pass over the owner's 7 qualifying
+recordings (they will convert on first launch of 0.9.0), a real queued Whisper run and its
+pre-emption, the remembered-voice threshold on real voices. Rows U3, H1, H2, K1, C1, Q1, V1 in
+`docs/manual-test-plan.md`.
+
+Known limitation: starting a recording from the hotkey or tray while an opened transcript has
+unsaved edits discards them (the same as switching recordings).
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.
@@ -1317,6 +1339,8 @@ Not tested: the real tag-triggered publishing path, installer lifecycle or user-
 - The silence-phrase blocklist only fires where VAD spans exist and none overlap the segment, rather than by text pattern alone, specifically because the owner's own evidence includes a recording where "Thank you" needed to be both removed (during 3 minutes of digital silence) and kept (spoken once mid-recording); text alone cannot distinguish these, but VAD-confirmed silence can.
 
 ## Exact next milestone
+
+`0.9.0-beta.1` is released with rows U3, H1-H2, K1, C1, Q1 and V1 NOT RUN; the owner will run the checks later and fix issues as they appear. The earlier notes below still apply.
 
 There are two live tracks. The **active development work** is the UI redesign, now code-complete
 twice over: the restyle (`docs/redesign-theme-plan.md`) and the mock-fidelity rebuild

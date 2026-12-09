@@ -10,7 +10,7 @@ WhisperDesk is a native x64 Windows recorder with optional local, post-recording
 - Do not add cloud transcription, accounts, telemetry, analytics, a local web server, Electron, or a WebView-based primary UI.
 - Do not replace the working WASAPI recording pipeline merely for style or architectural preference.
 - Preserve microphone and computer source separation and their shared real-world timeline.
-- `0.8.0-beta.1` is released (`0.7.0-beta.1`, `0.6.0-beta.1`, `0.5.1-beta.1` and `0.5.0-beta.1` before it). The consolidated real-hardware/manual acceptance gate remains unrun; the owner waived it on 2026-11-11 and authorized `0.5.1-beta.1` on 2026-11-17, `0.6.0-beta.1` on 2026-11-25, `0.7.0-beta.1` (the UI redesign and close-to-tray) on 2026-12-08, and `0.8.0-beta.1` (Test Mic, microphone fallback, tag manager, installed-only model list) on 2026-12-09 on the same terms.
+- `0.9.0-beta.1` is released (`0.8.0-beta.1`, `0.7.0-beta.1`, `0.6.0-beta.1`, `0.5.1-beta.1` and `0.5.0-beta.1` before it). The consolidated real-hardware/manual acceptance gate remains unrun; the owner waived it on 2026-11-11 and authorized `0.5.1-beta.1` on 2026-11-17, `0.6.0-beta.1` on 2026-11-25, `0.7.0-beta.1` (the UI redesign and close-to-tray) on 2026-12-08, `0.8.0-beta.1` (Test Mic, microphone fallback, tag manager, installed-only model list) on 2026-12-09, and `0.9.0-beta.1` (global hotkeys, tray recording, markers, FLAC compression of old recordings, batch transcription queue, remembered voices, token-free updates; plan in `docs/next-features-plan.md`) on 2026-12-09 on the same terms.
 - WhisperDesk is MIT-licensed (`LICENSE`, owner-authorized 2026-12-08). Keep `THIRD-PARTY-NOTICES.txt` current when a bundled package, native runtime, or downloadable model is added or changed.
 
 ## Architecture
@@ -59,6 +59,10 @@ Dependency injection uses `Microsoft.Extensions.Hosting`. Local structured logs 
 ## Library decisions that must be preserved
 
 - `recording.json` may contain a `tags` array (normalized by `RecordingTags`); the transcript search index is in-memory only and must never be persisted or logged.
+- `recording.json` may contain a `markers` array; markers are kept in memory during capture and saved at stop (never written from capture callbacks).
+- Track file names come from `recording.json` (`microphone.file`, `computerAudio.file`, `mixFile`), never hard-coded: completed recordings older than the configured age are compressed to FLAC by `RecordingCompressionService`, which encodes to `.part.flac`, verifies every sample, switches the metadata, and only then deletes the WAV. It runs only while idle and never touches imported originals.
+- The batch transcription queue (`TranscriptionQueueService`) is in memory only and yields to recording: a recording request cancels and requeues the running item and waits for `CancellableSpeakerDiarization.WhenAbandonedWorkSettledAsync()` before capture starts.
+- Remembered voices live in `%LOCALAPPDATA%\WhisperDesk\Voices\voices.json` (embeddings only, never audio, never logged). Speaker centroids are in-memory (`Transcript.SpeakerCentroids`, `[JsonIgnore]`); `transcript.json` stays schema 2. Auto-naming only renames default-named, non-microphone speakers.
 
 ## Repository and versioning rules
 

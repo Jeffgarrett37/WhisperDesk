@@ -4,6 +4,34 @@ All notable user-visible changes to WhisperDesk are documented here.
 
 ## [Unreleased]
 
+## [0.9.0-beta.1] - 2026-12-09
+
+Released with the manual acceptance gate unrun (owner-waived, as for 0.5.0 through 0.8.0). Rows
+U3, H1-H2, K1, C1, Q1 and V1 are NOT RUN.
+
+### Added
+
+- **Global hotkeys**: Ctrl+Alt+R starts or stops a recording and Ctrl+Alt+M adds a marker, from
+  any application and while WhisperDesk is in the tray. Change or turn them off in
+  Settings → Shortcuts.
+- **Start/Stop recording** and **Add marker** in the tray menu.
+- **Markers**: drop them while recording (hotkey, Marker button or tray). They show as ticks on the
+  waveform and as a list in the Transcript tab (click to seek, edit the label, delete), and are
+  included in Markdown and JSON exports.
+- **Compression of old recordings**: recordings older than 14 days (configurable in Settings →
+  Storage, on by default) are converted to lossless FLAC in the background while the app is idle,
+  roughly halving their size. Each file is verified sample by sample before its WAV is deleted.
+- **Batch transcription**: Select in the library, then **Transcribe selected** or **Transcribe all
+  untranscribed**; they run one at a time with the default model and language. Starting a
+  recording pauses the queue and it resumes afterwards.
+- **Remembered voices**: **Remember** on a named speaker saves a local voice fingerprint (no
+  audio); later transcripts name that speaker automatically. Manage them in Settings → Voices.
+
+### Changed
+
+- Update checks no longer need a GitHub token (the repository is public); a saved token is still
+  used if present.
+
 ### Fixed
 
 - Recordings stop automatically at 3 hours instead of silently failing at about 3 h 06 min
