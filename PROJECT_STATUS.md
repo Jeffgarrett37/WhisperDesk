@@ -4,7 +4,11 @@ Status date: 2026-12-09
 
 Checkpoint 10 is implementation-complete for `0.5.0-beta.1`: silence-gated transcription and hallucination cleanup, on top of checkpoint 9 (`0.4.0-beta.1`: recording tags and a universal library search across recording names and transcript text), checkpoints 8 and 8b (`0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view, made chunk-parallel and promptly cancellable), and checkpoint 7 (`0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager). The owner explicitly authorized all five checkpoints ahead of the unrun `0.1.0-beta.1` gate. `0.5.1-beta.1` adds the capture fold-down for devices wider than stereo (see the post-checkpoint-10 fix section below). `0.6.0-beta.1` follows it with transcript editing in the reading view, find/replace, the speech-region packing speedup, and the `1` option in the speaker-count dropdown (all in the post-checkpoint-10 sections below). The consolidated gate (`docs/acceptance/0.5.1-beta.1.md`, superseding `0.5.0-beta.1.md`, adding row S6) has not been run; the owner waived it on 2026-11-11 and authorized the `v0.5.0-beta.1`, `v0.5.1-beta.1`, and `v0.6.0-beta.1` tags on those terms, so all three tags exist with the gate unrun. Use `git rev-parse HEAD` for the exact checked-out HEAD.
 
-**`0.7.0-beta.1` (2026-12-08) is the current release.** The owner authorized it with the gate unrun,
+**`0.8.0-beta.1` (2026-12-09) is the current release.** The owner asked for it on 2026-12-09 with the
+gate unrun; it adds Test Mic, the microphone fallback, the tag manager and the installed-only model
+list (see "Test Mic, microphone fallback..." below), with rows S11, T13, L4 and R7 NOT RUN.
+
+**`0.7.0-beta.1` (2026-12-08) was the previous release.** The owner authorized it with the gate unrun,
 the same terms as the earlier tags; it ships the UI redesign below and close-to-tray (see "Close to
 the system tray"), with manual rows R1-R12 and D3-D5 NOT RUN. Release workflow run 48176425726
 published it on its second attempt (the first failed only on the flaky `CaptureSourceSwitchTests`,
@@ -1159,7 +1163,7 @@ running with no main window; a second launch exited with code 0 and the first wi
 for minutes while hidden on hardware, sign-out while recording, and an installer upgrade with the app in
 the tray (manual rows D3-D5).
 
-### Test Mic, microphone fallback, tag manager, installed-only model list (2026-12-09, unreleased)
+### Test Mic, microphone fallback, tag manager, installed-only model list (2026-12-09, released in `0.8.0-beta.1`)
 
 Owner requests after `0.7.0-beta.1`, built by two Sonnet agents and reviewed on Opus:
 

@@ -4,6 +4,11 @@ All notable user-visible changes to WhisperDesk are documented here.
 
 ## [Unreleased]
 
+## [0.8.0-beta.1] - 2026-12-09
+
+Released with the manual acceptance gate unrun (owner-waived, as for 0.5.0 through 0.7.0). Rows
+S11, T13, L4 and the updated R7 are NOT RUN.
+
 ### Added
 
 - **Test Mic** on the recorder screen. The microphone meter no longer runs on its own (so Windows'
