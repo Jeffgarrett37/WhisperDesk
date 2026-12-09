@@ -1236,6 +1236,11 @@ recordings (they will convert on first launch of 0.9.0), a real queued Whisper r
 pre-emption, the remembered-voice threshold on real voices. Rows U3, H1, H2, K1, C1, Q1, V1 in
 `docs/manual-test-plan.md`.
 
+Release: tag `v0.9.0-beta.1` (commit `a1611b4`), workflow run 48402918608 succeeded and auto-published
+the prerelease with `WhisperDesk-Setup-0.9.0-beta.1.exe` (70,182,342 bytes),
+`WhisperDesk-0.9.0-beta.1-win-x64-portable.zip` (113,170,636 bytes) and `SHA256SUMS.txt`. Nothing was
+downloaded, installed or launched from the release.
+
 Known limitation: starting a recording from the hotkey or tray while an opened transcript has
 unsaved edits discards them (the same as switching recordings).
 
