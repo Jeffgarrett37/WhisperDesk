@@ -19,13 +19,13 @@ public sealed class GitHubUpdateService(
         UriKind.Absolute);
 
     public async Task<UpdateCheckResult> CheckAsync(
-        string token,
+        string? token,
         bool includePrereleases,
         CancellationToken cancellationToken = default)
     {
         using var request = CreateRequest(ReleasesUri, token, "application/vnd.github+json");
         using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        ThrowIfAuthenticationFailed(response.StatusCode);
+        ThrowIfRequestFailed(response, token);
         response.EnsureSuccessStatusCode();
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -65,7 +65,7 @@ public sealed class GitHubUpdateService(
 
     public async Task<UpdateInstaller> DownloadAsync(
         UpdateRelease release,
-        string token,
+        string? token,
         IProgress<ModelDownloadProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
@@ -85,7 +85,7 @@ public sealed class GitHubUpdateService(
             File.Delete(partialPath);
             using var request = CreateRequest(release.SetupAssetApiUrl, token, "application/octet-stream");
             using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            ThrowIfAuthenticationFailed(response.StatusCode);
+            ThrowIfRequestFailed(response, token);
             response.EnsureSuccessStatusCode();
 
             var totalBytes = response.Content.Headers.ContentLength;
@@ -157,33 +157,79 @@ public sealed class GitHubUpdateService(
         }
     }
 
-    private async Task<string> DownloadTextAssetAsync(Uri uri, string token, CancellationToken cancellationToken)
+    private async Task<string> DownloadTextAssetAsync(Uri uri, string? token, CancellationToken cancellationToken)
     {
         using var request = CreateRequest(uri, token, "application/octet-stream");
         using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        ThrowIfAuthenticationFailed(response.StatusCode);
+        ThrowIfRequestFailed(response, token);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadAsStringAsync(cancellationToken);
     }
 
-    private static HttpRequestMessage CreateRequest(Uri uri, string token, string accept)
+    private static HttpRequestMessage CreateRequest(Uri uri, string? token, string accept)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(token);
         var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
+        // The repository is public, so no credential is needed. A saved token is still sent (and only
+        // then), which keeps updates working if the repository is ever made private again and lifts
+        // the anonymous hourly rate limit.
+        if (!string.IsNullOrWhiteSpace(token))
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
+        }
+
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
         request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
         request.Headers.UserAgent.ParseAdd("WhisperDesk");
         return request;
     }
 
-    private static void ThrowIfAuthenticationFailed(HttpStatusCode statusCode)
+    private static void ThrowIfRequestFailed(HttpResponseMessage response, string? token)
     {
-        if (statusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        var statusCode = response.StatusCode;
+        if (statusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.TooManyRequests))
         {
-            throw new UpdateAuthenticationException(
-                "GitHub rejected the update token. Save a fine-grained token with read access to this private repository and try again.");
+            return;
         }
+
+        var usedToken = !string.IsNullOrWhiteSpace(token);
+        if (IsRateLimited(response))
+        {
+            throw new UpdateRateLimitException(
+                "GitHub's hourly limit for update checks was reached. Wait a while and try again."
+                + (usedToken ? string.Empty : " Saving an optional GitHub token raises the limit."));
+        }
+
+        if (statusCode == HttpStatusCode.TooManyRequests)
+        {
+            throw new UpdateRateLimitException("GitHub is limiting update requests right now. Wait a while and try again.");
+        }
+
+        if (statusCode == HttpStatusCode.NotFound)
+        {
+            throw new UpdateAuthenticationException(usedToken
+                ? "GitHub could not find the WhisperDesk releases with the saved token. Clear the token in Settings to check without one."
+                : "GitHub could not find the WhisperDesk releases. Try again later.");
+        }
+
+        throw new UpdateAuthenticationException(usedToken
+            ? "GitHub rejected the saved update token. Replace it, or clear it in Settings to check without one."
+            : "GitHub refused the update request. Try again later.");
+    }
+
+    private static bool IsRateLimited(HttpResponseMessage response)
+    {
+        if (response.StatusCode is not (HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests))
+        {
+            return false;
+        }
+
+        if (response.Headers.TryGetValues("X-RateLimit-Remaining", out var remaining) &&
+            remaining.Any(value => value.Trim() == "0"))
+        {
+            return true;
+        }
+
+        return response.Headers.RetryAfter is not null;
     }
 
     private static bool TryFindAssets(

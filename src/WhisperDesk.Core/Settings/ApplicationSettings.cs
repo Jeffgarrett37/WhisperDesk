@@ -71,6 +71,16 @@ public sealed class ApplicationSettings
     /// </summary>
     public string Theme { get; set; } = "Light";
 
+    /// <summary>Global hotkey that starts or stops recording, as text such as <c>Ctrl+Alt+R</c>. An unreadable value falls back to the default.</summary>
+    public string HotkeyRecordGesture { get; set; } = "Ctrl+Alt+R";
+
+    public bool HotkeyRecordEnabled { get; set; } = true;
+
+    /// <summary>Global hotkey that adds a marker to the recording in progress.</summary>
+    public string HotkeyMarkerGesture { get; set; } = "Ctrl+Alt+M";
+
+    public bool HotkeyMarkerEnabled { get; set; } = true;
+
     public double? WindowWidth { get; set; }
 
     public double? WindowHeight { get; set; }

@@ -30,8 +30,44 @@ public partial class MainWindow : Window
         this.logger = logger;
         DataContext = viewModel;
         InitializeComponent();
+        viewModel.ShowWindowRequested += OnShowWindowRequested;
         viewModel.Transcription.PlayingRowChanged += OnPlayingRowChanged;
         viewModel.Transcription.ScrollToPlayingRequested += OnScrollToPlayingRequested;
+    }
+
+    private void OnShowWindowRequested(object? sender, EventArgs e)
+    {
+        _ = sender;
+        _ = e;
+        ShowFromTray();
+    }
+
+    /// <summary>
+    /// Turns a key press in a shortcut box into a captured combination (presentation plumbing: the view
+    /// model validates it and owns the setting). Tab passes through so the box never traps keyboard focus.
+    /// </summary>
+    private void OnHotkeyCaptureKeyDown(object sender, KeyEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: HotkeySettingViewModel setting })
+        {
+            return;
+        }
+
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var modifiers = Keyboard.Modifiers;
+        if (key == Key.Tab && (modifiers & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows)) == 0)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift
+            or Key.LWin or Key.RWin or Key.DeadCharProcessed or Key.None)
+        {
+            return;
+        }
+
+        viewModel.CaptureHotkey(setting, (int)modifiers, KeyInterop.VirtualKeyFromKey(key));
     }
 
     private async void OnSaveUpdateTokenClick(object sender, RoutedEventArgs e)

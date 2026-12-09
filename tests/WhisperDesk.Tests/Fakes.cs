@@ -294,6 +294,8 @@ internal sealed class InMemorySettingsStore : ISettingsStore
 {
     private ApplicationSettings settings = new();
 
+    public ApplicationSettings Current => settings;
+
     public Task<ApplicationSettings> LoadAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(settings);
 
@@ -333,7 +335,7 @@ internal sealed class StubUpdateService : IUpdateService
 
     public bool? LastIncludePrereleases { get; private set; }
 
-    public Task<UpdateCheckResult> CheckAsync(string token, bool includePrereleases, CancellationToken cancellationToken = default)
+    public Task<UpdateCheckResult> CheckAsync(string? token, bool includePrereleases, CancellationToken cancellationToken = default)
     {
         CheckCalls++;
         LastToken = token;
@@ -343,7 +345,7 @@ internal sealed class StubUpdateService : IUpdateService
 
     public Task<UpdateInstaller> DownloadAsync(
         UpdateRelease release,
-        string token,
+        string? token,
         IProgress<ModelDownloadProgress>? progress = null,
         CancellationToken cancellationToken = default) =>
         throw new InvalidOperationException("Update download is not available in this test double.");
@@ -925,5 +927,47 @@ internal sealed class DiarizationPhaseTranscriptionEngine(ISpeakerDiarizer speak
             DurationMs = (long)request.Duration.TotalMilliseconds,
             Status = TranscriptStatus.Complete,
         };
+    }
+}
+
+internal sealed class FakeGlobalHotkeyService : WhisperDesk.App.Services.IGlobalHotkeyService
+{
+    private readonly Dictionary<WhisperDesk.App.Services.HotkeyAction, WhisperDesk.App.Services.HotkeyGesture?> configured = [];
+
+    /// <summary>Gestures that behave as if another application owns them.</summary>
+    public HashSet<string> UnavailableGestures { get; } = [];
+
+    public event EventHandler<WhisperDesk.App.Services.HotkeyPressedEventArgs>? HotkeyPressed;
+
+    public event EventHandler? StatusChanged;
+
+    public WhisperDesk.App.Services.HotkeyGesture? GestureFor(WhisperDesk.App.Services.HotkeyAction action) =>
+        configured.TryGetValue(action, out var gesture) ? gesture : null;
+
+    public WhisperDesk.App.Services.HotkeyStatus GetStatus(WhisperDesk.App.Services.HotkeyAction action) =>
+        GestureFor(action) is not { } gesture
+            ? WhisperDesk.App.Services.HotkeyStatus.Off
+            : UnavailableGestures.Contains(gesture.Format())
+                ? WhisperDesk.App.Services.HotkeyStatus.Unavailable
+                : WhisperDesk.App.Services.HotkeyStatus.Active;
+
+    public WhisperDesk.App.Services.HotkeyStatus Configure(
+        WhisperDesk.App.Services.HotkeyAction action,
+        WhisperDesk.App.Services.HotkeyGesture? gesture)
+    {
+        configured[action] = gesture;
+        StatusChanged?.Invoke(this, EventArgs.Empty);
+        return GetStatus(action);
+    }
+
+    public void Attach(IntPtr windowHandle)
+    {
+    }
+
+    public void Press(WhisperDesk.App.Services.HotkeyAction action) =>
+        HotkeyPressed?.Invoke(this, new WhisperDesk.App.Services.HotkeyPressedEventArgs(action));
+
+    public void Dispose()
+    {
     }
 }

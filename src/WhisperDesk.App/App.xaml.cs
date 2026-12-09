@@ -108,6 +108,7 @@ public partial class App : Application, IDisposable
                 services.AddSingleton(paths);
                 services.AddSingleton<IAppLifetime>(appLifetime);
                 services.AddSingleton<ITrayIconService, TrayIconService>();
+                services.AddSingleton<IGlobalHotkeyService, GlobalHotkeyService>();
                 services.AddSingleton<ISettingsStore, JsonSettingsStore>();
                 services.AddSingleton<IRecordingStorage, RecordingStorage>();
                 services.AddSingleton<RecordingStateMachine>();
@@ -192,6 +193,9 @@ public partial class App : Application, IDisposable
         await viewModel.InitializeAsync();
         var window = host.Services.GetRequiredService<MainWindow>();
         MainWindow = window;
+        // The window handle exists from here on, even while the window is hidden in the tray, so the
+        // global hotkeys are registered before the window is first shown.
+        host.Services.GetRequiredService<IGlobalHotkeyService>().Attach(new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle());
         window.Show();
         trayIcon = host.Services.GetRequiredService<ITrayIconService>();
         trayIcon.Show();

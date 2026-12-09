@@ -34,6 +34,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly IRecordingService recordingService;
     private readonly IWindowAlertService? windowAlertService;
     private readonly IAppLifetime appLifetime;
+    private readonly IGlobalHotkeyService? hotkeyService;
     private readonly IRecordingRecoveryService recoveryService;
     private readonly IPlaybackService playbackService;
     private readonly ISettingsStore settingsStore;
@@ -251,7 +252,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool isUpdateBusy;
 
     [ObservableProperty]
-    private string updateStatusText = "Save a GitHub token to check this private repository for updates.";
+    private string updateStatusText = "Check GitHub for a newer WhisperDesk. No account or token is needed.";
 
     [ObservableProperty]
     private double updateProgress;
@@ -315,8 +316,29 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         // Optional too: only the updater hand-off needs it, and a fresh one is harmless in tests.
         IAppLifetime? appLifetime = null,
         // Optional too: only the 30 s "Test Mic" timeout reads it, and tests move it by hand.
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        // Optional too: without one there are simply no global hotkeys.
+        IGlobalHotkeyService? globalHotkeyService = null)
     {
+        hotkeyService = globalHotkeyService;
+        RecordHotkey = new HotkeySettingViewModel(
+            HotkeyAction.ToggleRecording,
+            "Start / stop recording",
+            "Works from any application, including while WhisperDesk is hidden in the notification area.",
+            DefaultRecordGesture,
+            OnHotkeySettingChanged);
+        MarkerHotkey = new HotkeySettingViewModel(
+            HotkeyAction.AddMarker,
+            "Add marker",
+            "Drops a marker at the current moment of the recording in progress.",
+            DefaultMarkerGesture,
+            OnHotkeySettingChanged);
+        if (hotkeyService is not null)
+        {
+            hotkeyService.HotkeyPressed += OnGlobalHotkeyPressed;
+            hotkeyService.StatusChanged += OnGlobalHotkeyStatusChanged;
+        }
+
         this.timeProvider = timeProvider ?? TimeProvider.System;
         this.appLifetime = appLifetime ?? new AppLifetime();
         this.waveformService = waveformService;
@@ -538,10 +560,201 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         IsSetupVisible &&
         IsSourceSelectionEnabled &&
         !Transcription.IsBusy &&
+        AreSourcesReadyToRecord;
+
+    /// <summary>The selected sources are enough to start a capture (the part of <see cref="CanRecord"/> that is about devices).</summary>
+    private bool AreSourcesReadyToRecord =>
         IsSupportedOperatingSystem &&
         ((SelectedMicrophone is { IsNone: false, IsAvailable: true, Id: not null }) || ComputerAudioMode != ComputerAudioMode.None) &&
         (!IsSystemMode || SelectedOutputDevice is { IsAvailable: true, Id: not null }) &&
         (!IsProcessMode || SelectedApplication is not null);
+
+    // ---- Start / stop from the tray menu and the global hotkeys -----------------------------------------
+
+    /// <summary>Raised when a tray or hotkey action needs the user to see the window (for example a transcription is blocking recording).</summary>
+    public event EventHandler? ShowWindowRequested;
+
+    /// <summary>A recording is being prepared or running, so the tray item and hotkey will stop it.</summary>
+    public bool IsRecordingInProgress => CurrentState is RecordingState.Preparing or RecordingState.Recording;
+
+    /// <summary>
+    /// A recording can be started from the tray or a hotkey. Unlike <see cref="CanRecord"/> this does not
+    /// need the setup view to be on screen: a finished recording or the Settings pane left open is put
+    /// away first, exactly as New recording does.
+    /// </summary>
+    public bool CanStartRecordingFromShortcut =>
+        !IsBusy &&
+        CurrentState is RecordingState.Idle or RecordingState.Completed or RecordingState.Error &&
+        !Transcription.IsBusy &&
+        AreSourcesReadyToRecord;
+
+    /// <summary>
+    /// The tray item is clickable while recording (to stop), when a recording can start, and also when
+    /// only a running transcription is in the way: clicking then shows the window with the explanation.
+    /// </summary>
+    public bool CanToggleRecording =>
+        IsRecordingInProgress ||
+        CanStartRecordingFromShortcut ||
+        (!IsBusy && Transcription.IsBusy && CurrentState is RecordingState.Idle or RecordingState.Completed or RecordingState.Error && AreSourcesReadyToRecord);
+
+    public string ToggleRecordingLabel => IsRecordingInProgress || CurrentState == RecordingState.Stopping ? "Stop recording" : "Start recording";
+
+    /// <summary>
+    /// What the tray item and the record hotkey do: stop a running recording, otherwise start one with
+    /// the current recorder settings (the same path as the Record button). While a transcription is
+    /// running the window is shown instead, so the user sees why recording is unavailable.
+    /// </summary>
+    [RelayCommand]
+    private async Task ToggleRecordingAsync()
+    {
+        if (IsBusy || CurrentState == RecordingState.Stopping)
+        {
+            return;
+        }
+
+        if (IsRecordingInProgress)
+        {
+            await StopRecordingAsync();
+            return;
+        }
+
+        if (!CanStartRecordingFromShortcut)
+        {
+            if (Transcription.IsBusy && !IsCaptureActive)
+            {
+                ShowWindowRequested?.Invoke(this, EventArgs.Empty);
+            }
+
+            return;
+        }
+
+        if (IsSettingsVisible)
+        {
+            await CloseSettingsAsync();
+        }
+
+        if (CurrentRecording is not null)
+        {
+            NewRecording();
+        }
+
+        await StartRecordingAsync();
+    }
+
+    /// <summary>
+    /// Adds a marker at the current moment of the recording in progress. Stage 1 only routes the hotkey
+    /// here; markers themselves arrive in the next stage, so for now this does nothing.
+    /// </summary>
+    [RelayCommand]
+    private void AddMarker()
+    {
+    }
+
+    public const string DefaultRecordHotkeyText = "Ctrl+Alt+R";
+
+    public const string DefaultMarkerHotkeyText = "Ctrl+Alt+M";
+
+    private static readonly HotkeyGesture DefaultRecordGesture = HotkeyGesture.TryParse(DefaultRecordHotkeyText)!;
+
+    private static readonly HotkeyGesture DefaultMarkerGesture = HotkeyGesture.TryParse(DefaultMarkerHotkeyText)!;
+
+    /// <summary>Settings → Shortcuts: the start/stop recording hotkey.</summary>
+    public HotkeySettingViewModel RecordHotkey { get; }
+
+    /// <summary>Settings → Shortcuts: the add-marker hotkey.</summary>
+    public HotkeySettingViewModel MarkerHotkey { get; }
+
+    /// <summary>Both hotkey rows, in display order.</summary>
+    public IReadOnlyList<HotkeySettingViewModel> Hotkeys => [RecordHotkey, MarkerHotkey];
+
+    /// <summary>Why the last shortcut capture was refused; empty when it was accepted.</summary>
+    [ObservableProperty]
+    private string hotkeyMessage = string.Empty;
+
+    /// <summary>
+    /// Sets a hotkey from a captured key press (Win32 modifier flags and a virtual-key code). A combination
+    /// that is not allowed, or that the other hotkey already uses, is refused with a message.
+    /// </summary>
+    public void CaptureHotkey(HotkeySettingViewModel setting, int modifiers, int virtualKey)
+    {
+        ArgumentNullException.ThrowIfNull(setting);
+        var gesture = HotkeyGesture.TryCreate(modifiers, virtualKey);
+        if (gesture is null)
+        {
+            HotkeyMessage = "Use Ctrl, Alt or Windows together with a letter, number, function key or navigation key.";
+            return;
+        }
+
+        var other = ReferenceEquals(setting, RecordHotkey) ? MarkerHotkey : RecordHotkey;
+        if (other.IsEnabled && other.Gesture == gesture)
+        {
+            HotkeyMessage = $"{gesture.Format()} is already used by \"{other.Title}\".";
+            return;
+        }
+
+        HotkeyMessage = string.Empty;
+        setting.Gesture = gesture;
+    }
+
+    [RelayCommand]
+    private void ResetHotkey(HotkeySettingViewModel? setting)
+    {
+        if (setting is not null)
+        {
+            CaptureHotkey(setting, (int)setting.DefaultGesture.Modifiers, setting.DefaultGesture.VirtualKey);
+        }
+    }
+
+    private void LoadHotkeySettings()
+    {
+        RecordHotkey.Load(HotkeyGesture.TryParse(settings.HotkeyRecordGesture) ?? DefaultRecordGesture, settings.HotkeyRecordEnabled);
+        MarkerHotkey.Load(HotkeyGesture.TryParse(settings.HotkeyMarkerGesture) ?? DefaultMarkerGesture, settings.HotkeyMarkerEnabled);
+
+        // Two hotkeys on one combination cannot both register; the second falls back to its default.
+        if (RecordHotkey.IsEnabled && MarkerHotkey.IsEnabled && RecordHotkey.Gesture == MarkerHotkey.Gesture)
+        {
+            MarkerHotkey.Load(DefaultMarkerGesture, enabled: true);
+        }
+
+        ApplyHotkey(RecordHotkey);
+        ApplyHotkey(MarkerHotkey);
+    }
+
+    private void ApplyHotkey(HotkeySettingViewModel setting)
+    {
+        setting.Status = hotkeyService is null
+            ? HotkeyStatus.Off
+            : hotkeyService.Configure(setting.Action, setting.IsEnabled ? setting.Gesture : null);
+    }
+
+    private void OnHotkeySettingChanged(HotkeySettingViewModel setting) => ApplyHotkey(setting);
+
+    private void OnGlobalHotkeyStatusChanged(object? sender, EventArgs e)
+    {
+        _ = sender;
+        _ = e;
+        if (hotkeyService is null)
+        {
+            return;
+        }
+
+        RecordHotkey.Status = hotkeyService.GetStatus(RecordHotkey.Action);
+        MarkerHotkey.Status = hotkeyService.GetStatus(MarkerHotkey.Action);
+    }
+
+    private void OnGlobalHotkeyPressed(object? sender, HotkeyPressedEventArgs e)
+    {
+        _ = sender;
+        switch (e.Action)
+        {
+            case HotkeyAction.ToggleRecording:
+                ToggleRecordingCommand.Execute(null);
+                break;
+            case HotkeyAction.AddMarker:
+                AddMarkerCommand.Execute(null);
+                break;
+        }
+    }
 
     public bool IsSupportedOperatingSystem => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041);
 
@@ -682,6 +895,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             Transcription.ShowTimestamps = settings.ShowTranscriptTimestamps;
             IncludePrereleaseUpdates = settings.IncludePrereleaseUpdates;
             CheckForUpdatesOnStartup = settings.CheckForUpdatesOnStartup;
+            LoadHotkeySettings();
             RefreshAccelerationStatus();
             await RefreshDevicesCoreAsync(usePersistedSelection: true);
             await RefreshApplicationsCoreAsync();
@@ -699,9 +913,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
             var savedToken = await updateCredentialStore.LoadAsync();
             HasSavedUpdateToken = savedToken is not null;
-            if (HasSavedUpdateToken && !(CheckForUpdatesOnStartup && savedToken is not null))
+            if (HasSavedUpdateToken && !CheckForUpdatesOnStartup)
             {
-                UpdateStatusText = "GitHub token saved. Update checks are manual unless startup checks are enabled.";
+                UpdateStatusText = "Optional GitHub token saved. Update checks are manual unless startup checks are enabled.";
             }
             if (!IsSupportedOperatingSystem)
             {
@@ -725,7 +939,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
         // Deliberately not awaited: a slow or black-hole GitHub connection must not delay the window
         // becoming visible and responsive. The method observes all of its own exceptions.
-        if (CheckForUpdatesOnStartup && HasSavedUpdateToken)
+        if (CheckForUpdatesOnStartup)
         {
             _ = RunStartupUpdateCheckAsync();
         }
@@ -736,10 +950,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         try
         {
             var token = await updateCredentialStore.LoadAsync();
-            if (token is not null)
-            {
-                await CheckForUpdatesCoreAsync(token);
-            }
+            HasSavedUpdateToken = token is not null;
+            await CheckForUpdatesCoreAsync(token);
         }
         catch (Exception exception)
         {
@@ -906,6 +1118,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         settings.ShowTranscriptTimestamps = Transcription.ShowTimestamps;
         settings.IncludePrereleaseUpdates = IncludePrereleaseUpdates;
         settings.CheckForUpdatesOnStartup = CheckForUpdatesOnStartup;
+        settings.HotkeyRecordGesture = RecordHotkey.Gesture.Format();
+        settings.HotkeyRecordEnabled = RecordHotkey.IsEnabled;
+        settings.HotkeyMarkerGesture = MarkerHotkey.Gesture.Format();
+        settings.HotkeyMarkerEnabled = MarkerHotkey.IsEnabled;
     }
 
     [RelayCommand]
@@ -1307,7 +1523,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         if (string.IsNullOrWhiteSpace(pendingUpdateToken))
         {
-            UpdateStatusText = "Enter a GitHub token before saving.";
+            UpdateStatusText = "Enter a GitHub token before saving, or leave the field empty to check without one.";
             return;
         }
 
@@ -1316,7 +1532,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             await updateCredentialStore.SaveAsync(pendingUpdateToken);
             pendingUpdateToken = null;
             HasSavedUpdateToken = true;
-            UpdateStatusText = "GitHub update token saved securely for this Windows user.";
+            UpdateStatusText = "Optional GitHub token saved securely for this Windows user.";
         }
         catch (Exception exception)
         {
@@ -1333,7 +1549,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             pendingUpdateToken = null;
             availableUpdate = null;
             HasSavedUpdateToken = false;
-            UpdateStatusText = "GitHub update token cleared.";
+            UpdateStatusText = "GitHub update token cleared. Updates are now checked without a token.";
             OnPropertyChanged(nameof(CanDownloadAndInstallUpdate));
         }
         catch (Exception exception)
@@ -1348,16 +1564,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         var token = await updateCredentialStore.LoadAsync();
         HasSavedUpdateToken = token is not null;
-        if (token is null)
-        {
-            UpdateStatusText = "Save a GitHub token before checking for updates.";
-            return;
-        }
-
         await CheckForUpdatesCoreAsync(token);
     }
 
-    private async Task CheckForUpdatesCoreAsync(string token)
+    private async Task CheckForUpdatesCoreAsync(string? token)
     {
         if (IsUpdateBusy)
         {
@@ -1385,7 +1595,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         catch (Exception exception)
         {
             UpdateStatusText = $"Update check failed: {exception.Message}";
-            logger.LogError(exception, "Authenticated GitHub update check failed");
+            logger.LogError(exception, "GitHub update check failed (token used: {TokenUsed})", token is not null);
         }
         finally
         {
@@ -1405,11 +1615,6 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var token = await updateCredentialStore.LoadAsync();
         HasSavedUpdateToken = token is not null;
-        if (token is null)
-        {
-            UpdateStatusText = "The saved GitHub token is missing. Save it again before downloading.";
-            return;
-        }
 
         var release = availableUpdate;
         updateOperation = new CancellationTokenSource();
@@ -3107,6 +3312,12 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         Transcription.PropertyChanged -= OnTranscriptionPropertyChanged;
         Transcription.TranscriptSaved -= OnTranscriptSaved;
         Transcription.TranscriptionCompleted -= OnTranscriptionCompleted;
+        if (hotkeyService is not null)
+        {
+            hotkeyService.HotkeyPressed -= OnGlobalHotkeyPressed;
+            hotkeyService.StatusChanged -= OnGlobalHotkeyStatusChanged;
+        }
+
         uiTimer.Stop();
         GC.SuppressFinalize(this);
     }

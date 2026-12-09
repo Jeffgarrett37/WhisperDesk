@@ -9,6 +9,7 @@ public enum SettingsSection
 {
     Transcription,
     Display,
+    Shortcuts,
     Library,
     Tags,
     Models,

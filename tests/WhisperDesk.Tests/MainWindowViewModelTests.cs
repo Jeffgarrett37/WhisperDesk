@@ -1437,8 +1437,10 @@ public sealed class MainWindowViewModelTests
             TranscriptRepository transcriptRepository,
             ITranscriptSearchIndex searchIndex,
             InMemorySettingsStore settingsStore,
-            MainWindowViewModel viewModel)
+            MainWindowViewModel viewModel,
+            FakeGlobalHotkeyService hotkeys)
         {
+            Hotkeys = hotkeys;
             Temporary = temporary;
             Storage = storage;
             ImportService = importService;
@@ -1456,6 +1458,8 @@ public sealed class MainWindowViewModelTests
         }
 
         public TemporaryDirectory Temporary { get; }
+
+        public FakeGlobalHotkeyService Hotkeys { get; }
 
         public RecordingStorage Storage { get; }
 
@@ -1518,6 +1522,7 @@ public sealed class MainWindowViewModelTests
             var credentialStore = new InMemoryUpdateCredentialStore();
             var updateService = new StubUpdateService();
             var settingsStore = new InMemorySettingsStore();
+            var hotkeys = new FakeGlobalHotkeyService();
             var viewModel = new MainWindowViewModel(
                 deviceService ?? new NoOpAudioDeviceService(),
                 new NoOpProcessApplicationService(),
@@ -1540,7 +1545,8 @@ public sealed class MainWindowViewModelTests
                 NullLogger<MainWindowViewModel>.Instance,
                 inputLevelMonitor: inputLevelMonitor,
                 waveformService: waveformService,
-                timeProvider: timeProvider);
+                timeProvider: timeProvider,
+                globalHotkeyService: hotkeys);
 
             return Task.FromResult(new Fixture(
                 temporary,
@@ -1556,7 +1562,8 @@ public sealed class MainWindowViewModelTests
                 transcriptRepository,
                 searchIndex,
                 settingsStore,
-                viewModel));
+                viewModel,
+                hotkeys));
         }
 
         /// <summary>
@@ -1565,7 +1572,7 @@ public sealed class MainWindowViewModelTests
         /// tests that need to verify a setting persisted by one view model is picked up by another after
         /// a restart. The caller is responsible for disposing the returned view model.
         /// </summary>
-        public MainWindowViewModel CreateAdditionalViewModel()
+        public MainWindowViewModel CreateAdditionalViewModel(FakeGlobalHotkeyService? hotkeys = null)
         {
             var transcription = new TranscriptionViewModel(
                 new StubModelManager(),
@@ -1600,7 +1607,8 @@ public sealed class MainWindowViewModelTests
                 SearchIndex,
                 AppVersionInfo.FromString("0.2.0-beta.1+test"),
                 transcription,
-                NullLogger<MainWindowViewModel>.Instance);
+                NullLogger<MainWindowViewModel>.Instance,
+                globalHotkeyService: hotkeys);
         }
 
         public async Task<RecordingCatalogItem> CreateCompletedRecordingAsync(string name, DateTimeOffset? createdAt = null)

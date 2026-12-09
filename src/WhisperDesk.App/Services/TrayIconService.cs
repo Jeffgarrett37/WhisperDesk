@@ -1,5 +1,6 @@
 using System.Windows;
 using Microsoft.Win32;
+using WhisperDesk.App.ViewModels;
 using WhisperDesk.App.Views;
 
 namespace WhisperDesk.App.Services;
@@ -12,13 +13,19 @@ namespace WhisperDesk.App.Services;
 public sealed class TrayIconService : ITrayIconService
 {
     private readonly IAppLifetime appLifetime;
+    private readonly MainWindowViewModel viewModel;
+    private System.Windows.Forms.ToolStripMenuItem? recordItem;
     private System.Windows.Forms.NotifyIcon? notifyIcon;
     private System.Windows.Forms.ContextMenuStrip? menu;
     private System.Drawing.Font? boldFont;
     private System.Drawing.Icon? currentIcon;
     private bool subscribed;
 
-    public TrayIconService(IAppLifetime appLifetime) => this.appLifetime = appLifetime;
+    public TrayIconService(IAppLifetime appLifetime, MainWindowViewModel viewModel)
+    {
+        this.appLifetime = appLifetime;
+        this.viewModel = viewModel;
+    }
 
     public void Show()
     {
@@ -31,10 +38,17 @@ public sealed class TrayIconService : ITrayIconService
         boldFont = new System.Drawing.Font(menu.Font, System.Drawing.FontStyle.Bold);
         var open = new System.Windows.Forms.ToolStripMenuItem("Open WhisperDesk") { Font = boldFont };
         open.Click += (_, _) => OpenMainWindow();
+        recordItem = new System.Windows.Forms.ToolStripMenuItem("Start recording");
+        // The same command as the Record button and the record hotkey. It never shows the window to
+        // start a recording (only when a running transcription blocks it, via ShowWindowRequested).
+        recordItem.Click += (_, _) => viewModel.ToggleRecordingCommand.Execute(null);
         var quit = new System.Windows.Forms.ToolStripMenuItem("Quit WhisperDesk");
         quit.Click += (_, _) => appLifetime.RequestExit();
         menu.Items.Add(open);
+        menu.Items.Add(recordItem);
+        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         menu.Items.Add(quit);
+        menu.Opening += (_, _) => RefreshRecordItem();
 
         currentIcon = RenderCurrent();
         notifyIcon = new System.Windows.Forms.NotifyIcon
@@ -69,10 +83,23 @@ public sealed class TrayIconService : ITrayIconService
 
         menu?.Dispose();
         menu = null;
+        recordItem = null;
         boldFont?.Dispose();
         boldFont = null;
         currentIcon?.Dispose();
         currentIcon = null;
+    }
+
+    /// <summary>Brings the item's text and enabled state in line with the recorder just before the menu opens.</summary>
+    private void RefreshRecordItem()
+    {
+        if (recordItem is null)
+        {
+            return;
+        }
+
+        recordItem.Text = viewModel.ToggleRecordingLabel;
+        recordItem.Enabled = viewModel.CanToggleRecording;
     }
 
     private static System.Drawing.Icon RenderCurrent() =>

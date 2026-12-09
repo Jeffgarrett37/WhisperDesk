@@ -759,6 +759,8 @@
                                          IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Transcription}" />
                             <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Display"
                                          IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Display}" />
+                            <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Shortcuts"
+                                         IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Shortcuts}" />
                             <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Library"
                                          IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Library}" />
                             <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Tags"
@@ -890,6 +892,53 @@
                             </StackPanel>
 
                             <!-- Library -->
+                            <!-- Shortcuts: global hotkeys, each changeable by pressing the new combination, or off. -->
+                            <StackPanel Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Shortcuts}">
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <ctl:TrackedText Text="GLOBAL HOTKEYS" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,14" />
+                                        <ItemsControl ItemsSource="{Binding Hotkeys}" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Margin="0,0,0,18">
+                                                        <CheckBox Style="{StaticResource ToggleSwitch}" Content="{Binding Title}" FontSize="12.5"
+                                                                  IsChecked="{Binding IsEnabled}" />
+                                                        <TextBlock Text="{Binding Description}" FontSize="11.5" TextWrapping="Wrap" Margin="48,4,0,0"
+                                                                   Foreground="{DynamicResource SecondaryTextBrush}" />
+                                                        <StackPanel Orientation="Horizontal" Margin="48,8,0,0">
+                                                            <TextBox Style="{StaticResource CompactTextBox}" Width="190" IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                                                                     Text="{Binding GestureText, Mode=OneWay}" IsEnabled="{Binding IsEnabled}"
+                                                                     PreviewKeyDown="OnHotkeyCaptureKeyDown"
+                                                                     ToolTip="Click here, then press the new key combination."
+                                                                     AutomationProperties.Name="Press a new key combination" />
+                                                            <Button Style="{StaticResource SettingsButton}" Content="Reset" Margin="8,0,0,0"
+                                                                    Command="{Binding DataContext.ResetHotkeyCommand, RelativeSource={RelativeSource AncestorType=ScrollViewer}}"
+                                                                    CommandParameter="{Binding}"
+                                                                    AutomationProperties.Name="Reset shortcut to its default" />
+                                                            <ContentControl VerticalAlignment="Center" Margin="12,0,0,0" Content="{Binding StatusText}">
+                                                                <ContentControl.Style>
+                                                                    <Style TargetType="ContentControl" BasedOn="{StaticResource SettingsChipNeutral}">
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsUnavailable}" Value="True">
+                                                                                <Setter Property="Background" Value="{DynamicResource ChipDangerBrush}" />
+                                                                                <Setter Property="Foreground" Value="{DynamicResource ChipDangerTextBrush}" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </ContentControl.Style>
+                                                            </ContentControl>
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="{Binding HotkeyMessage}" FontSize="11.5" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                                   Visibility="{Binding HotkeyMessage, Converter={StaticResource StringToVisibility}}" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
                             <StackPanel Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Library}">
                                 <Border Style="{StaticResource SettingsCard}">
                                     <StackPanel>
@@ -1337,7 +1386,7 @@
                                             <ContentControl Grid.Column="1" AutomationProperties.Name="Update token state">
                                                 <ContentControl.Style>
                                                     <Style TargetType="ContentControl" BasedOn="{StaticResource SettingsChipNeutral}">
-                                                        <Setter Property="Content" Value="No token saved" />
+                                                        <Setter Property="Content" Value="No token needed" />
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding HasSavedUpdateToken}" Value="True">
                                                                 <Setter Property="Content" Value="Token saved" />
@@ -1351,9 +1400,9 @@
                                         </Grid>
                                         <TextBlock Text="{Binding AppVersion, StringFormat=Current version: {0}}" FontWeight="SemiBold" FontSize="13.5"
                                                    Typography.NumeralAlignment="Tabular" />
-                                        <TextBlock Text="Updates come from the private WhisperDesk GitHub repository. The token needs read access only to this repository."
+                                        <TextBlock Text="Updates come from the public WhisperDesk GitHub releases and are checked without signing in. A GitHub token is optional: if you save one it is sent with update requests (read-only access is enough), which raises GitHub's hourly request limit."
                                                    FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
-                                        <TextBlock Text="GitHub token" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,16,0,5" />
+                                        <TextBlock Text="GitHub token (optional)" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,16,0,5" />
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
@@ -1361,7 +1410,7 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <PasswordBox x:Name="UpdateTokenPasswordBox" Style="{StaticResource CompactPasswordBox}"
-                                                         AutomationProperties.Name="GitHub update token" />
+                                                         AutomationProperties.Name="Optional GitHub update token" />
                                             <Button Grid.Column="1" Style="{StaticResource SettingsButton}" Content="Save" Margin="8,0,0,0"
                                                     Click="OnSaveUpdateTokenClick"
                                                     AutomationProperties.Name="Save GitHub update token" />
