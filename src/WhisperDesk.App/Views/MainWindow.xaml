@@ -405,10 +405,15 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="{Binding LibraryStatusLine}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}"
                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" />
-                        <Button Grid.Column="1" Style="{StaticResource SmallButton}" ctl:MenuOnClick.IsEnabled="True"
+                        <Button Grid.Column="1" Style="{StaticResource SmallButton}" Content="{Binding SelectModeLabel}" Margin="0,0,6,0"
+                                Command="{Binding ToggleBatchSelectModeCommand}"
+                                Visibility="{Binding HasBatchQueue, Converter={StaticResource BooleanToVisibility}}"
+                                AutomationProperties.Name="Select recordings" ToolTip="Tick several recordings to transcribe them together" />
+                        <Button Grid.Column="2" Style="{StaticResource SmallButton}" ctl:MenuOnClick.IsEnabled="True"
                                 AutomationProperties.Name="Sort recordings" ToolTip="Sort the recording library">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="{Binding SortOrderLabel}" VerticalAlignment="Center" />
@@ -429,6 +434,37 @@
                             </Button.ContextMenu>
                         </Button>
                     </Grid>
+
+                    <!-- Batch transcription: the actions in Select mode, then the queue summary with Cancel queue. -->
+                    <StackPanel Margin="4,0,0,8" Visibility="{Binding IsBatchSelectMode, Converter={StaticResource BooleanToVisibility}}">
+                        <Button Content="{Binding TranscribeSelectedLabel}" Command="{Binding TranscribeSelectedCommand}"
+                                IsEnabled="{Binding CanTranscribeSelected}"
+                                AutomationProperties.Name="Transcribe selected recordings"
+                                ToolTip="Queue the ticked recordings for transcription, one at a time, with the default model and language" />
+                        <Button Content="Transcribe all untranscribed" Command="{Binding TranscribeAllUntranscribedCommand}"
+                                IsEnabled="{Binding CanTranscribeAllUntranscribed}" Margin="0,6,0,0"
+                                AutomationProperties.Name="Transcribe all untranscribed recordings"
+                                ToolTip="Queue every recording that has no transcript, or only a partial one" />
+                    </StackPanel>
+                    <Grid Margin="4,0,0,8" Visibility="{Binding IsQueueSummaryVisible, Converter={StaticResource BooleanToVisibility}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding QueueSummaryText}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource ChipAccentTextBrush}" VerticalAlignment="Center"
+                                   Typography.NumeralAlignment="Tabular" AutomationProperties.Name="Transcription queue status" />
+                        <Button Grid.Column="1" Style="{StaticResource SmallButton}" Content="Cancel queue" Command="{Binding CancelQueueCommand}"
+                                Visibility="{Binding IsQueueActive, Converter={StaticResource BooleanToVisibility}}"
+                                AutomationProperties.Name="Cancel the transcription queue"
+                                ToolTip="Stop the running transcription and drop everything still waiting. Existing transcripts are kept." />
+                        <Button Grid.Column="1" Style="{StaticResource SmallButton}" Content="Clear" Command="{Binding ClearQueueSummaryCommand}"
+                                Visibility="{Binding CanClearQueueSummary, Converter={StaticResource BooleanToVisibility}}"
+                                AutomationProperties.Name="Dismiss the queue summary" ToolTip="Dismiss this summary" />
+                    </Grid>
+                    <TextBlock Text="{Binding QueueMessage}" FontSize="11.5" Margin="4,0,0,8" TextWrapping="Wrap"
+                               Foreground="{DynamicResource SecondaryTextBrush}"
+                               Visibility="{Binding HasQueueMessage, Converter={StaticResource BooleanToVisibility}}" />
                     <ItemsControl Margin="4,0,0,0"
                                   Visibility="{Binding HasTagFilters, Converter={StaticResource BooleanToVisibility}}">
                         <ItemsControl.Resources>
@@ -472,6 +508,9 @@
                         </StackPanel>
                         <TextBlock Text="{Binding CapturingSummary}" FontSize="11.5" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource DangerTextBrush}" Typography.NumeralAlignment="Tabular" />
+                        <TextBlock Text="{Binding QueueSummaryText}" FontSize="11.5" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   Visibility="{Binding IsQueueActive, Converter={StaticResource BooleanToVisibility}}" />
                     </StackPanel>
                 </Border>
 
@@ -500,60 +539,69 @@
                             <Button Style="{StaticResource RowButton}"
                                     Command="{Binding DataContext.SelectRecordingCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                     CommandParameter="{Binding}">
-                                <StackPanel>
-                                    <TextBlock Text="{Binding NameLabel}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding NameLabel}" />
-                                    <TextBlock Text="{Binding MetaLabel}" FontSize="11.5" Margin="0,3,0,0"
-                                               Foreground="{DynamicResource SecondaryTextBrush}" Typography.NumeralAlignment="Tabular" />
-                                    <ItemsControl ItemsSource="{Binding Chips}" Margin="0,1,0,-6" Focusable="False">
-                                        <ItemsControl.Style>
-                                            <Style TargetType="ItemsControl">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding DataContext.IsCaptureActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
-                                                        <Setter Property="Visibility" Value="Collapsed" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </ItemsControl.Style>
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <WrapPanel Margin="0,6,0,0" />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <ContentControl Content="{Binding Text}" Margin="0,0,6,6" Focusable="False">
-                                                    <ContentControl.Style>
-                                                        <Style TargetType="ContentControl" BasedOn="{StaticResource ChipNeutral}">
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding Kind}" Value="Accent">
-                                                                    <Setter Property="Background" Value="{DynamicResource ChipAccentBrush}" />
-                                                                    <Setter Property="Foreground" Value="{DynamicResource ChipAccentTextBrush}" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding Kind}" Value="Success">
-                                                                    <Setter Property="Background" Value="{DynamicResource ChipSuccessBrush}" />
-                                                                    <Setter Property="Foreground" Value="{DynamicResource ChipSuccessTextBrush}" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding Kind}" Value="Warning">
-                                                                    <Setter Property="Background" Value="{DynamicResource ChipWarningBrush}" />
-                                                                    <Setter Property="Foreground" Value="{DynamicResource ChipWarningTextBrush}" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </ContentControl.Style>
-                                                </ContentControl>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                    <!-- The transcript text that matched the search, with the query marked. -->
-                                    <Border Background="{DynamicResource SearchMatchRowBrush}" CornerRadius="7" Padding="7,5" Margin="0,1,0,0"
-                                            ToolTip="{Binding SearchHitLabel}"
-                                            Visibility="{Binding HasSearchHit, Converter={StaticResource BooleanToVisibility}}">
-                                        <TextBlock FontSize="11.5" Foreground="{DynamicResource SearchSnippetTextBrush}" TextWrapping="Wrap"
-                                                   TextTrimming="CharacterEllipsis" MaxHeight="36"
-                                                   ctl:HighlightedText.Text="{Binding SearchHitSnippet}"
-                                                   ctl:HighlightedText.Query="{Binding DataContext.LibrarySearchText, RelativeSource={RelativeSource AncestorType=Window}}" />
-                                    </Border>
-                                </StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox IsChecked="{Binding IsBatchSelected, Mode=TwoWay}" VerticalAlignment="Top" Margin="0,2,10,0" Focusable="False"
+                                              Visibility="{Binding DataContext.IsBatchSelectMode, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BooleanToVisibility}}"
+                                              AutomationProperties.Name="Select for batch transcription" ToolTip="Include in Transcribe selected" />
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Text="{Binding NameLabel}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding NameLabel}" />
+                                        <TextBlock Text="{Binding MetaLabel}" FontSize="11.5" Margin="0,3,0,0"
+                                                   Foreground="{DynamicResource SecondaryTextBrush}" Typography.NumeralAlignment="Tabular" />
+                                        <ItemsControl ItemsSource="{Binding Chips}" Margin="0,1,0,-6" Focusable="False">
+                                            <ItemsControl.Style>
+                                                <Style TargetType="ItemsControl">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding DataContext.IsCaptureActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </ItemsControl.Style>
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <WrapPanel Margin="0,6,0,0" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <ContentControl Content="{Binding Text}" Margin="0,0,6,6" Focusable="False">
+                                                        <ContentControl.Style>
+                                                            <Style TargetType="ContentControl" BasedOn="{StaticResource ChipNeutral}">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Kind}" Value="Accent">
+                                                                        <Setter Property="Background" Value="{DynamicResource ChipAccentBrush}" />
+                                                                        <Setter Property="Foreground" Value="{DynamicResource ChipAccentTextBrush}" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding Kind}" Value="Success">
+                                                                        <Setter Property="Background" Value="{DynamicResource ChipSuccessBrush}" />
+                                                                        <Setter Property="Foreground" Value="{DynamicResource ChipSuccessTextBrush}" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding Kind}" Value="Warning">
+                                                                        <Setter Property="Background" Value="{DynamicResource ChipWarningBrush}" />
+                                                                        <Setter Property="Foreground" Value="{DynamicResource ChipWarningTextBrush}" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </ContentControl.Style>
+                                                    </ContentControl>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <!-- The transcript text that matched the search, with the query marked. -->
+                                        <Border Background="{DynamicResource SearchMatchRowBrush}" CornerRadius="7" Padding="7,5" Margin="0,1,0,0"
+                                                ToolTip="{Binding SearchHitLabel}"
+                                                Visibility="{Binding HasSearchHit, Converter={StaticResource BooleanToVisibility}}">
+                                            <TextBlock FontSize="11.5" Foreground="{DynamicResource SearchSnippetTextBrush}" TextWrapping="Wrap"
+                                                       TextTrimming="CharacterEllipsis" MaxHeight="36"
+                                                       ctl:HighlightedText.Text="{Binding SearchHitSnippet}"
+                                                       ctl:HighlightedText.Query="{Binding DataContext.LibrarySearchText, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                        </Border>
+                                    </StackPanel>
+                                </Grid>
                             </Button>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
@@ -1893,6 +1941,25 @@
                                 <Button Grid.Column="1" Style="{StaticResource CompactButton}" Content="Cancel" Margin="16,0,0,0"
                                         Command="{Binding CancelCommand}" IsEnabled="{Binding CanCancel}"
                                         AutomationProperties.Name="Cancel" ToolTip="Cancel the running download or transcription" />
+                            </Grid>
+
+                            <!-- Working: the batch queue is transcribing (or about to transcribe) this recording. -->
+                            <Grid Margin="0,16,0,0" Visibility="{Binding IsOpenRecordingInQueue, Converter={StaticResource BooleanToVisibility}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <ProgressBar Height="6" Minimum="0" Maximum="1" Value="{Binding QueueProgress, Mode=OneWay, TargetNullValue=0}"
+                                                 IsIndeterminate="{Binding IsQueueProgressIndeterminate, Mode=OneWay}"
+                                                 AutomationProperties.Name="Batch transcription progress" />
+                                    <TextBlock Text="{Binding QueueStatusMessage}" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource SecondaryTextBrush}" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Style="{StaticResource CompactButton}" Content="Cancel queue" Margin="16,0,0,0"
+                                        Command="{Binding DataContext.CancelQueueCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        AutomationProperties.Name="Cancel the transcription queue"
+                                        ToolTip="Stop the running transcription and drop everything still waiting. Existing transcripts are kept." />
                             </Grid>
 
                             <TextBlock Text="{Binding ErrorMessage}" FontSize="12" Margin="0,12,0,0" TextWrapping="Wrap"

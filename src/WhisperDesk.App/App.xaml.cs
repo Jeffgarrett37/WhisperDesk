@@ -149,6 +149,8 @@ public partial class App : Application, IDisposable
                 services.AddSingleton<IAudioPreprocessor>(provider => provider.GetRequiredService<AudioTranscriptionPreprocessor>());
                 services.AddSingleton<ISpeakerReidentifier, SpeakerReidentifier>();
                 services.AddSingleton<ITranscriptionEngine, WhisperNetTranscriptionEngine>();
+                services.AddSingleton<ITranscriptionJobRunner, TranscriptionJobRunner>();
+                services.AddSingleton<TranscriptionQueueService>();
                 services.AddSingleton<IRecordingImportService, RecordingImportService>();
                 services.AddSingleton<IThemeService>(_ => new ThemeService(this));
                 services.AddSingleton<IDesktopDialogService, DesktopDialogService>();

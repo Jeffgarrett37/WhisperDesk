@@ -27,8 +27,14 @@ public partial class TranscriptionViewModel(
     ISpeakerModelManager speakerModelManager,
     ISpeechModelManager speechModelManager,
     ISpeakerReidentifier speakerReidentifier,
-    ILogger<TranscriptionViewModel> logger) : ObservableObject, IDisposable
+    ILogger<TranscriptionViewModel> logger,
+    // Optional: the same pipeline the batch queue runs. Without one the view model builds its own from
+    // the services it already has, so there is only ever one implementation of "transcribe a recording".
+    ITranscriptionJobRunner? jobRunner = null) : ObservableObject, IDisposable
 {
+    private readonly ITranscriptionJobRunner runner = jobRunner
+        ?? new TranscriptionJobRunner(transcriptionEngine, transcriptRepository, speakerModelManager, speechModelManager);
+
     private CancellationTokenSource? transcriptionOperation;
     private CancellationTokenSource? downloadOperation;
     private DownloadTarget activeDownload;
@@ -105,6 +111,22 @@ public partial class TranscriptionViewModel(
     /// <summary>A recording is being captured; set by <see cref="MainWindowViewModel"/>. Speaker identification never runs during capture.</summary>
     [ObservableProperty]
     private bool isCaptureActive;
+
+    /// <summary>
+    /// A batch-queue item is transcribing right now (any recording). It is deliberately not part of
+    /// <see cref="IsBusy"/>: recording wins over queued work, so it must never block the Record button.
+    /// It does stop a second Whisper run from starting here.
+    /// </summary>
+    [ObservableProperty]
+    private bool isQueueTranscribing;
+
+    /// <summary>The open recording's place in the batch queue (queued or transcribing), or null when it is not in it.</summary>
+    [ObservableProperty]
+    private QueueItemState? openRecordingQueueState;
+
+    /// <summary>The open recording's queued run progress (0..1), or null while unknown.</summary>
+    [ObservableProperty]
+    private double? queueProgress;
 
     [ObservableProperty]
     private bool isProgressIndeterminate;
@@ -295,7 +317,85 @@ public partial class TranscriptionViewModel(
 
     public bool CanDelete => SelectedModel is { IsInstalled: true } && !IsBusy;
 
-    public bool CanTranscribe => recording is not null && SelectedModel is { IsInstalled: true } && !IsBusy;
+    public bool CanTranscribe =>
+        recording is not null &&
+        SelectedModel is { IsInstalled: true } &&
+        !IsBusy &&
+        !IsQueueTranscribing &&
+        !IsOpenRecordingInQueue;
+
+    /// <summary>The open recording is waiting in, or being transcribed by, the batch queue, so it must not be started a second time.</summary>
+    public bool IsOpenRecordingInQueue => OpenRecordingQueueState is not null;
+
+    /// <summary>The batch queue is transcribing the open recording right now (the card shows it as in progress).</summary>
+    public bool IsOpenRecordingQueueRunning => OpenRecordingQueueState == QueueItemState.Transcribing;
+
+    /// <summary>The queued run has started but has not reported a fraction yet.</summary>
+    public bool IsQueueProgressIndeterminate => IsOpenRecordingQueueRunning && QueueProgress is null;
+
+    /// <summary>What the card's progress strip says while the queue works on the open recording.</summary>
+    public string QueueStatusMessage => OpenRecordingQueueState switch
+    {
+        QueueItemState.Transcribing => "Transcribing in the batch queue…",
+        QueueItemState.Queued => "Waiting in the batch queue.",
+        _ => string.Empty,
+    };
+
+    /// <summary>
+    /// Told by <see cref="MainWindowViewModel"/> whenever the batch queue changes: whether any item is
+    /// transcribing, and the state and progress of the recording that is open here.
+    /// </summary>
+    public void SetQueueContext(bool queueTranscribing, QueueItemState? openState, double? fraction)
+    {
+        var state = openState is QueueItemState.Queued or QueueItemState.Transcribing ? openState : null;
+        var progress = state == QueueItemState.Transcribing ? fraction : null;
+        var stateChanged = IsQueueTranscribing != queueTranscribing || OpenRecordingQueueState != state;
+        var progressChanged = QueueProgress != progress;
+        if (!stateChanged && !progressChanged)
+        {
+            return;
+        }
+
+        IsQueueTranscribing = queueTranscribing;
+        OpenRecordingQueueState = state;
+        QueueProgress = progress;
+        if (stateChanged)
+        {
+            NotifyDerivedProperties();
+        }
+        else
+        {
+            // Only the percentage moved: refresh what shows it, not everything the card derives.
+            OnPropertyChanged(nameof(StatusChip));
+            OnPropertyChanged(nameof(StatusChipText));
+            OnPropertyChanged(nameof(IsQueueProgressIndeterminate));
+        }
+    }
+
+    /// <summary>
+    /// The batch queue finished a transcript for the recording that is open here and has already saved
+    /// it: show it, exactly as a transcription started from this view would. Ignored for any other recording.
+    /// </summary>
+    public void AdoptQueuedTranscript(string recordingId, Transcript generated)
+    {
+        ArgumentNullException.ThrowIfNull(generated);
+        if (recording is null || !string.Equals(recording.Metadata.Id, recordingId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        Transcript = generated;
+        ErrorMessage = generated.Errors.Count == 0 ? null : string.Join(Environment.NewLine, generated.Errors);
+        StatusMessage = generated.Status == TranscriptStatus.Complete
+            ? "Transcription complete"
+            : "Transcription completed partially. See the reported source error.";
+        RunNote = generated.Status == TranscriptStatus.Complete ? null : StatusMessage;
+        NotifyDerivedProperties();
+        if (generated.Segments.Count > 0)
+        {
+            TranscriptionCompleted?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
     public bool CanCancel => IsBusy;
 
@@ -306,10 +406,15 @@ public partial class TranscriptionViewModel(
     // ---- The completed-recording "Local transcription" card ----------------------------------------------
 
     /// <summary>The card's status chip: "Done · 5m 09s in 48s on Vulkan", "Transcribing 62%" or "Not transcribed".</summary>
-    public RowChip StatusChip => TranscriptionStatusText.Chip(
-        IsTranscribing,
-        IsTranscribing && !IsProgressIndeterminate ? ProgressValue : null,
-        Transcript);
+    public RowChip StatusChip => OpenRecordingQueueState switch
+    {
+        QueueItemState.Transcribing => TranscriptionStatusText.Chip(true, QueueProgress, Transcript),
+        QueueItemState.Queued => new RowChip("Queued", RowChipKind.Accent),
+        _ => TranscriptionStatusText.Chip(
+            IsTranscribing,
+            IsTranscribing && !IsProgressIndeterminate ? ProgressValue : null,
+            Transcript),
+    };
 
     public string StatusChipText => StatusChip.Text;
 
@@ -733,6 +838,11 @@ public partial class TranscriptionViewModel(
                 return "Wait for the current download, transcription or speaker identification to finish.";
             }
 
+            if (IsQueueTranscribing || IsOpenRecordingInQueue)
+            {
+                return "Wait for the batch transcription queue to finish this recording.";
+            }
+
             if (Transcript is null || recording is null)
             {
                 return "Open a transcript first.";
@@ -1002,8 +1112,8 @@ public partial class TranscriptionViewModel(
         // Captured once, up front: `recording` is a mutable field that LoadRecordingAsync can reassign
         // (or null out) if the user switches recordings while this transcription is still awaiting I/O.
         // Everything below must use these locals, not the field, once execution can be interleaved.
-        var recordingId = recording.Metadata.Id;
-        var recordingDirectory = recording.DirectoryPath;
+        var target = recording;
+        var recordingId = target.Metadata.Id;
 
         transcriptionOperation = new CancellationTokenSource();
         IsTranscribing = true;
@@ -1016,30 +1126,13 @@ public partial class TranscriptionViewModel(
 
         try
         {
-            var metadata = recording.Metadata;
-            var isImported = metadata.ImportedAudio is not null;
-            var microphonePath = isImported ? recording.MixPath : ResolveSourcePath(recording.DirectoryPath, metadata.Microphone.File);
-            var computerPath = !isImported
-                ? ResolveSourcePath(recording.DirectoryPath, metadata.ComputerAudio.File)
-                : null;
-            // A request for exactly one speaker skips diarization entirely, so it needs no speaker models.
-            var speakerModelsMissing = IdentifySpeakers
-                && !SingleSpeakerAssignment.Applies(ExpectedSpeakerCount)
-                && !speakerModelManager.IsInstalled;
-            var speechModelMissing = !speechModelManager.IsInstalled;
-            var request = new TranscriptionRequest(
-                recordingId,
-                recordingDirectory,
-                microphonePath,
-                computerPath,
-                recording.Duration,
+            var options = new TranscriptionJobOptions(
                 SelectedModel.Model,
                 SelectedLanguage,
-                isImported ? TranscriptSource.Imported : TranscriptSource.You,
                 GpuDeviceIndex,
                 ThreadCount,
                 UseFlashAttention,
-                IdentifySpeakers && !speakerModelsMissing,
+                IdentifySpeakers,
                 ExpectedSpeakerCount,
                 SpeakerMatchThreshold);
             var progress = new Progress<TranscriptionProgress>(value =>
@@ -1050,8 +1143,10 @@ public partial class TranscriptionViewModel(
                 lastProgressWasSpeakerIdentification = value.Message.Contains("Identifying speakers", StringComparison.Ordinal);
             });
 
-            var generated = await transcriptionEngine.TranscribeAsync(request, progress, transcriptionOperation.Token);
-            await transcriptRepository.SaveAsync(recordingDirectory, generated, transcriptionOperation.Token);
+            var result = await runner.RunAsync(target, options, progress, transcriptionOperation.Token);
+            var generated = result.Transcript;
+            var speakerModelsMissing = result.SpeakerModelsMissing;
+            var speechModelMissing = result.SpeechModelMissing;
 
             // The user may have switched to a different recording while this awaited; only reflect the
             // result in the UI if the recording this transcription was for is still the one loaded. The
@@ -1753,6 +1848,10 @@ public partial class TranscriptionViewModel(
         OnPropertyChanged(nameof(StatusChip));
         OnPropertyChanged(nameof(StatusChipText));
         OnPropertyChanged(nameof(StatusChipKind));
+        OnPropertyChanged(nameof(IsOpenRecordingInQueue));
+        OnPropertyChanged(nameof(IsOpenRecordingQueueRunning));
+        OnPropertyChanged(nameof(IsQueueProgressIndeterminate));
+        OnPropertyChanged(nameof(QueueStatusMessage));
         OnPropertyChanged(nameof(IsSelectedModelMissing));
         OnPropertyChanged(nameof(ShowPrimaryDownload));
         OnPropertyChanged(nameof(ShowSecondaryDownload));

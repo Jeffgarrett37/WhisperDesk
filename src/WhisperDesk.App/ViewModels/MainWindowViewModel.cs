@@ -323,7 +323,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
         // Optional too: without one there are simply no global hotkeys.
         IGlobalHotkeyService? globalHotkeyService = null,
         // Optional too: without one old recordings are simply never compressed.
-        IRecordingCompressionScheduler? compressionScheduler = null)
+        IRecordingCompressionScheduler? compressionScheduler = null,
+        // Optional too: without one the library simply offers no batch transcription.
+        TranscriptionQueueService? transcriptionQueue = null)
     {
         hotkeyService = globalHotkeyService;
         this.compressionScheduler = compressionScheduler;
@@ -386,6 +388,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
         Transcription.TranscriptSaved += OnTranscriptSaved;
         Transcription.TranscriptionCompleted += OnTranscriptionCompleted;
         this.logger = logger;
+        AttachTranscriptionQueue(transcriptionQueue);
 
         uiTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
@@ -927,6 +930,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
     bool ICompressionActivityGate.IsIdle =>
         !IsBusy &&
         !Transcription.IsBusy &&
+        !(transcriptionQueue?.IsActive ?? false) &&
         CurrentState is RecordingState.Idle or RecordingState.Completed or RecordingState.Error;
 
     string? ICompressionActivityGate.OpenRecordingId => CurrentRecording?.Metadata.Id;
@@ -1051,7 +1055,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
         !string.IsNullOrWhiteSpace(RecordingName) &&
         !string.Equals(RecordingName.Trim(), CurrentRecording.DisplayName, StringComparison.Ordinal);
 
-    public bool CanDeleteRecording => CurrentRecording is not null && !IsBusy && !Transcription.IsBusy;
+    public bool CanDeleteRecording =>
+        CurrentRecording is not null && !IsBusy && !Transcription.IsBusy && !Transcription.IsOpenRecordingInQueue;
 
     public bool CanImportRecording => !IsBusy && IsSourceSelectionEnabled;
 
@@ -1236,6 +1241,19 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
             catch (Exception exception)
             {
                 logger.LogWarning(exception, "Stopping background compression failed");
+            }
+        }
+
+        if (transcriptionQueue is not null)
+        {
+            // The queue is in memory only: shutting down drops it and stops the running item cleanly.
+            try
+            {
+                await transcriptionQueue.StopAsync();
+            }
+            catch (Exception exception)
+            {
+                logger.LogWarning(exception, "Stopping the transcription queue failed");
             }
         }
 
@@ -1432,6 +1450,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
         CurrentRecording = null;
         try
         {
+            // Recording wins over queued transcription: the queue pauses, and the item it is running is
+            // stopped (its stored transcript is untouched) and goes back to the front. Awaited, so no
+            // Whisper run is left when capture starts; the queue resumes once the recording is finalized.
+            await PauseQueueForRecordingAsync();
+
             if (CurrentState == RecordingState.Error)
             {
                 recordingService.Reset();
@@ -1461,6 +1484,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
             // policy keeps the monitor off; a failed start returns to setup and the meters resume.
             monitorSuspended = false;
             RefreshInputMonitor();
+
+            // A start that failed leaves nothing recording: the queue carries on. A running capture keeps it paused.
+            ResumeQueueAfterRecording();
         }
     }
 
@@ -1491,6 +1517,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
         {
             IsBusy = false;
             RefreshLiveValues();
+
+            // Finalized (Completed or Error) and the finished recording opened: the queue resumes.
+            ResumeQueueAfterRecording();
         }
     }
 
@@ -1534,6 +1563,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
             IsBusy = false;
             handlingAutoStop = false;
             RefreshLiveValues();
+            ResumeQueueAfterRecording();
         }
     }
 
@@ -2506,10 +2536,17 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
 
     partial void OnCurrentStateChanged(RecordingState value)
     {
-        _ = value;
         Transcription.IsCaptureActive = IsCaptureActive;
         OnPropertyChanged(nameof(CanAddMarker));
         NotifyDerivedProperties();
+        RefreshBatchProperties();
+
+        // A recording that failed outright has no finish step to resume the queue; one that stopped
+        // normally resumes it from the stop handlers, after the finished recording has been opened.
+        if (value is RecordingState.Error or RecordingState.Idle)
+        {
+            ResumeQueueAfterRecording();
+        }
     }
 
     partial void OnIsSettingsVisibleChanged(bool value)
@@ -2579,6 +2616,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
 
         ResyncMarkers();
         UpdateCurrentRowFlags();
+        RefreshQueueContext();
         NotifyDerivedProperties();
         OnPropertyChanged(nameof(CompletedDurationText));
         OnPropertyChanged(nameof(CanEditTags));
@@ -2653,6 +2691,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
             // Deleting the open recording must not race an in-flight transcription's file access.
             OnPropertyChanged(nameof(CanDeleteRecording));
             OnPropertyChanged(nameof(CanRecord));
+
+            // A transcription of the user's own that just ended may have been holding the queue back.
+            transcriptionQueue?.Kick();
             return;
         }
 
@@ -2710,12 +2751,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
             transcribingRecordingId = null;
         }
 
-        foreach (var (id, item) in recordingItemsById)
-        {
-            var active = activeId is not null && string.Equals(id, activeId, StringComparison.Ordinal);
-            item.IsTranscribing = active;
-            item.TranscribingFraction = active && !Transcription.IsProgressIndeterminate ? Transcription.ProgressValue : null;
-        }
+        ApplyTranscribingRows();
     }
 
     private void OnTranscriptSaved(object? sender, EventArgs e)
@@ -2882,9 +2918,12 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
                 item.TranscribingFraction = Transcription.IsProgressIndeterminate ? null : Transcription.ProgressValue;
             }
 
+            InitializeBatchRow(item);
             recordingItemsById[result.Recording.Metadata.Id] = item;
         }
 
+        // Rows are rebuilt on every reload: carry the queue's Queued, Done and Failed marks over to them.
+        ApplyTranscribingRows();
         UpdateCurrentRowFlags();
         RebuildTagFilters();
         RefreshKnownTags();
@@ -3134,6 +3173,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
         }
 
         OnPropertyChanged(nameof(LibraryStatusLine));
+        RefreshBatchProperties();
     }
 
     /// <summary>
@@ -3583,6 +3623,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
         Transcription.PropertyChanged -= OnTranscriptionPropertyChanged;
         Transcription.TranscriptSaved -= OnTranscriptSaved;
         Transcription.TranscriptionCompleted -= OnTranscriptionCompleted;
+        DetachTranscriptionQueue();
         if (compressionScheduler is not null)
         {
             compressionScheduler.RecordingFilesChanged -= OnCompressionFilesChanged;

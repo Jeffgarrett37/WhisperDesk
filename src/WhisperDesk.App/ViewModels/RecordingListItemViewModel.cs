@@ -1,5 +1,6 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using WhisperDesk.App.Services;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Transcription.Models;
 using WhisperDesk.Transcription.Search;
@@ -61,6 +62,20 @@ public sealed partial class RecordingListItemViewModel : ObservableObject
     [ObservableProperty]
     private double? transcribingFraction;
 
+    /// <summary>This recording's mark in the batch transcription queue (Queued, Done, Failed), or null when it is not part of this batch.</summary>
+    [ObservableProperty]
+    private QueueItemState? queueState;
+
+    /// <summary>Whether the row's batch-selection box is ticked (the library's Select mode).</summary>
+    [ObservableProperty]
+    private bool isBatchSelected;
+
+    partial void OnQueueStateChanged(QueueItemState? value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(Chips));
+    }
+
     public bool HasTranscriptStatus => TranscriptStatus is not null;
 
     public string TranscriptStatusLabel => TranscriptStatus switch
@@ -84,7 +99,7 @@ public sealed partial class RecordingListItemViewModel : ObservableObject
                 chips.Add(new RowChip(RecoveredLabel, RowChipKind.Warning));
             }
 
-            chips.Add(StatusChip(IsTranscribing, TranscribingFraction, TranscriptStatus));
+            chips.Add(StatusChip(IsTranscribing, TranscribingFraction, TranscriptStatus, QueueState));
             foreach (var tag in TagLabels)
             {
                 chips.Add(new RowChip(tag, RowChipKind.Neutral));
@@ -103,7 +118,7 @@ public sealed partial class RecordingListItemViewModel : ObservableObject
     /// Transcribing (accent, with a live percentage when known) beats everything; otherwise a complete
     /// transcript is success, a partial one is a warning, and none at all is a neutral "No transcript".
     /// </summary>
-    public static RowChip StatusChip(bool isTranscribing, double? fraction, TranscriptStatus? status)
+    public static RowChip StatusChip(bool isTranscribing, double? fraction, TranscriptStatus? status, QueueItemState? queueState = null)
     {
         if (isTranscribing)
         {
@@ -112,6 +127,19 @@ public sealed partial class RecordingListItemViewModel : ObservableObject
                     string.Create(CultureInfo.InvariantCulture, $"Transcribing {(int)Math.Round(Math.Clamp(value, 0.0, 1.0) * 100)}%"),
                     RowChipKind.Accent)
                 : new RowChip("Transcribing", RowChipKind.Accent);
+        }
+
+        // The batch queue's own marks (this batch only) win over the stored transcript status.
+        switch (queueState)
+        {
+            case QueueItemState.Queued:
+                return new RowChip("Queued", RowChipKind.Accent);
+            case QueueItemState.Done:
+                return new RowChip("Done", RowChipKind.Success);
+            case QueueItemState.Failed:
+                return new RowChip("Failed", RowChipKind.Warning);
+            default:
+                break;
         }
 
         return status switch

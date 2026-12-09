@@ -62,4 +62,21 @@ public sealed class CancellableSpeakerDiarizationTests
 
         Assert.False(abandonedInvoked);
     }
+
+    [Fact]
+    public async Task WhenAbandonedWorkSettledAsync_WaitsForAnAbandonedChunkToReallyFinish()
+    {
+        using var cts = new CancellationTokenSource();
+        var gate = new TaskCompletionSource<IReadOnlyList<SpeakerSpan>>();
+
+        var runTask = CancellableSpeakerDiarization.RunAsync(_ => gate.Task, _ => { }, cts.Token);
+        cts.Cancel();
+        await Assert.ThrowsAsync<TaskCanceledException>(() => runTask);
+
+        var settled = CancellableSpeakerDiarization.WhenAbandonedWorkSettledAsync();
+        Assert.False(settled.IsCompleted, "capture must not be allowed to start while the native chunk still runs");
+
+        gate.SetResult([]);
+        await settled.WaitAsync(TimeSpan.FromSeconds(2));
+    }
 }

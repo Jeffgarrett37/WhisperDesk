@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using WhisperDesk.App.Services;
 using WhisperDesk.App.ViewModels;
 using WhisperDesk.Audio.Import;
 using WhisperDesk.Core.Models;
@@ -1487,13 +1488,20 @@ public sealed class MainWindowViewModelTests
 
         public MainWindowViewModel ViewModel { get; }
 
+        /// <summary>The batch transcription queue, when the fixture was built with a queue runner; otherwise null.</summary>
+        public WhisperDesk.App.Services.TranscriptionQueueService? Queue { get; init; }
+
+        public IModelManager ModelManager { get; init; } = new StubModelManager();
+
         public static Task<Fixture> CreateAsync(
             WhisperDesk.Audio.Monitoring.IInputLevelMonitor? inputLevelMonitor = null,
             WhisperDesk.Audio.Waveform.IWaveformService? waveformService = null,
             IModelManager? modelManager = null,
             NoOpAudioDeviceService? deviceService = null,
             TimeProvider? timeProvider = null,
-            WhisperDesk.Audio.Compression.IRecordingCompressionScheduler? compressionScheduler = null)
+            WhisperDesk.Audio.Compression.IRecordingCompressionScheduler? compressionScheduler = null,
+            ITranscriptionJobRunner? queueRunner = null,
+            ITranscriptionEngine? transcriptionEngine = null)
         {
             var temporary = new TemporaryDirectory();
             var appDataPaths = new AppDataPaths(temporary.Path);
@@ -1505,9 +1513,14 @@ public sealed class MainWindowViewModelTests
             var playback = new FakePlaybackService();
             var recoveryService = new FakeRecordingRecoveryService();
             var clipboard = new FakeClipboardService();
+            var resolvedModelManager = modelManager ?? new StubModelManager();
+            var resolvedEngine = transcriptionEngine ?? new StubTranscriptionEngine();
+            var queue = queueRunner is null
+                ? null
+                : new TranscriptionQueueService(queueRunner, resolvedModelManager, NullLogger<TranscriptionQueueService>.Instance);
             var transcription = new TranscriptionViewModel(
-                modelManager ?? new StubModelManager(),
-                new StubTranscriptionEngine(),
+                resolvedModelManager,
+                resolvedEngine,
                 transcriptRepository,
                 new TranscriptExporter(),
                 playback,
@@ -1548,7 +1561,8 @@ public sealed class MainWindowViewModelTests
                 waveformService: waveformService,
                 timeProvider: timeProvider,
                 globalHotkeyService: hotkeys,
-                compressionScheduler: compressionScheduler);
+                compressionScheduler: compressionScheduler,
+                transcriptionQueue: queue);
 
             return Task.FromResult(new Fixture(
                 temporary,
@@ -1565,7 +1579,11 @@ public sealed class MainWindowViewModelTests
                 searchIndex,
                 settingsStore,
                 viewModel,
-                hotkeys));
+                hotkeys)
+            {
+                Queue = queue,
+                ModelManager = resolvedModelManager,
+            });
         }
 
         /// <summary>
@@ -1644,6 +1662,11 @@ public sealed class MainWindowViewModelTests
             // A completed transcription or edit schedules a background transcript re-index that
             // reads transcript.json; deleting the temp folder while it is still open fails on a
             // slow CI disk. Wait for it (it catches its own exceptions) before cleaning up.
+            if (Queue is not null)
+            {
+                await Queue.StopAsync();
+            }
+
             await ViewModel.LibrarySearchCompletion;
             ViewModel.Dispose();
             Temporary.Dispose();
