@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Transcription.Models;
 using WhisperDesk.Transcription.Speakers;
@@ -48,7 +49,10 @@ public sealed class TranscriptionJobRunner(
     ITranscriptionEngine transcriptionEngine,
     ITranscriptRepository transcriptRepository,
     ISpeakerModelManager speakerModelManager,
-    ISpeechModelManager speechModelManager) : ITranscriptionJobRunner
+    ISpeechModelManager speechModelManager,
+    // Optional: without remembered voices the speakers simply keep their default names.
+    IVoiceprintStore? voiceprints = null,
+    ILogger<TranscriptionJobRunner>? logger = null) : ITranscriptionJobRunner
 {
     public async Task<TranscriptionJobResult> RunAsync(
         RecordingCatalogItem recording,
@@ -88,8 +92,39 @@ public sealed class TranscriptionJobRunner(
             options.SpeakerMatchThreshold);
 
         var generated = await transcriptionEngine.TranscribeAsync(request, progress, cancellationToken).ConfigureAwait(false);
+        await ApplyRememberedVoicesAsync(generated, cancellationToken).ConfigureAwait(false);
         await transcriptRepository.SaveAsync(recording.DirectoryPath, generated, cancellationToken).ConfigureAwait(false);
         return new TranscriptionJobResult(generated, speakerModelsMissing, speechModelMissing);
+    }
+
+    /// <summary>
+    /// Names still-default speakers from remembered voices (see <see cref="VoiceMatcher"/>). Only speaker
+    /// names can change; a failure to read the voices is logged and the default names are kept.
+    /// </summary>
+    private async Task ApplyRememberedVoicesAsync(Transcript transcript, CancellationToken cancellationToken)
+    {
+        if (voiceprints is null || transcript.SpeakerCentroids.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var voices = await voiceprints.ListAsync(cancellationToken).ConfigureAwait(false);
+            var named = VoiceMatcher.ApplyNames(transcript, voices);
+            if (named > 0)
+            {
+                logger?.LogInformation("{NamedCount} speaker(s) named from remembered voices in recording {RecordingId}", named, transcript.RecordingId);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger?.LogWarning(exception, "Remembered voices could not be applied to recording {RecordingId}", transcript.RecordingId);
+        }
     }
 
     private static string? ResolveSourcePath(string directory, string? fileName) =>

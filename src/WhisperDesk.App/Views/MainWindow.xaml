@@ -813,6 +813,8 @@
                                          IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Library}" />
                             <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Tags"
                                          IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Tags}" />
+                            <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Voices"
+                                         IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Voices}" />
                             <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Models"
                                          IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Models}" />
                             <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Acceleration"
@@ -1072,6 +1074,81 @@
                                         <TextBlock Text="{Binding TagManagerMessage}" FontSize="12.5" Margin="0,12,0,0" TextWrapping="Wrap"
                                                    Foreground="{DynamicResource SecondaryTextBrush}"
                                                    Visibility="{Binding TagManagerMessage, Converter={StaticResource StringToVisibility}}"
+                                                   AutomationProperties.LiveSetting="Polite" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- Voices: remembered speaker voice fingerprints, with rename and delete. -->
+                            <StackPanel Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Voices}">
+                                <Border Style="{StaticResource SettingsCard}" DataContext="{Binding Voices}">
+                                    <StackPanel>
+                                        <ctl:TrackedText Text="REMEMBERED VOICES" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,10" />
+                                        <TextBlock Text="{Binding Explanation}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,12"
+                                                   Foreground="{DynamicResource SecondaryTextBrush}" />
+                                        <TextBlock Text="No remembered voices yet. Name a speaker in a transcript, then choose Remember beside their name."
+                                                   FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}"
+                                                   Visibility="{Binding HasNoVoices, Converter={StaticResource BooleanToVisibility}}" />
+                                        <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Style="{StaticResource ModelRowBorder}">
+                                                        <Grid MinHeight="34">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" VerticalAlignment="Center"
+                                                                        Visibility="{Binding IsNotEditing, Converter={StaticResource BooleanToVisibility}}">
+                                                                <TextBlock Style="{StaticResource ModelRowName}" Text="{Binding Name}" VerticalAlignment="Center" />
+                                                                <TextBlock Style="{StaticResource ModelRowDescription}" Text="{Binding SampleLabel}"
+                                                                           Margin="12,0,0,0" VerticalAlignment="Center" />
+                                                            </StackPanel>
+                                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                                                        Visibility="{Binding IsNotEditing, Converter={StaticResource BooleanToVisibility}}">
+                                                                <Button Style="{StaticResource SettingsButton}" Content="Rename"
+                                                                        Command="{Binding DataContext.Voices.BeginRenameCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                        CommandParameter="{Binding}"
+                                                                        AutomationProperties.Name="{Binding Name, StringFormat=Rename voice {0}}" />
+                                                                <Button Style="{StaticResource SettingsButton}" Content="Delete" Margin="8,0,0,0"
+                                                                        Command="{Binding DataContext.Voices.DeleteCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                        CommandParameter="{Binding}"
+                                                                        AutomationProperties.Name="{Binding Name, StringFormat=Delete voice {0}}" />
+                                                            </StackPanel>
+                                                            <TextBox Style="{StaticResource CompactTextBox}" FontSize="13" MaxLength="80" MinWidth="220"
+                                                                     HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                                     Text="{Binding EditText, UpdateSourceTrigger=PropertyChanged}"
+                                                                     Visibility="{Binding IsEditing, Converter={StaticResource BooleanToVisibility}}"
+                                                                     IsVisibleChanged="OnTagRenameBoxVisibleChanged"
+                                                                     AutomationProperties.Name="{Binding Name, StringFormat=New name for voice {0}}">
+                                                                <TextBox.InputBindings>
+                                                                    <KeyBinding Key="Return"
+                                                                                Command="{Binding DataContext.Voices.CommitRenameCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                                CommandParameter="{Binding}" />
+                                                                    <KeyBinding Key="Escape"
+                                                                                Command="{Binding DataContext.Voices.CancelRenameCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                                CommandParameter="{Binding}" />
+                                                                </TextBox.InputBindings>
+                                                            </TextBox>
+                                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                                                        Visibility="{Binding IsEditing, Converter={StaticResource BooleanToVisibility}}">
+                                                                <Button Style="{StaticResource SettingsPrimaryButton}" Content="Save"
+                                                                        Command="{Binding DataContext.Voices.CommitRenameCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                        CommandParameter="{Binding}"
+                                                                        AutomationProperties.Name="{Binding Name, StringFormat=Save new name for voice {0}}" />
+                                                                <Button Style="{StaticResource SettingsButton}" Content="Cancel" Margin="8,0,0,0"
+                                                                        Command="{Binding DataContext.Voices.CancelRenameCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                        CommandParameter="{Binding}"
+                                                                        AutomationProperties.Name="{Binding Name, StringFormat=Cancel renaming voice {0}}" />
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="{Binding Message}" FontSize="12.5" Margin="0,12,0,0" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                                   Visibility="{Binding Message, Converter={StaticResource StringToVisibility}}"
                                                    AutomationProperties.LiveSetting="Polite" />
                                     </StackPanel>
                                 </Border>
@@ -2847,6 +2924,7 @@
                                                         <ColumnDefinition Width="Auto" />
                                                         <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
                                                     <Ellipse Width="9" Height="9" Fill="{Binding ColorIndex, Converter={StaticResource SpeakerColor}, ConverterParameter=Dot}"
                                                              VerticalAlignment="Center" Margin="0,0,9,0" />
@@ -2854,10 +2932,17 @@
                                                              Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
                                                              AutomationProperties.Name="Speaker name" ToolTip="Rename this speaker" />
                                                     <!-- The microphone speaker is one known person: a "mic" chip instead of the split button. -->
-                                                    <ContentControl Grid.Column="2" Style="{StaticResource ChipNeutral}" Height="20" FontSize="10"
+                                                    <Button Grid.Column="2" Style="{StaticResource SmallButton}" Content="Remember" Padding="9,0" Margin="9,0,0,0"
+                                                            Command="{Binding DataContext.Transcription.RememberVoiceCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}"
+                                                            Visibility="{Binding CanRemember, Converter={StaticResource BooleanToVisibility}}"
+                                                            AutomationProperties.Name="Remember this voice"
+                                                            ToolTip="Remember this voice so new transcripts name this speaker automatically. Needs a real name, not 'Speaker N'."
+                                                            ToolTipService.ShowOnDisabled="True" />
+                                                    <ContentControl Grid.Column="3" Style="{StaticResource ChipNeutral}" Height="20" FontSize="10"
                                                                     Margin="9,0,0,0" Content="mic"
                                                                     Visibility="{Binding IsMicrophone, Converter={StaticResource BooleanToVisibility}}" />
-                                                    <Button Grid.Column="2" Style="{StaticResource IconButtonSmall}" Margin="9,0,0,0"
+                                                    <Button Grid.Column="3" Style="{StaticResource IconButtonSmall}" Margin="9,0,0,0"
                                                             Command="{Binding DataContext.Transcription.SplitSpeakerCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                             CommandParameter="{Binding}"
                                                             Visibility="{Binding CanSplit, Converter={StaticResource BooleanToVisibility}}"

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace WhisperDesk.Transcription.Models;
 
 public sealed class Transcript
@@ -43,4 +45,13 @@ public sealed class Transcript
     /// <see cref="TranscriptionElapsedMs"/>.
     /// </summary>
     public string? ComputeBackend { get; init; }
+
+    /// <summary>
+    /// Per-speaker voice fingerprints (speaker id to centroid) produced by the diarization that made this
+    /// transcript, so "Remember this voice" and automatic naming need no second embedding pass. In memory
+    /// only: it is never written to <c>transcript.json</c> (the schema stays version 2), so it is absent
+    /// after the transcript is loaded from disk.
+    /// </summary>
+    [JsonIgnore]
+    public Dictionary<string, SpeakerVoiceCentroid> SpeakerCentroids { get; } = new(StringComparer.Ordinal);
 }

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using SherpaOnnx;
+using WhisperDesk.Transcription.Models;
 
 namespace WhisperDesk.Transcription.Speakers;
 
@@ -37,7 +38,16 @@ public sealed class SherpaSpeakerDiarizer(ISpeakerModelManager models, ILogger<S
     /// <summary>Same-speaker spans across a chunk boundary closer together than this are healed into one.</summary>
     private static readonly TimeSpan SpanMergeGap = TimeSpan.FromSeconds(0.5);
 
-    public Task<IReadOnlyList<SpeakerSpan>> DiarizeAsync(
+    public async Task<IReadOnlyList<SpeakerSpan>> DiarizeAsync(
+        string wav16kMonoPath,
+        int expectedSpeakerCount,
+        int threadCount,
+        double matchThreshold,
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        (await DiarizeWithCentroidsAsync(wav16kMonoPath, expectedSpeakerCount, threadCount, matchThreshold, progress, cancellationToken).ConfigureAwait(false)).Spans;
+
+    public Task<SpeakerDiarizationResult> DiarizeWithCentroidsAsync(
         string wav16kMonoPath,
         int expectedSpeakerCount,
         int threadCount,
@@ -56,7 +66,7 @@ public sealed class SherpaSpeakerDiarizer(ISpeakerModelManager models, ILogger<S
             cancellationToken);
     }
 
-    private async Task<IReadOnlyList<SpeakerSpan>> DiarizeCoreAsync(
+    private async Task<SpeakerDiarizationResult> DiarizeCoreAsync(
         string wav16kMonoPath,
         int expectedSpeakerCount,
         int threadCount,
@@ -70,7 +80,7 @@ public sealed class SherpaSpeakerDiarizer(ISpeakerModelManager models, ILogger<S
         var chunks = AudioChunker.Build(samples.Length, SampleRate);
         if (chunks.Count == 0)
         {
-            return [];
+            return new SpeakerDiarizationResult([], new Dictionary<int, SpeakerVoiceCentroid>());
         }
 
         var workers = Math.Clamp(Math.Max(1, threadCount), 1, chunks.Count);
@@ -171,7 +181,29 @@ public sealed class SherpaSpeakerDiarizer(ISpeakerModelManager models, ILogger<S
             }
         }
 
-        return healed.ToArray();
+        return new SpeakerDiarizationResult(healed.ToArray(), BuildCentroids(chunkSpeakerRecords, labels));
+    }
+
+    /// <summary>
+    /// One voice fingerprint per global cluster: the unit-normalized mean of that cluster's chunk
+    /// embeddings, weighted by the seconds of speech behind each (the same weights the clustering used).
+    /// </summary>
+    private static Dictionary<int, SpeakerVoiceCentroid> BuildCentroids(List<ChunkSpeakerRecord> records, IReadOnlyList<int> labels)
+    {
+        var centroids = new Dictionary<int, SpeakerVoiceCentroid>();
+        foreach (var group in Enumerable.Range(0, records.Count).GroupBy(index => labels[index]))
+        {
+            var members = group.ToList();
+            var embedding = VoiceMath.WeightedCentroid(
+                members.Select(index => records[index].Embedding).ToList(),
+                members.Select(index => records[index].SpeechSeconds).ToList());
+            if (embedding is not null)
+            {
+                centroids[group.Key] = new SpeakerVoiceCentroid(embedding, members.Sum(index => records[index].SpeechSeconds));
+            }
+        }
+
+        return centroids;
     }
 
     private static void ProcessChunk(
@@ -257,7 +289,7 @@ public sealed class SherpaSpeakerDiarizer(ISpeakerModelManager models, ILogger<S
         return result;
     }
 
-    private static float[] ComputeEmbedding(SpeakerEmbeddingExtractor extractor, float[] audio)
+    internal static float[] ComputeEmbedding(SpeakerEmbeddingExtractor extractor, float[] audio)
     {
         using var stream = extractor.CreateStream();
         stream.AcceptWaveform(SampleRate, audio);

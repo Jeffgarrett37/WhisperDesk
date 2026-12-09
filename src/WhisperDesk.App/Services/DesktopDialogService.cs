@@ -90,6 +90,13 @@ public sealed class DesktopDialogService : IDesktopDialogService
         MessageBoxImage.Warning,
         MessageBoxResult.No) == MessageBoxResult.Yes;
 
+    public bool ConfirmVoiceDelete(string name) => MessageBox.Show(
+        $"Forget the voice ‘{name}’?\n\nIts voice fingerprint is deleted, so new transcripts will no longer name this speaker automatically. Existing transcripts are not affected.",
+        "Forget voice",
+        MessageBoxButton.YesNo,
+        MessageBoxImage.Warning,
+        MessageBoxResult.No) == MessageBoxResult.Yes;
+
     public bool ConfirmTagDelete(string tag, int recordingCount) => MessageBox.Show(
         $"Delete the tag ‘{tag}’?\n\nIt will be removed from {recordingCount} recording(s). The recordings themselves are not affected.",
         "Delete tag",

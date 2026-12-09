@@ -24,6 +24,7 @@ using WhisperDesk.Transcription;
 using WhisperDesk.Transcription.Acceleration;
 using WhisperDesk.Transcription.Models;
 using WhisperDesk.Transcription.Search;
+using WhisperDesk.Transcription.Speakers;
 using WhisperDesk.Update;
 
 namespace WhisperDesk.App.ViewModels;
@@ -325,8 +326,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
         // Optional too: without one old recordings are simply never compressed.
         IRecordingCompressionScheduler? compressionScheduler = null,
         // Optional too: without one the library simply offers no batch transcription.
-        TranscriptionQueueService? transcriptionQueue = null)
+        TranscriptionQueueService? transcriptionQueue = null,
+        // Optional too: without one the Voices settings simply list nothing.
+        IVoiceprintStore? voiceprintStore = null)
     {
+        Voices = new VoicesSettingsViewModel(voiceprintStore, dialogService, logger);
         hotkeyService = globalHotkeyService;
         this.compressionScheduler = compressionScheduler;
         compressionDispatcher = Dispatcher.CurrentDispatcher;
@@ -415,6 +419,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
 
     /// <summary>Every tag in the library with its recording count, for the Settings tag manager.</summary>
     public ObservableCollection<TagManagerItemViewModel> ManagedTags { get; } = [];
+
+    /// <summary>The Settings, Voices section: remembered voice fingerprints with rename and delete.</summary>
+    public VoicesSettingsViewModel Voices { get; }
 
     public bool HasManagedTags => ManagedTags.Count > 0;
 
@@ -2567,6 +2574,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompr
         OnPropertyChanged(nameof(SettingsSectionTitle));
         OnPropertyChanged(nameof(SettingsSectionDescription));
         OnPropertyChanged(nameof(SettingsFooterNote));
+        if (value == SettingsSection.Voices)
+        {
+            Voices.RefreshCommand.Execute(null);
+        }
     }
 
     partial void OnSelectedComputeBackendChanged(ComputeBackend value)

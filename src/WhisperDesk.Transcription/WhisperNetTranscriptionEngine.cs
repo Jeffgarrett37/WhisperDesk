@@ -86,6 +86,7 @@ public sealed class WhisperNetTranscriptionEngine(
 
         var results = new List<TranscriptSegment>();
         var errors = new List<string>();
+        var speakerCentroids = new Dictionary<string, SpeakerVoiceCentroid>(StringComparer.Ordinal);
         WhisperFactory factory;
         using (nativeLogBridge.Attach())
         {
@@ -350,7 +351,7 @@ public sealed class WhisperNetTranscriptionEngine(
                                 // never surface as an unobserved task exception.
                                 var recordingId = request.RecordingId;
                                 var trackSource = track.Source;
-                                await SpeakerTrackAssignment.DiarizeAndAssignAsync(
+                                var trackCentroids = await SpeakerTrackAssignment.DiarizeAndAssignAsync(
                                     trackSegments,
                                     track.Source,
                                     prepared.FilePath,
@@ -379,6 +380,11 @@ public sealed class WhisperNetTranscriptionEngine(
                                     },
                                     SpeakerClusterIds.CreateMapper(clusterPrefix),
                                     cancellationToken).ConfigureAwait(false);
+                                foreach (var (speakerId, centroid) in trackCentroids)
+                                {
+                                    speakerCentroids[speakerId] = centroid;
+                                }
+
                                 LogSpeakerAssignment(request, track.Source, trackSegments);
                             }
                         }
@@ -434,6 +440,13 @@ public sealed class WhisperNetTranscriptionEngine(
             ComputeBackend = usedBackend,
         };
         TranscriptSpeakers.EnsureConsistent(transcript);
+        foreach (var (speakerId, centroid) in speakerCentroids)
+        {
+            if (transcript.Speakers.Any(speaker => string.Equals(speaker.Id, speakerId, StringComparison.Ordinal)))
+            {
+                transcript.SpeakerCentroids[speakerId] = centroid;
+            }
+        }
 
         logger.LogInformation(
             "Transcription finished for recording {RecordingId}: {Status}, {SegmentCount} segments, {ErrorCount} errors",

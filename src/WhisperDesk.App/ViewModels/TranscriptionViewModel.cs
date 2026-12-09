@@ -30,7 +30,9 @@ public partial class TranscriptionViewModel(
     ILogger<TranscriptionViewModel> logger,
     // Optional: the same pipeline the batch queue runs. Without one the view model builds its own from
     // the services it already has, so there is only ever one implementation of "transcribe a recording".
-    ITranscriptionJobRunner? jobRunner = null) : ObservableObject, IDisposable
+    ITranscriptionJobRunner? jobRunner = null,
+    // Optional: without one the speaker panel offers no "Remember this voice".
+    IVoiceRememberService? voiceRememberService = null) : ObservableObject, IDisposable
 {
     private readonly ITranscriptionJobRunner runner = jobRunner
         ?? new TranscriptionJobRunner(transcriptionEngine, transcriptRepository, speakerModelManager, speechModelManager);
@@ -40,6 +42,7 @@ public partial class TranscriptionViewModel(
     private DownloadTarget activeDownload;
     private TranscriptionModel? downloadingModel;
     private CancellationTokenSource? reidentifyOperation;
+    private CancellationTokenSource? rememberVoiceOperation;
 
     // What the transcript looked like when it was last loaded or saved, to tell unsaved edits apart.
     private Dictionary<string, (string Text, string? SpeakerId)> savedSegments = new(StringComparer.Ordinal);
@@ -107,6 +110,10 @@ public partial class TranscriptionViewModel(
     /// <summary>"Identify speakers again" is running (it never runs Whisper).</summary>
     [ObservableProperty]
     private bool isReidentifying;
+
+    /// <summary>"Remember this voice" is fingerprinting a speaker (a short local embedding pass).</summary>
+    [ObservableProperty]
+    private bool isRememberingVoice;
 
     /// <summary>A recording is being captured; set by <see cref="MainWindowViewModel"/>. Speaker identification never runs during capture.</summary>
     [ObservableProperty]
@@ -301,7 +308,7 @@ public partial class TranscriptionViewModel(
         new("en", "English"),
     ];
 
-    public bool IsBusy => IsTranscribing || IsDownloading || IsReidentifying;
+    public bool IsBusy => IsTranscribing || IsDownloading || IsReidentifying || IsRememberingVoice;
 
     public bool HasTranscript => Transcript is not null;
 
@@ -820,6 +827,99 @@ public partial class TranscriptionViewModel(
             : $"Added {created.Name}. Choose Save edits to keep it.";
     }
 
+    /// <summary>
+    /// Whether "Remember this voice" can run for <paramref name="speaker"/> right now: never during capture
+    /// or other work, never for the microphone's "You", and only once the speaker has a real name.
+    /// </summary>
+    private bool CanRememberVoice(SpeakerViewModel? speaker) =>
+        voiceRememberService is not null
+        && speaker is not null
+        && Transcript is not null
+        && !IsCaptureActive
+        && !IsBusy
+        && !IsQueueTranscribing
+        && voiceRememberService.GetBlockedReason(speaker.Speaker) is null;
+
+    /// <summary>
+    /// Saves <paramref name="speaker"/>'s voice fingerprint under their current name, so later transcripts
+    /// can name them automatically. Uses the centroid kept from diarization when the speaker's segments are
+    /// unchanged, otherwise fingerprints the speaker's segment ranges in the source track (local, off the
+    /// UI thread, cancellable). Never changes the transcript.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanRememberVoice))]
+    private async Task RememberVoiceAsync(SpeakerViewModel? speaker)
+    {
+        if (!CanRememberVoice(speaker) || speaker is null || Transcript is null || voiceRememberService is null)
+        {
+            return;
+        }
+
+        var current = Transcript;
+        var recordingDirectory = recording?.DirectoryPath ?? string.Empty;
+        var audioPath = TryGetSpeakerTrackPath(speaker.Speaker.Source);
+        var request = new VoiceRememberRequest(
+            current,
+            speaker.Id,
+            recordingDirectory,
+            audioPath,
+            UseCachedCentroid: IsSpeakerAssignmentUnchanged(speaker.Id));
+        var name = speaker.Name;
+
+        rememberVoiceOperation = new CancellationTokenSource();
+        var token = rememberVoiceOperation.Token;
+        IsRememberingVoice = true;
+        ErrorMessage = null;
+        StatusMessage = $"Remembering the voice of {name}…";
+        try
+        {
+            await voiceRememberService.RememberAsync(request, token);
+            StatusMessage = $"Remembered the voice of {name}. New transcripts will name this speaker automatically.";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusMessage = "Remembering the voice was canceled.";
+        }
+        catch (Exception exception)
+        {
+            ErrorMessage = $"The voice could not be remembered: {exception.Message}";
+            StatusMessage = "The voice could not be remembered.";
+            logger.LogWarning(exception, "A speaker voice could not be remembered");
+        }
+        finally
+        {
+            rememberVoiceOperation.Dispose();
+            rememberVoiceOperation = null;
+            IsRememberingVoice = false;
+        }
+    }
+
+    /// <summary>The source track a speaker on <paramref name="source"/> was identified in, or null when there is none.</summary>
+    private string? TryGetSpeakerTrackPath(TranscriptSource source)
+    {
+        if (recording is null)
+        {
+            return null;
+        }
+
+        var metadata = recording.Metadata;
+        if (metadata.ImportedAudio is not null)
+        {
+            return source == TranscriptSource.Imported ? recording.MixPath : null;
+        }
+
+        return source == TranscriptSource.Computer ? ResolveSourcePath(recording.DirectoryPath, metadata.ComputerAudio.File) : null;
+    }
+
+    /// <summary>
+    /// True when no segment moved to or from <paramref name="speakerId"/> since the transcript was generated
+    /// or loaded, so a centroid kept from diarization still describes exactly this speaker's speech.
+    /// </summary>
+    private bool IsSpeakerAssignmentUnchanged(string speakerId) =>
+        Transcript is not null
+        && Transcript.Segments.All(segment =>
+            string.Equals(segment.SpeakerId, speakerId, StringComparison.Ordinal)
+            == string.Equals(generatedSpeakerIdsBySegmentId.GetValueOrDefault(segment.Id), speakerId, StringComparison.Ordinal));
+
     /// <summary>Whether "Identify speakers again" can run right now.</summary>
     public bool CanReidentifySpeakers => ReidentifyDisabledReason is null;
 
@@ -1221,6 +1321,7 @@ public partial class TranscriptionViewModel(
         transcriptionOperation?.Cancel();
         downloadOperation?.Cancel();
         reidentifyOperation?.Cancel();
+        rememberVoiceOperation?.Cancel();
     }
 
     [RelayCommand]
@@ -1558,6 +1659,7 @@ public partial class TranscriptionViewModel(
         downloadOperation?.Dispose();
         downloadOperation = null;
         reidentifyOperation?.Cancel();
+        rememberVoiceOperation?.Cancel();
         GC.SuppressFinalize(this);
     }
 
@@ -1618,6 +1720,7 @@ public partial class TranscriptionViewModel(
         OnPropertyChanged(nameof(TranscriptSummary));
         NotifyEditStateProperties();
         NotifyCardProperties();
+        RememberVoiceCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>A segment's <c>HasEdit</c> moved, so whether the transcript has any edits (the view-original chip) may have too.</summary>
@@ -1707,10 +1810,19 @@ public partial class TranscriptionViewModel(
         NotifyReidentifyState();
     }
 
+    partial void OnIsRememberingVoiceChanged(bool value)
+    {
+        _ = value;
+        OnPropertyChanged(nameof(IsBusy));
+        NotifyReidentifyState();
+        RememberVoiceCommand.NotifyCanExecuteChanged();
+    }
+
     partial void OnIsCaptureActiveChanged(bool value)
     {
         _ = value;
         NotifyReidentifyState();
+        RememberVoiceCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnSpeakerMatchThresholdChanged(double value)
@@ -1977,6 +2089,7 @@ public partial class TranscriptionViewModel(
 
     private void OnSpeakerNameChanged(object? sender, EventArgs e)
     {
+        RememberVoiceCommand.NotifyCanExecuteChanged();
         var speakerId = (sender as SpeakerViewModel)?.Id;
         if (speakerId is null)
         {

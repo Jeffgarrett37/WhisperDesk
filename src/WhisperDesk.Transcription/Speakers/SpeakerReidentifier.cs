@@ -12,7 +12,9 @@ public sealed partial class SpeakerReidentifier(
     ISpeakerModelManager speakerModelManager,
     IAccelerationManager acceleration,
     RecordingStateMachine recordingStateMachine,
-    ILogger<SpeakerReidentifier> logger) : ISpeakerReidentifier
+    ILogger<SpeakerReidentifier> logger,
+    // Optional: without remembered voices the new speakers simply keep their default names.
+    IVoiceprintStore? voiceprints = null) : ISpeakerReidentifier
 {
     [GeneratedRegex(@"^Speaker \d+$")]
     private static partial Regex DefaultNamePattern();
@@ -54,6 +56,7 @@ public sealed partial class SpeakerReidentifier(
         }
 
         var mapper = SpeakerClusterIds.CreateMapper(SpeakerClusterIds.PrefixFor(request.Source));
+        IReadOnlyDictionary<string, SpeakerVoiceCentroid> centroids = new Dictionary<string, SpeakerVoiceCentroid>();
         if (singleSpeaker)
         {
             SingleSpeakerAssignment.Assign(target, request.Source, mapper);
@@ -67,7 +70,7 @@ public sealed partial class SpeakerReidentifier(
                 cancellationToken).ConfigureAwait(false);
 
             var recordingId = request.Transcript.RecordingId;
-            await SpeakerTrackAssignment.DiarizeAndAssignAsync(
+            centroids = await SpeakerTrackAssignment.DiarizeAndAssignAsync(
                 target,
                 request.Source,
                 prepared.FilePath,
@@ -92,6 +95,18 @@ public sealed partial class SpeakerReidentifier(
         CarryNamesOver(result, target, previousIds, request.Source);
         TranscriptSpeakers.EnsureConsistent(result);
 
+        // Fresh fingerprints for the new speaker ids, then name any still-default speaker whose voice was
+        // remembered. Only speaker names can change here; a name the user chose is carried over and kept.
+        foreach (var (speakerId, centroid) in centroids)
+        {
+            if (result.Speakers.Any(speaker => string.Equals(speaker.Id, speakerId, StringComparison.Ordinal)))
+            {
+                result.SpeakerCentroids[speakerId] = centroid;
+            }
+        }
+
+        await ApplyRememberedVoicesAsync(result, cancellationToken).ConfigureAwait(false);
+
         logger.LogInformation(
             "Speakers re-identified for {Source} in recording {RecordingId}: {SpeakerCount} speaker(s) across {SegmentCount} segment(s); requested {Requested} (0 = automatic)",
             request.Source,
@@ -100,6 +115,32 @@ public sealed partial class SpeakerReidentifier(
             target.Count,
             request.ExpectedSpeakerCount);
         return result;
+    }
+
+    private async Task ApplyRememberedVoicesAsync(Transcript result, CancellationToken cancellationToken)
+    {
+        if (voiceprints is null || result.SpeakerCentroids.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var voices = await voiceprints.ListAsync(cancellationToken).ConfigureAwait(false);
+            var named = VoiceMatcher.ApplyNames(result, voices);
+            if (named > 0)
+            {
+                logger.LogInformation("{NamedCount} speaker(s) named from remembered voices in recording {RecordingId}", named, result.RecordingId);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Remembered voices could not be applied to recording {RecordingId}", result.RecordingId);
+        }
     }
 
     /// <summary>

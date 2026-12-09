@@ -147,6 +147,9 @@ public partial class App : Application, IDisposable
                 services.AddSingleton<ITranscriptExporter, TranscriptExporter>();
                 services.AddSingleton<AudioTranscriptionPreprocessor>();
                 services.AddSingleton<IAudioPreprocessor>(provider => provider.GetRequiredService<AudioTranscriptionPreprocessor>());
+                services.AddSingleton<IVoiceprintStore, JsonVoiceprintStore>();
+                services.AddSingleton<ISpeakerVoiceExtractor, SherpaSpeakerVoiceExtractor>();
+                services.AddSingleton<IVoiceRememberService, VoiceRememberService>();
                 services.AddSingleton<ISpeakerReidentifier, SpeakerReidentifier>();
                 services.AddSingleton<ITranscriptionEngine, WhisperNetTranscriptionEngine>();
                 services.AddSingleton<ITranscriptionJobRunner, TranscriptionJobRunner>();

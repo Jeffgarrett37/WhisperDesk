@@ -47,8 +47,8 @@ public static class CancellableSpeakerDiarization
     /// finally finishes. Receives the task's exception if it faulted, or null if it completed (or was
     /// itself cancelled) without one. Never invoked when the call was not cancelled.
     /// </param>
-    public static async Task<IReadOnlyList<SpeakerSpan>> RunAsync(
-        Func<CancellationToken, Task<IReadOnlyList<SpeakerSpan>>> diarize,
+    public static async Task<T> RunAsync<T>(
+        Func<CancellationToken, Task<T>> diarize,
         Action<Exception?> onAbandoned,
         CancellationToken cancellationToken)
     {

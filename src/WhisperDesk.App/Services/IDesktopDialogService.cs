@@ -13,6 +13,9 @@ public interface IDesktopDialogService
     /// <summary>Confirms removing <paramref name="tag"/> from <paramref name="recordingCount"/> recordings.</summary>
     bool ConfirmTagDelete(string tag, int recordingCount);
 
+    /// <summary>Confirms forgetting the remembered voice <paramref name="name"/>.</summary>
+    bool ConfirmVoiceDelete(string name);
+
     /// <summary>Opens <paramref name="path"/> (a directory) in the system file browser.</summary>
     void OpenFolder(string path);
 

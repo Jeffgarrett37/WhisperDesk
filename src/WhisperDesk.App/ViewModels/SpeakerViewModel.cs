@@ -26,6 +26,9 @@ public sealed partial class SpeakerViewModel : ObservableObject
 
     public bool CanSplit => !IsMicrophone;
 
+    /// <summary>"Remember this voice" is offered for every speaker except the microphone's "You".</summary>
+    public bool CanRemember => !IsMicrophone;
+
     /// <summary>
     /// This speaker's position in <see cref="TranscriptionViewModel.Speakers"/> at the time it was
     /// added, used to pick a stable, consistent colour for its label (see

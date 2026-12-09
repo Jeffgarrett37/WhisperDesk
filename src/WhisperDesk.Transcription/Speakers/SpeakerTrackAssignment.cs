@@ -13,7 +13,11 @@ public static class SpeakerTrackAssignment
     /// while a native chunk is in flight, see <see cref="CancellableSpeakerDiarization"/>) and sets
     /// <c>SpeakerId</c> on every segment through <paramref name="clusterToSpeakerId"/>.
     /// </summary>
-    public static async Task DiarizeAndAssignAsync(
+    /// <returns>
+    /// Each assigned speaker id's voice centroid (empty when the diarizer produces none). Only ids that
+    /// at least one segment received are included.
+    /// </returns>
+    public static async Task<IReadOnlyDictionary<string, SpeakerVoiceCentroid>> DiarizeAndAssignAsync(
         IList<TranscriptSegment> segments,
         TranscriptSource source,
         string wav16kMonoPath,
@@ -27,8 +31,8 @@ public static class SpeakerTrackAssignment
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(diarizer);
-        var spans = await CancellableSpeakerDiarization.RunAsync(
-            token => diarizer.DiarizeAsync(
+        var result = await CancellableSpeakerDiarization.RunAsync(
+            token => diarizer.DiarizeWithCentroidsAsync(
                 wav16kMonoPath,
                 expectedSpeakerCount,
                 threadCount,
@@ -38,6 +42,27 @@ public static class SpeakerTrackAssignment
             onAbandoned,
             cancellationToken).ConfigureAwait(false);
 
-        SpeakerAssigner.Assign(segments, spans, source, clusterToSpeakerId);
+        var idsByCluster = new Dictionary<int, string>();
+        SpeakerAssigner.Assign(
+            segments,
+            result.Spans,
+            source,
+            cluster =>
+            {
+                var id = clusterToSpeakerId(cluster);
+                idsByCluster[cluster] = id;
+                return id;
+            });
+
+        var centroids = new Dictionary<string, SpeakerVoiceCentroid>(StringComparer.Ordinal);
+        foreach (var (cluster, centroid) in result.Centroids)
+        {
+            if (idsByCluster.TryGetValue(cluster, out var speakerId))
+            {
+                centroids[speakerId] = centroid;
+            }
+        }
+
+        return centroids;
     }
 }

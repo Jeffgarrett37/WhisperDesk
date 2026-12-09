@@ -25,6 +25,18 @@ public static partial class TranscriptSpeakers
     [GeneratedRegex(@"^Speaker (\d+)$")]
     private static partial Regex SpeakerNamePattern();
 
+    // Case-insensitive on purpose: "speaker 3" typed by hand is still a placeholder, not a real name.
+    [GeneratedRegex(@"^Speaker \d+$", RegexOptions.IgnoreCase)]
+    private static partial Regex DefaultNamePattern();
+
+    /// <summary>
+    /// True for a speaker name that carries no real identity: blank, or the generated "Speaker N".
+    /// Only a real name can be remembered as a voice, and only default names are replaced by an
+    /// automatic voice match.
+    /// </summary>
+    public static bool IsDefaultName(string? name) =>
+        string.IsNullOrWhiteSpace(name) || DefaultNamePattern().IsMatch(name.Trim());
+
     /// <summary>
     /// Repairs a transcript in place: a segment whose <c>SpeakerId</c> is null, or whose id is
     /// unknown to <see cref="Transcript.Speakers"/> AND conflicts with the segment's source, is

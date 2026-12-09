@@ -14,6 +14,8 @@ public sealed class AppDataPaths
         UpdatesDirectory = Path.Combine(RootDirectory, "Updates");
         UpdateTokenFile = Path.Combine(RootDirectory, "update-token.bin");
         SettingsFile = Path.Combine(RootDirectory, "settings.json");
+        VoicesDirectory = Path.Combine(RootDirectory, "Voices");
+        VoicesFile = Path.Combine(VoicesDirectory, "voices.json");
     }
 
     public string RootDirectory { get; }
@@ -34,6 +36,11 @@ public sealed class AppDataPaths
     public string UpdateTokenFile { get; }
 
     public string SettingsFile { get; }
+
+    /// <summary>Remembered speaker voice fingerprints (numbers only, never audio).</summary>
+    public string VoicesDirectory { get; }
+
+    public string VoicesFile { get; }
 
     public void EnsureCreated()
     {

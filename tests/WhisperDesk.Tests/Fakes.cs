@@ -66,6 +66,14 @@ internal sealed class FakeDesktopDialogService : IDesktopDialogService
         return ConfirmDeleteResult;
     }
 
+    public string? LastConfirmDeleteVoice { get; private set; }
+
+    public bool ConfirmVoiceDelete(string name)
+    {
+        LastConfirmDeleteVoice = name;
+        return ConfirmDeleteResult;
+    }
+
     public void OpenFolder(string path) => OpenedFolders.Add(path);
 
     public void RevealFile(string path) => RevealedFiles.Add(path);
@@ -594,6 +602,21 @@ internal sealed class StubSpeakerDiarizer : ISpeakerDiarizer
     public TimeSpan? SimulateUncancellableDelay { get; set; }
 
     public void Enqueue(IReadOnlyList<SpeakerSpan> spans) => results.Enqueue(spans);
+
+    /// <summary>The per-cluster voice centroids every <see cref="DiarizeWithCentroidsAsync"/> call returns.</summary>
+    public Dictionary<int, SpeakerVoiceCentroid> Centroids { get; } = [];
+
+    public async Task<SpeakerDiarizationResult> DiarizeWithCentroidsAsync(
+        string wav16kMonoPath,
+        int expectedSpeakerCount,
+        int threadCount,
+        double matchThreshold,
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var spans = await DiarizeAsync(wav16kMonoPath, expectedSpeakerCount, threadCount, matchThreshold, progress, cancellationToken);
+        return new SpeakerDiarizationResult(spans, new Dictionary<int, SpeakerVoiceCentroid>(Centroids));
+    }
 
     public async Task<IReadOnlyList<SpeakerSpan>> DiarizeAsync(
         string wav16kMonoPath,

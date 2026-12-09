@@ -12,6 +12,7 @@ public enum SettingsSection
     Shortcuts,
     Library,
     Tags,
+    Voices,
     Models,
     Acceleration,
     Updates,
