@@ -89,4 +89,11 @@ public sealed class DesktopDialogService : IDesktopDialogService
         MessageBoxButton.YesNo,
         MessageBoxImage.Warning,
         MessageBoxResult.No) == MessageBoxResult.Yes;
+
+    public bool ConfirmTagDelete(string tag, int recordingCount) => MessageBox.Show(
+        $"Delete the tag ‘{tag}’?\n\nIt will be removed from {recordingCount} recording(s). The recordings themselves are not affected.",
+        "Delete tag",
+        MessageBoxButton.YesNo,
+        MessageBoxImage.Warning,
+        MessageBoxResult.No) == MessageBoxResult.Yes;
 }

@@ -1,6 +1,6 @@
 # WhisperDesk Project Status
 
-Status date: 2026-12-08
+Status date: 2026-12-09
 
 Checkpoint 10 is implementation-complete for `0.5.0-beta.1`: silence-gated transcription and hallucination cleanup, on top of checkpoint 9 (`0.4.0-beta.1`: recording tags and a universal library search across recording names and transcript text), checkpoints 8 and 8b (`0.3.0-beta.1`: local sherpa-onnx speaker identification and a speaker-grouped transcript view, made chunk-parallel and promptly cancellable), and checkpoint 7 (`0.2.0-beta.1`: local GPU acceleration, authenticated in-app updates, and an expanded model manager). The owner explicitly authorized all five checkpoints ahead of the unrun `0.1.0-beta.1` gate. `0.5.1-beta.1` adds the capture fold-down for devices wider than stereo (see the post-checkpoint-10 fix section below). `0.6.0-beta.1` follows it with transcript editing in the reading view, find/replace, the speech-region packing speedup, and the `1` option in the speaker-count dropdown (all in the post-checkpoint-10 sections below). The consolidated gate (`docs/acceptance/0.5.1-beta.1.md`, superseding `0.5.0-beta.1.md`, adding row S6) has not been run; the owner waived it on 2026-11-11 and authorized the `v0.5.0-beta.1`, `v0.5.1-beta.1`, and `v0.6.0-beta.1` tags on those terms, so all three tags exist with the gate unrun. Use `git rev-parse HEAD` for the exact checked-out HEAD.
 
@@ -1158,6 +1158,36 @@ running with no main window; a second launch exited with code 0 and the first wi
 **NOT RUN:** the icon's look in the real tray at real DPI, overflow placement, recording continuing
 for minutes while hidden on hardware, sign-out while recording, and an installer upgrade with the app in
 the tray (manual rows D3-D5).
+
+### Test Mic, microphone fallback, tag manager, installed-only model list (2026-12-09, unreleased)
+
+Owner requests after `0.7.0-beta.1`, built by two Sonnet agents and reviewed on Opus:
+
+- **Test Mic.** `InputMonitorPolicy.Decide` takes `microphoneTestActive`; the idle microphone meter
+  runs only while `MainWindowViewModel.IsMicTestActive` is on (never persisted). It ends after
+  `MicTestDuration` (30 s, read from an injectable `TimeProvider` in `RefreshLiveValues`), or when the
+  setup view hides, the window is minimised/hidden to the tray, a recording starts, or no usable
+  microphone is selected. The computer-audio meter is unchanged.
+- **Microphone fallback.** `IAudioDeviceService.GetDefaultMicrophoneIdAsync` (Console role).
+  `DeviceSelectionResolver.ResolveMicrophone` replaces a missing saved microphone with the Windows
+  default, else the first microphone, else None, and the replacement is saved at once (owner's
+  choice: it does not switch back when the old device returns). A None fallback is deliberately not
+  saved, so a later run with a microphone connected picks one up. The selection notice moved out of
+  `NoticeBanners` into `SelectionNoticeBanner` (recorder screen only, × to dismiss, cleared by a manual
+  device pick).
+- **Tag manager.** `RecordingTags.Rename`/`Remove` (pure, case-insensitive, order-keeping, merge on
+  collision); Settings section `Tags` (`TagManagerItemViewModel`) applies them through `SetTagsAsync`
+  per recording, continuing past a failed save and reporting the count; delete is confirmed via
+  `IDesktopDialogService.ConfirmTagDelete`. A renamed selected filter chip stays selected.
+- **Installed-only model list.** `TranscriptionViewModel.InstalledModels` and `CardModel` feed the
+  recording card's combo; `EnsureInstalledSelection` falls back to the saved default if installed,
+  else the first installed model, without overwriting `DefaultModel`, which is what Settings saves.
+  The Settings model manager still lists every model.
+
+Validation: Release x64 build 0 warnings; 905/905 tests passed; Release smoke test (window, hide to
+tray, relaunch, `--quit` exit 0, no Error/Fatal log lines). **NOT RUN:** manual rows S11, T13, L4 and
+the updated R7; nobody has looked at the new controls on screen or tested the default-device lookup
+on hardware.
 
 ## What currently works
 

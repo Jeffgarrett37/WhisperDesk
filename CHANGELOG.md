@@ -4,6 +4,23 @@ All notable user-visible changes to WhisperDesk are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Test Mic** on the recorder screen. The microphone meter no longer runs on its own (so Windows'
+  microphone-in-use indicator stays off); press Test Mic to check the level. It stops after 30
+  seconds, when you leave the recorder screen, minimise, or start recording.
+- **Settings → Tags**: every tag with its recording count, with Rename (applied to every recording,
+  merging into an existing tag of the same name) and Delete (removed from every recording, after a
+  confirmation).
+
+### Changed
+
+- A saved microphone that is missing is replaced by the Windows default input (or the first
+  microphone) and that becomes the saved choice, instead of an "unavailable" entry. The notice now
+  says which device is used, shows only on the recorder screen, and can be dismissed.
+- A recording's Model dropdown lists only downloaded models; with none downloaded it offers a
+  **Download a model** link to Settings → Models.
+
 ## [0.7.0-beta.1] - 2026-12-08
 
 Released with the manual acceptance gate unrun (owner-waived, as for 0.5.0 through 0.6.0). The

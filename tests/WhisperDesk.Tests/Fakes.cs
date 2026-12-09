@@ -58,6 +58,14 @@ internal sealed class FakeDesktopDialogService : IDesktopDialogService
         return ConfirmDeleteResult;
     }
 
+    public string? LastConfirmDeleteTag { get; private set; }
+
+    public bool ConfirmTagDelete(string tag, int recordingCount)
+    {
+        LastConfirmDeleteTag = tag;
+        return ConfirmDeleteResult;
+    }
+
     public void OpenFolder(string path) => OpenedFolders.Add(path);
 
     public void RevealFile(string path) => RevealedFiles.Add(path);
@@ -65,11 +73,20 @@ internal sealed class FakeDesktopDialogService : IDesktopDialogService
 
 internal sealed class NoOpAudioDeviceService : IAudioDeviceService
 {
+    public IReadOnlyList<AudioDeviceInfo> Microphones { get; set; } = [];
+
+    public IReadOnlyList<AudioDeviceInfo> Outputs { get; set; } = [];
+
+    public string? DefaultMicrophoneId { get; set; }
+
     public Task<IReadOnlyList<AudioDeviceInfo>> GetMicrophonesAsync(CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<AudioDeviceInfo>>([]);
+        Task.FromResult(Microphones);
 
     public Task<IReadOnlyList<AudioDeviceInfo>> GetOutputDevicesAsync(CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<AudioDeviceInfo>>([]);
+        Task.FromResult(Outputs);
+
+    public Task<string?> GetDefaultMicrophoneIdAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(DefaultMicrophoneId);
 }
 
 internal sealed class NoOpProcessApplicationService : IProcessApplicationService
@@ -338,6 +355,13 @@ internal sealed class StubUpdateService : IUpdateService
 internal sealed class StubModelManager : IModelManager
 {
     private readonly HashSet<TranscriptionModel> installed = [TranscriptionModel.SmallEn];
+
+    /// <summary>Replaces the set of installed models (the stub knows only Tiny and Small).</summary>
+    public void SetInstalled(params TranscriptionModel[] models)
+    {
+        installed.Clear();
+        installed.UnionWith(models);
+    }
 
     public IReadOnlyList<ModelDescriptor> GetModels() =>
     [

@@ -186,6 +186,72 @@ public partial class TranscriptionViewModel(
 
     public ObservableCollection<ModelOptionViewModel> Models { get; } = [];
 
+    /// <summary>
+    /// The installed subset of <see cref="Models"/> (same row instances), kept in sync by
+    /// <c>RefreshModels</c>. The per-recording Local transcription card lists only these.
+    /// </summary>
+    public ObservableCollection<ModelOptionViewModel> InstalledModels { get; } = [];
+
+    public bool HasInstalledModels => InstalledModels.Count > 0;
+
+    public bool HasNoInstalledModels => InstalledModels.Count == 0;
+
+    /// <summary>
+    /// The model the user last chose (or the saved default), as opposed to <see cref="SelectedModel"/>,
+    /// which may temporarily be an installed fallback so Transcribe works. This is what gets saved as the
+    /// default, so a fallback never overwrites the owner's configured choice.
+    /// </summary>
+    public TranscriptionModel? DefaultModel => defaultModel;
+
+    private TranscriptionModel? defaultModel;
+
+    private bool applyingFallback;
+
+    /// <summary>
+    /// The Model combo on the Local transcription card: the selected model when it is installed, otherwise
+    /// nothing. The card never lists an uninstalled model, and a null the combo writes back while its list
+    /// is being rebuilt is ignored so it can never clear <see cref="SelectedModel"/>.
+    /// </summary>
+    public ModelOptionViewModel? CardModel
+    {
+        get => SelectedModel is { IsInstalled: true } installed ? installed : null;
+        set
+        {
+            if (value is { IsInstalled: true })
+            {
+                SelectedModel = value;
+            }
+
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>
+    /// When the selected model is not installed, selects an installed one so Transcribe works: the saved
+    /// default if it is installed, otherwise the first installed model. Does nothing when no model is
+    /// installed or the selection is already installed. The change is not recorded as the user's default
+    /// choice (<see cref="DefaultModel"/>). Call it when the card is about to be used (the main window does so after
+    /// opening a recording and when Settings closes), not while Settings is open, so picking a not-yet-downloaded default there is never undone.
+    /// </summary>
+    public void EnsureInstalledSelection()
+    {
+        if (SelectedModel is { IsInstalled: true } || InstalledModels.Count == 0)
+        {
+            return;
+        }
+
+        var fallback = InstalledModels.FirstOrDefault(item => item.Model == defaultModel) ?? InstalledModels[0];
+        applyingFallback = true;
+        try
+        {
+            SelectedModel = fallback;
+        }
+        finally
+        {
+            applyingFallback = false;
+        }
+    }
+
     public ObservableCollection<TranscriptSegmentViewModel> Segments { get; } = [];
 
     public ObservableCollection<SpeakerViewModel> Speakers { get; } = [];
@@ -1401,7 +1467,12 @@ public partial class TranscriptionViewModel(
 
     partial void OnSelectedModelChanged(ModelOptionViewModel? value)
     {
-        _ = value;
+        if (value is not null && !applyingFallback)
+        {
+            defaultModel = value.Model;
+        }
+
+        OnPropertyChanged(nameof(CardModel));
         MarkDefaultModel();
         NotifyDerivedProperties();
     }
@@ -1559,7 +1630,7 @@ public partial class TranscriptionViewModel(
     }
 
     public void RefreshModelsForSettings() =>
-        RefreshModels(SelectedModel?.Model ?? TranscriptionModel.SmallEn);
+        RefreshModels(defaultModel ?? SelectedModel?.Model ?? TranscriptionModel.SmallEn);
 
     private void RefreshModels(TranscriptionModel preferred)
     {
@@ -1570,7 +1641,17 @@ public partial class TranscriptionViewModel(
             Models.Add(new ModelOptionViewModel(descriptor, descriptor.Model == recommended, Cancel));
         }
 
+        InstalledModels.Clear();
+        foreach (var model in Models.Where(item => item.IsInstalled))
+        {
+            InstalledModels.Add(model);
+        }
+
+        OnPropertyChanged(nameof(HasInstalledModels));
+        OnPropertyChanged(nameof(HasNoInstalledModels));
+
         SelectedModel = Models.FirstOrDefault(item => item.Model == preferred) ?? Models.FirstOrDefault();
+        OnPropertyChanged(nameof(CardModel));
 
         // The rows are new objects: carry the default mark and any download still running onto them.
         MarkDefaultModel();

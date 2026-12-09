@@ -10,13 +10,16 @@ public static class InputMonitorPolicy
     /// <summary>
     /// The meter target, or null when the monitor must be stopped: the setup view is not showing, the
     /// window is away (minimised or hidden to the tray), a recording is starting (<paramref name="suspended"/>), or nothing selectable
-    /// would be metered. Capture states (Preparing, Recording, Stopping) never show the setup view, so
+    /// would be metered. The microphone is metered only while <paramref name="microphoneTestActive"/> (the
+    /// "Test Mic" toggle) is on, so Windows' microphone-in-use indicator is not lit all the time; the
+    /// computer-audio meter is unaffected. Capture states (Preparing, Recording, Stopping) never show the setup view, so
     /// they always yield null.
     /// </summary>
     public static InputMonitorTarget? Decide(
         bool isSetupVisible,
         bool isWindowAway,
         bool suspended,
+        bool microphoneTestActive,
         AudioDeviceInfo? microphone,
         ComputerAudioMode computerMode,
         AudioDeviceInfo? outputDevice,
@@ -27,7 +30,7 @@ public static class InputMonitorPolicy
             return null;
         }
 
-        string? microphoneId = microphone is { IsNone: false, IsAvailable: true, Id: { Length: > 0 } id } ? id : null;
+        string? microphoneId = microphoneTestActive && microphone is { IsNone: false, IsAvailable: true, Id: { Length: > 0 } id } ? id : null;
         string? outputId = computerMode == ComputerAudioMode.System && outputDevice is { IsAvailable: true, Id: { Length: > 0 } output }
             ? output
             : null;

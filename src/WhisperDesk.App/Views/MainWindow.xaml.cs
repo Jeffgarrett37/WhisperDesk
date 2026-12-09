@@ -49,6 +49,19 @@ public partial class MainWindow : Window
         await viewModel.ClearUpdateTokenAsync();
     }
 
+    /// <summary>Puts the caret in a tag's rename box when it appears (focus only; no logic).</summary>
+    private void OnTagRenameBoxVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is TextBox box && e.NewValue is true)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                box.Focus();
+                box.SelectAll();
+            }, System.Windows.Threading.DispatcherPriority.Input);
+        }
+    }
+
     private void OnPlaybackScrubStarted(object sender, DragStartedEventArgs e)
     {
         _ = sender;

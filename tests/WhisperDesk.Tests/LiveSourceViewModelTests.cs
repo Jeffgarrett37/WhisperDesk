@@ -317,6 +317,11 @@ public sealed class LiveSourceViewModelTests
 
         public IReadOnlyList<AudioDeviceInfo> Outputs { get; set; } = [];
 
+        public string? DefaultMicrophoneId { get; set; }
+
+        public Task<string?> GetDefaultMicrophoneIdAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(DefaultMicrophoneId);
+
         public Task<IReadOnlyList<AudioDeviceInfo>> GetMicrophonesAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(Microphones);
 

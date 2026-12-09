@@ -146,15 +146,71 @@ public sealed class SettingsTests
     }
 
     [Fact]
-    public void MissingRememberedMicrophone_IsShownAsUnavailableWithoutSubstitution()
+    public void MissingRememberedMicrophone_FallsBackToTheWindowsDefault()
     {
-        AudioDeviceInfo[] devices = [AudioDeviceInfo.None, new("available", "Built-in mic")];
+        AudioDeviceInfo[] devices = [AudioDeviceInfo.None, new("first", "Built-in mic"), new("default", "Headset mic")];
 
-        var result = DeviceSelectionResolver.ResolveMicrophone(devices, "missing-id", "USB mic");
+        var result = DeviceSelectionResolver.ResolveMicrophone(devices, "missing-id", "USB mic", "default");
 
-        Assert.Equal("missing-id", result.Selection.Id);
-        Assert.False(result.Selection.IsAvailable);
-        Assert.Contains("unavailable", result.Notice, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("default", result.Selection.Id);
+        Assert.True(result.Selection.IsAvailable);
+        Assert.Equal("USB mic is unavailable. Using Headset mic.", result.Notice);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not-listed")]
+    public void MissingRememberedMicrophone_WithNoUsableDefault_UsesTheFirstRealMicrophone(string? defaultId)
+    {
+        AudioDeviceInfo[] devices = [AudioDeviceInfo.None, new("first", "Built-in mic"), new("second", "Headset mic")];
+
+        var result = DeviceSelectionResolver.ResolveMicrophone(devices, "missing-id", "USB mic", defaultId);
+
+        Assert.Equal("first", result.Selection.Id);
+        Assert.Equal("USB mic is unavailable. Using Built-in mic.", result.Notice);
+    }
+
+    [Fact]
+    public void MissingRememberedMicrophone_WithNoMicrophonesAtAll_SelectsNone()
+    {
+        AudioDeviceInfo[] devices = [AudioDeviceInfo.None];
+
+        var result = DeviceSelectionResolver.ResolveMicrophone(devices, "missing-id", "USB mic", "default");
+
+        Assert.True(result.Selection.IsNone);
+        Assert.Contains("USB mic is unavailable", result.Notice, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MissingRememberedMicrophone_WithoutAName_StillSaysWhatHappened()
+    {
+        AudioDeviceInfo[] devices = [AudioDeviceInfo.None, new("first", "Built-in mic")];
+
+        var result = DeviceSelectionResolver.ResolveMicrophone(devices, "missing-id", null);
+
+        Assert.Equal("The previous microphone is unavailable. Using Built-in mic.", result.Notice);
+    }
+
+    [Fact]
+    public void AnEmptyMicrophoneChoice_StaysNone_WithoutANotice()
+    {
+        AudioDeviceInfo[] devices = [AudioDeviceInfo.None, new("first", "Built-in mic")];
+
+        var result = DeviceSelectionResolver.ResolveMicrophone(devices, null, null, "first");
+
+        Assert.True(result.Selection.IsNone);
+        Assert.Null(result.Notice);
+    }
+
+    [Fact]
+    public void ASavedMicrophoneThatIsPresent_IsKept_WithoutANotice()
+    {
+        AudioDeviceInfo[] devices = [AudioDeviceInfo.None, new("first", "Built-in mic"), new("saved", "USB mic")];
+
+        var result = DeviceSelectionResolver.ResolveMicrophone(devices, "saved", "USB mic", "first");
+
+        Assert.Equal("saved", result.Selection.Id);
+        Assert.Null(result.Notice);
     }
 
     [Fact]

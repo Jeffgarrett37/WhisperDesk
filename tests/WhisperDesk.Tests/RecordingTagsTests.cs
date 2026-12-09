@@ -86,6 +86,37 @@ public sealed class RecordingTagsTests
     }
 
     [Fact]
+    public void Rename_KeepsThePositionAndIsCaseInsensitive()
+    {
+        var result = RecordingTags.Rename(["Alpha", "interview", "Omega"], "Interview", "Talk");
+
+        Assert.Equal(["Alpha", "Talk", "Omega"], result);
+    }
+
+    [Fact]
+    public void Rename_ToAnExistingTag_MergesIntoOneCopyAtTheEarlierPosition()
+    {
+        Assert.Equal(["Meeting"], RecordingTags.Rename(["Meet", "meeting"], "Meet", "Meeting"));
+        Assert.Equal(["Meeting", "Other"], RecordingTags.Rename(["Meeting", "Other", "Meet"], "Meet", "Meeting"));
+    }
+
+    [Fact]
+    public void Rename_NormalizesTheNewNameAndLeavesUnrelatedListsAlone()
+    {
+        Assert.Equal(["New name"], RecordingTags.Rename(["Old"], "Old", "  New   name "));
+        Assert.Equal(["A", "B"], RecordingTags.Rename(["A", "B"], "Missing", "X"));
+        Assert.Equal([new string('x', RecordingTags.MaxTagLength)], RecordingTags.Rename(["Old"], "Old", new string('x', 60)));
+    }
+
+    [Fact]
+    public void Remove_DropsTheTagCaseInsensitivelyKeepingOrder()
+    {
+        Assert.Equal(["A", "C"], RecordingTags.Remove(["A", "interview", "C"], "Interview"));
+        Assert.Equal(["A"], RecordingTags.Remove(["A"], "Missing"));
+        Assert.Empty(RecordingTags.Remove(["Only"], "only"));
+    }
+
+    [Fact]
     public void Summarize_NoRecordings_ReturnsEmpty()
     {
         Assert.Empty(RecordingTags.Summarize([]));

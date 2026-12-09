@@ -735,6 +735,154 @@ public sealed class MainWindowViewModelTests
     }
 
     [Fact]
+    public async Task TagManager_ListsEveryTagWithItsRecordingCount()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var alpha = await fixture.CreateCompletedRecordingAsync("Alpha");
+        var beta = await fixture.CreateCompletedRecordingAsync("Beta");
+        await fixture.Storage.SetTagsAsync(alpha, ["Interview", "Project X"]);
+        await fixture.Storage.SetTagsAsync(beta, ["interview"]);
+
+        await fixture.ViewModel.InitializeAsync();
+
+        Assert.Equal(2, fixture.ViewModel.ManagedTags.Count);
+        var interview = fixture.ViewModel.ManagedTags.Single(tag => string.Equals(tag.Name, "Interview", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(2, interview.Count);
+        Assert.Equal("2 recordings", interview.CountLabel);
+        Assert.Equal("1 recording", fixture.ViewModel.ManagedTags.Single(tag => tag.Name == "Project X").CountLabel);
+    }
+
+    [Fact]
+    public async Task RenameTag_AppliesToEveryRecordingKeepingOrderAndFilterSelection()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var alpha = await fixture.CreateCompletedRecordingAsync("Alpha");
+        var beta = await fixture.CreateCompletedRecordingAsync("Beta");
+        await fixture.Storage.SetTagsAsync(alpha, ["Podcast", "Interview", "Extra"]);
+        await fixture.Storage.SetTagsAsync(beta, ["interview"]);
+        await fixture.ViewModel.InitializeAsync();
+        await fixture.SelectRecordingAsync(alpha);
+        fixture.ViewModel.TagFilters.Single(filter => filter.Name.Equals("Interview", StringComparison.OrdinalIgnoreCase)).IsSelected = true;
+
+        var row = fixture.ViewModel.ManagedTags.Single(tag => tag.Name.Equals("Interview", StringComparison.OrdinalIgnoreCase));
+        fixture.ViewModel.BeginRenameTagCommand.Execute(row);
+        Assert.True(row.IsEditing);
+        row.EditText = "  Talk  ";
+        await fixture.ViewModel.CommitRenameTagCommand.ExecuteAsync(row);
+
+        var alphaReloaded = await fixture.Storage.TryLoadMetadataAsync(Path.Combine(alpha.DirectoryPath, "recording.json"));
+        var betaReloaded = await fixture.Storage.TryLoadMetadataAsync(Path.Combine(beta.DirectoryPath, "recording.json"));
+        Assert.Equal(["Podcast", "Talk", "Extra"], alphaReloaded!.Tags);
+        Assert.Equal(["Talk"], betaReloaded!.Tags);
+        Assert.Equal(["Podcast", "Talk", "Extra"], fixture.ViewModel.CurrentRecordingTags);
+        Assert.DoesNotContain(fixture.ViewModel.TagFilters, filter => filter.Name.Equals("Interview", StringComparison.OrdinalIgnoreCase));
+        Assert.True(fixture.ViewModel.TagFilters.Single(filter => filter.Name == "Talk").IsSelected);
+        Assert.Equal(2, fixture.ViewModel.Recordings.Count);
+        Assert.Contains("Renamed", fixture.ViewModel.TagManagerMessage);
+    }
+
+    [Fact]
+    public async Task RenameTag_ToAnExistingTag_MergesAndAdoptsItsCasing()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var alpha = await fixture.CreateCompletedRecordingAsync("Alpha");
+        var beta = await fixture.CreateCompletedRecordingAsync("Beta");
+        await fixture.Storage.SetTagsAsync(alpha, ["Meet", "Meeting"]);
+        await fixture.Storage.SetTagsAsync(beta, ["Meet"]);
+        await fixture.ViewModel.InitializeAsync();
+
+        var row = fixture.ViewModel.ManagedTags.Single(tag => tag.Name == "Meet");
+        fixture.ViewModel.BeginRenameTagCommand.Execute(row);
+        row.EditText = "MEETING";
+        await fixture.ViewModel.CommitRenameTagCommand.ExecuteAsync(row);
+
+        var alphaReloaded = await fixture.Storage.TryLoadMetadataAsync(Path.Combine(alpha.DirectoryPath, "recording.json"));
+        var betaReloaded = await fixture.Storage.TryLoadMetadataAsync(Path.Combine(beta.DirectoryPath, "recording.json"));
+        Assert.Equal(["Meeting"], alphaReloaded!.Tags);
+        Assert.Equal(["Meeting"], betaReloaded!.Tags);
+        var merged = Assert.Single(fixture.ViewModel.ManagedTags);
+        Assert.Equal(("Meeting", 2), (merged.Name, merged.Count));
+    }
+
+    [Fact]
+    public async Task RenameTag_WithEmptyName_IsRejectedAndChangesNothing()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var alpha = await fixture.CreateCompletedRecordingAsync("Alpha");
+        await fixture.Storage.SetTagsAsync(alpha, ["Interview"]);
+        await fixture.ViewModel.InitializeAsync();
+
+        var row = fixture.ViewModel.ManagedTags.Single();
+        fixture.ViewModel.BeginRenameTagCommand.Execute(row);
+        row.EditText = "   ";
+        await fixture.ViewModel.CommitRenameTagCommand.ExecuteAsync(row);
+
+        Assert.True(row.IsEditing);
+        Assert.Contains("empty", fixture.ViewModel.TagManagerMessage);
+        Assert.Equal("Interview", Assert.Single(fixture.ViewModel.ManagedTags).Name);
+
+        fixture.ViewModel.CancelRenameTagCommand.Execute(row);
+        Assert.False(row.IsEditing);
+        Assert.Equal("Interview", row.EditText);
+    }
+
+    [Fact]
+    public async Task DeleteTag_AsksForConfirmationThenRemovesItEverywhereAndDeselectsTheFilter()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var alpha = await fixture.CreateCompletedRecordingAsync("Alpha");
+        var beta = await fixture.CreateCompletedRecordingAsync("Beta");
+        await fixture.Storage.SetTagsAsync(alpha, ["Interview", "Keep"]);
+        await fixture.Storage.SetTagsAsync(beta, ["interview"]);
+        await fixture.ViewModel.InitializeAsync();
+        fixture.ViewModel.TagFilters.Single(filter => filter.Name.Equals("Interview", StringComparison.OrdinalIgnoreCase)).IsSelected = true;
+        var row = fixture.ViewModel.ManagedTags.Single(tag => tag.Name.Equals("Interview", StringComparison.OrdinalIgnoreCase));
+
+        fixture.DialogService.ConfirmDeleteResult = false;
+        await fixture.ViewModel.DeleteTagCommand.ExecuteAsync(row);
+        Assert.Equal(row.Name, fixture.DialogService.LastConfirmDeleteTag);
+        Assert.Equal(2, fixture.ViewModel.ManagedTags.Single(tag => tag.Name.Equals("Interview", StringComparison.OrdinalIgnoreCase)).Count);
+
+        fixture.DialogService.ConfirmDeleteResult = true;
+        await fixture.ViewModel.DeleteTagCommand.ExecuteAsync(row);
+
+        var alphaReloaded = await fixture.Storage.TryLoadMetadataAsync(Path.Combine(alpha.DirectoryPath, "recording.json"));
+        var betaReloaded = await fixture.Storage.TryLoadMetadataAsync(Path.Combine(beta.DirectoryPath, "recording.json"));
+        Assert.Equal(["Keep"], alphaReloaded!.Tags);
+        Assert.Empty(betaReloaded!.Tags);
+        Assert.Equal("Keep", Assert.Single(fixture.ViewModel.ManagedTags).Name);
+        Assert.False(fixture.ViewModel.HasSelectedTagFilters);
+        Assert.Equal(2, fixture.ViewModel.Recordings.Count);
+    }
+
+    [Fact]
+    public async Task DeleteTag_WhenOneRecordingFailsToSave_KeepsGoingAndReportsTheFailure()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var alpha = await fixture.CreateCompletedRecordingAsync("Alpha");
+        var beta = await fixture.CreateCompletedRecordingAsync("Beta");
+        await fixture.Storage.SetTagsAsync(alpha, ["Interview"]);
+        await fixture.Storage.SetTagsAsync(beta, ["Interview"]);
+        await fixture.ViewModel.InitializeAsync();
+        var row = fixture.ViewModel.ManagedTags.Single();
+
+        // Make exactly one recording unsaveable: hold its temporary metadata file open exclusively so the write throws.
+        using (new FileStream(
+            Path.Combine(alpha.DirectoryPath, "recording.json.tmp"),
+            FileMode.Create,
+            FileAccess.Write,
+            FileShare.None))
+        {
+            await fixture.ViewModel.DeleteTagCommand.ExecuteAsync(row);
+        }
+
+        var betaReloaded = await fixture.Storage.TryLoadMetadataAsync(Path.Combine(beta.DirectoryPath, "recording.json"));
+        Assert.Empty(betaReloaded!.Tags);
+        Assert.Contains("1 could not be saved", fixture.ViewModel.TagManagerMessage);
+        Assert.NotNull(fixture.ViewModel.ErrorMessage);
+    }
+
+    [Fact]
     public async Task RemoveTagCommand_PersistsAndRefreshesFilters()
     {
         await using var fixture = await Fixture.CreateAsync();
@@ -1322,7 +1470,9 @@ public sealed class MainWindowViewModelTests
         public static Task<Fixture> CreateAsync(
             WhisperDesk.Audio.Monitoring.IInputLevelMonitor? inputLevelMonitor = null,
             WhisperDesk.Audio.Waveform.IWaveformService? waveformService = null,
-            IModelManager? modelManager = null)
+            IModelManager? modelManager = null,
+            NoOpAudioDeviceService? deviceService = null,
+            TimeProvider? timeProvider = null)
         {
             var temporary = new TemporaryDirectory();
             var appDataPaths = new AppDataPaths(temporary.Path);
@@ -1353,7 +1503,7 @@ public sealed class MainWindowViewModelTests
             var updateService = new StubUpdateService();
             var settingsStore = new InMemorySettingsStore();
             var viewModel = new MainWindowViewModel(
-                new NoOpAudioDeviceService(),
+                deviceService ?? new NoOpAudioDeviceService(),
                 new NoOpProcessApplicationService(),
                 recordingService,
                 recoveryService,
@@ -1373,7 +1523,8 @@ public sealed class MainWindowViewModelTests
                 transcription,
                 NullLogger<MainWindowViewModel>.Instance,
                 inputLevelMonitor: inputLevelMonitor,
-                waveformService: waveformService);
+                waveformService: waveformService,
+                timeProvider: timeProvider);
 
             return Task.FromResult(new Fixture(
                 temporary,

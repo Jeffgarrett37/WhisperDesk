@@ -51,6 +51,45 @@ public static class RecordingTags
         return result;
     }
 
+    /// <summary>
+    /// Replaces <paramref name="oldTag"/> (matched case-insensitively) with <paramref name="newTag"/>
+    /// at the same position, then normalizes, so a rename onto a tag the list already carries merges
+    /// into one copy (the earlier position and its casing win). A list without the old tag is
+    /// returned normalized but otherwise unchanged.
+    /// </summary>
+    public static IReadOnlyList<string> Rename(IEnumerable<string?> tags, string oldTag, string newTag)
+    {
+        ArgumentNullException.ThrowIfNull(tags);
+        ArgumentNullException.ThrowIfNull(oldTag);
+        ArgumentNullException.ThrowIfNull(newTag);
+
+        var oldKey = KeyOf(oldTag);
+        return Normalize(tags.Select(tag =>
+            oldKey is not null && tag is not null &&
+            string.Equals(KeyOf(tag), oldKey, StringComparison.OrdinalIgnoreCase)
+                ? newTag
+                : tag));
+    }
+
+    /// <summary>Removes <paramref name="tag"/> (matched case-insensitively) and normalizes the rest, keeping order.</summary>
+    public static IReadOnlyList<string> Remove(IEnumerable<string?> tags, string tag)
+    {
+        ArgumentNullException.ThrowIfNull(tags);
+        ArgumentNullException.ThrowIfNull(tag);
+
+        var key = KeyOf(tag);
+        return Normalize(tags.Where(existing =>
+            key is null || existing is null ||
+            !string.Equals(KeyOf(existing), key, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>The normalized form of a single tag, or null when it normalizes to nothing.</summary>
+    private static string? KeyOf(string tag)
+    {
+        var normalized = Normalize([tag]);
+        return normalized.Count == 0 ? null : normalized[0];
+    }
+
     /// <summary>True when any tag in <paramref name="selected"/> matches (<see cref="StringComparison.OrdinalIgnoreCase"/>) any tag in <paramref name="tags"/>.</summary>
     public static bool ContainsAny(IReadOnlyList<string> tags, IReadOnlyCollection<string> selected)
     {

@@ -10,6 +10,7 @@ public enum SettingsSection
     Transcription,
     Display,
     Library,
+    Tags,
     Models,
     Acceleration,
     Updates,

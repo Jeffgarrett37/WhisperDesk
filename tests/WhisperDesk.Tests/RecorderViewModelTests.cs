@@ -157,11 +157,12 @@ public sealed class InputMonitorPolicyTests
         bool setup = true,
         bool away = false,
         bool suspended = false,
+        bool micTest = true,
         AudioDeviceInfo? mic = null,
         ComputerAudioMode mode = ComputerAudioMode.None,
         AudioDeviceInfo? output = null,
         ProcessApplicationInfo? app = null) =>
-        InputMonitorPolicy.Decide(setup, away, suspended, mic, mode, output, app);
+        InputMonitorPolicy.Decide(setup, away, suspended, micTest, mic, mode, output, app);
 
     [Fact]
     public void ASelectedMicrophone_IsMonitored()
@@ -186,7 +187,7 @@ public sealed class InputMonitorPolicyTests
     [InlineData(true, false, true)]
     public void NothingRuns_WhenTheSetupViewIsHidden_TheWindowIsAway_OrARecordingIsStarting(bool setup, bool away, bool suspended)
     {
-        Assert.Null(Decide(setup, away, suspended, Mic, ComputerAudioMode.System, Output));
+        Assert.Null(Decide(setup, away, suspended, mic: Mic, mode: ComputerAudioMode.System, output: Output));
     }
 
     [Fact]
@@ -196,6 +197,18 @@ public sealed class InputMonitorPolicyTests
         Assert.Null(Decide(mic: null));
         Assert.Null(Decide(mode: ComputerAudioMode.System, output: null));
         Assert.Null(Decide(mode: ComputerAudioMode.Process, app: null));
+    }
+
+    [Fact]
+    public void WithoutTheMicTest_TheMicrophoneIsNeverMonitored_ButComputerAudioStillIs()
+    {
+        Assert.Null(Decide(micTest: false, mic: Mic));
+        Assert.Equal(
+            new InputMonitorTarget(null, ComputerAudioMode.System, "out-1", null),
+            Decide(micTest: false, mic: Mic, mode: ComputerAudioMode.System, output: Output));
+        Assert.Equal(
+            new InputMonitorTarget(null, ComputerAudioMode.Process, null, 77),
+            Decide(micTest: false, mic: Mic, mode: ComputerAudioMode.Process, app: App));
     }
 
     [Fact]
@@ -414,6 +427,8 @@ public sealed class RecorderViewModelTests
         await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync(monitor);
 
         fixture.ViewModel.SelectedMicrophone = Mic;
+        Assert.Empty(monitor.Targets);
+        fixture.ViewModel.ToggleMicTestCommand.Execute(null);
         Assert.Equal(new InputMonitorTarget("mic-1", ComputerAudioMode.None, null, null), monitor.Targets.Last());
 
         fixture.ViewModel.SelectedOutputDevice = Output;
@@ -427,6 +442,7 @@ public sealed class RecorderViewModelTests
         var monitor = new FakeInputLevelMonitor();
         await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync(monitor);
         fixture.ViewModel.SelectedMicrophone = Mic;
+        fixture.ViewModel.IsMicTestActive = true;
         var count = monitor.Targets.Count;
 
         fixture.ViewModel.SelectedMicrophone = Mic with { FriendlyName = "Renamed" };
@@ -441,12 +457,17 @@ public sealed class RecorderViewModelTests
         var monitor = new FakeInputLevelMonitor();
         await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync(monitor);
         fixture.ViewModel.SelectedMicrophone = Mic;
+        fixture.ViewModel.SelectedOutputDevice = Output;
+        fixture.ViewModel.ComputerAudioMode = ComputerAudioMode.System;
+        fixture.ViewModel.IsMicTestActive = true;
 
         fixture.ViewModel.IsSettingsVisible = true;
         Assert.Null(monitor.Targets.Last());
+        Assert.False(fixture.ViewModel.IsMicTestActive);
 
+        // The computer meter resumes; the microphone test does not turn itself back on.
         fixture.ViewModel.IsSettingsVisible = false;
-        Assert.NotNull(monitor.Targets.Last());
+        Assert.Equal(new InputMonitorTarget(null, ComputerAudioMode.System, "out-1", null), monitor.Targets.Last());
     }
 
     [Fact]
@@ -455,12 +476,16 @@ public sealed class RecorderViewModelTests
         var monitor = new FakeInputLevelMonitor();
         await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync(monitor);
         fixture.ViewModel.SelectedMicrophone = Mic;
+        fixture.ViewModel.SelectedOutputDevice = Output;
+        fixture.ViewModel.ComputerAudioMode = ComputerAudioMode.System;
+        fixture.ViewModel.IsMicTestActive = true;
 
         fixture.ViewModel.WindowState = WindowState.Minimized;
         Assert.Null(monitor.Targets.Last());
+        Assert.False(fixture.ViewModel.IsMicTestActive);
 
         fixture.ViewModel.WindowState = WindowState.Normal;
-        Assert.NotNull(monitor.Targets.Last());
+        Assert.Equal(new InputMonitorTarget(null, ComputerAudioMode.System, "out-1", null), monitor.Targets.Last());
     }
 
     [Fact]
@@ -469,13 +494,17 @@ public sealed class RecorderViewModelTests
         var monitor = new FakeInputLevelMonitor();
         await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync(monitor);
         fixture.ViewModel.SelectedMicrophone = Mic;
-        Assert.NotNull(monitor.Targets.Last());
+        fixture.ViewModel.SelectedOutputDevice = Output;
+        fixture.ViewModel.ComputerAudioMode = ComputerAudioMode.System;
+        fixture.ViewModel.IsMicTestActive = true;
+        Assert.Equal(new InputMonitorTarget("mic-1", ComputerAudioMode.System, "out-1", null), monitor.Targets.Last());
 
         fixture.ViewModel.SetHiddenToTray(true);
         Assert.Null(monitor.Targets.Last());
+        Assert.False(fixture.ViewModel.IsMicTestActive);
 
         fixture.ViewModel.SetHiddenToTray(false);
-        Assert.Equal(new InputMonitorTarget("mic-1", ComputerAudioMode.None, null, null), monitor.Targets.Last());
+        Assert.Equal(new InputMonitorTarget(null, ComputerAudioMode.System, "out-1", null), monitor.Targets.Last());
     }
 
     [Fact]
@@ -486,11 +515,13 @@ public sealed class RecorderViewModelTests
         var recording = await fixture.CreateCompletedRecordingAsync("Done");
         await fixture.ViewModel.InitializeAsync();
         fixture.ViewModel.SelectedMicrophone = Mic;
+        fixture.ViewModel.IsMicTestActive = true;
         Assert.NotNull(monitor.Targets.Last());
 
         await fixture.SelectRecordingAsync(recording);
 
         Assert.Null(monitor.Targets.Last());
+        Assert.False(fixture.ViewModel.IsMicTestActive);
     }
 
     [Fact]
@@ -501,6 +532,7 @@ public sealed class RecorderViewModelTests
         await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync(monitor);
         fixture.RecordingService.OnStart = () => events.Add("recording:start");
         fixture.ViewModel.SelectedMicrophone = Mic;
+        fixture.ViewModel.IsMicTestActive = true;
         events.Clear();
 
         var start = fixture.ViewModel.StartRecordingCommand.ExecuteAsync(null);
@@ -525,7 +557,9 @@ public sealed class RecorderViewModelTests
         var monitor = new FakeInputLevelMonitor();
         await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync(monitor);
         fixture.ViewModel.SelectedMicrophone = Mic;
+        fixture.ViewModel.IsMicTestActive = true;
         await fixture.ViewModel.StartRecordingCommand.ExecuteAsync(null);
+        Assert.False(fixture.ViewModel.IsMicTestActive);
         var afterStart = monitor.Targets.Count;
 
         fixture.ViewModel.SelectedOutputDevice = Output;
@@ -548,12 +582,16 @@ public sealed class RecorderViewModelTests
         await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync(monitor);
         fixture.RecordingService.StartFailure = new InvalidOperationException("No selected audio source could be opened.");
         fixture.ViewModel.SelectedMicrophone = Mic;
+        fixture.ViewModel.SelectedOutputDevice = Output;
+        fixture.ViewModel.ComputerAudioMode = ComputerAudioMode.System;
+        fixture.ViewModel.IsMicTestActive = true;
 
         await fixture.ViewModel.StartRecordingCommand.ExecuteAsync(null);
 
         Assert.Equal(RecordingState.Error, fixture.ViewModel.CurrentState);
         Assert.Contains("No selected audio source", fixture.ViewModel.ErrorMessage, StringComparison.Ordinal);
-        Assert.NotNull(monitor.Targets.Last());
+        Assert.Equal(new InputMonitorTarget(null, ComputerAudioMode.System, "out-1", null), monitor.Targets.Last());
+        Assert.False(fixture.ViewModel.IsMicTestActive);
     }
 
     [Fact]
@@ -593,6 +631,7 @@ public sealed class RecorderViewModelTests
         fixture.ViewModel.SelectedMicrophone = Mic;
         fixture.ViewModel.SelectedOutputDevice = Output;
         fixture.ViewModel.ComputerAudioMode = ComputerAudioMode.System;
+        fixture.ViewModel.IsMicTestActive = true;
         await WaitUntilAsync(() => mic.StartCalled && output.StartCalled, "both meter captures running");
 
         await fixture.ViewModel.StartRecordingCommand.ExecuteAsync(null);
@@ -611,6 +650,8 @@ public sealed class RecorderViewModelTests
             Levels = new InputLevels(0.125f, InputMeterState.Live, 0f, InputMeterState.Unavailable),
         };
         await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync(monitor);
+        fixture.ViewModel.SelectedMicrophone = Mic;
+        fixture.ViewModel.IsMicTestActive = true;
 
         fixture.ViewModel.RefreshLiveValues();
 
@@ -618,6 +659,160 @@ public sealed class RecorderViewModelTests
         Assert.Equal(AudioLevel.ToFraction(0.125f), fixture.ViewModel.MicrophoneIdleFraction, 3);
         Assert.Equal("\u2014", fixture.ViewModel.ComputerIdleText);
         Assert.Equal(0.0, fixture.ViewModel.ComputerIdleFraction);
+    }
+
+    [Fact]
+    public async Task TheMicTest_IsOffAtLaunch_AndTheMicrophoneMeterShowsADash()
+    {
+        var monitor = new FakeInputLevelMonitor
+        {
+            Levels = new InputLevels(0.125f, InputMeterState.Live, 0f, InputMeterState.Unavailable),
+        };
+        await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync(monitor);
+        fixture.ViewModel.SelectedMicrophone = Mic;
+
+        fixture.ViewModel.RefreshLiveValues();
+
+        Assert.False(fixture.ViewModel.IsMicTestActive);
+        Assert.Empty(monitor.Targets);
+        Assert.Equal("\u2014", fixture.ViewModel.MicrophoneIdleText);
+        Assert.Equal(0.0, fixture.ViewModel.MicrophoneIdleFraction);
+    }
+
+    [Fact]
+    public async Task TheMicTestToggle_NeedsARealAvailableMicrophone()
+    {
+        await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync(new FakeInputLevelMonitor());
+
+        fixture.ViewModel.SelectedMicrophone = AudioDeviceInfo.None;
+        Assert.False(fixture.ViewModel.ToggleMicTestCommand.CanExecute(null));
+        fixture.ViewModel.SelectedMicrophone = Mic with { IsAvailable = false };
+        Assert.False(fixture.ViewModel.ToggleMicTestCommand.CanExecute(null));
+        fixture.ViewModel.SelectedMicrophone = Mic;
+        Assert.True(fixture.ViewModel.ToggleMicTestCommand.CanExecute(null));
+
+        fixture.ViewModel.ToggleMicTestCommand.Execute(null);
+        Assert.True(fixture.ViewModel.IsMicTestActive);
+        fixture.ViewModel.SelectedMicrophone = AudioDeviceInfo.None;
+        Assert.False(fixture.ViewModel.IsMicTestActive);
+    }
+
+    [Fact]
+    public async Task TheMicTest_SwitchesItselfOffAfterThirtySeconds()
+    {
+        var clock = new ManualTimeProvider();
+        var monitor = new FakeInputLevelMonitor();
+        await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync(monitor, timeProvider: clock);
+        fixture.ViewModel.SelectedMicrophone = Mic;
+        fixture.ViewModel.ToggleMicTestCommand.Execute(null);
+        Assert.NotNull(monitor.Targets.Last());
+
+        clock.Advance(TimeSpan.FromSeconds(29));
+        fixture.ViewModel.RefreshLiveValues();
+        Assert.True(fixture.ViewModel.IsMicTestActive);
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        fixture.ViewModel.RefreshLiveValues();
+        Assert.False(fixture.ViewModel.IsMicTestActive);
+        Assert.Null(monitor.Targets.Last());
+        Assert.Equal("\u2014", fixture.ViewModel.MicrophoneIdleText);
+    }
+
+    [Fact]
+    public async Task TurningTheMicTestOffAndOnAgain_RestartsTheThirtySeconds()
+    {
+        var clock = new ManualTimeProvider();
+        await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync(new FakeInputLevelMonitor(), timeProvider: clock);
+        fixture.ViewModel.SelectedMicrophone = Mic;
+        fixture.ViewModel.ToggleMicTestCommand.Execute(null);
+        clock.Advance(TimeSpan.FromSeconds(20));
+        fixture.ViewModel.ToggleMicTestCommand.Execute(null);
+        fixture.ViewModel.ToggleMicTestCommand.Execute(null);
+
+        clock.Advance(TimeSpan.FromSeconds(20));
+        fixture.ViewModel.RefreshLiveValues();
+
+        Assert.True(fixture.ViewModel.IsMicTestActive);
+    }
+
+    private static NoOpAudioDeviceService TwoMicrophones(string? defaultId) => new()
+    {
+        Microphones = [new("mic-a", "Built-in mic"), new("mic-b", "Headset mic")],
+        Outputs = [new("out-1", "Speakers")],
+        DefaultMicrophoneId = defaultId,
+    };
+
+    [Fact]
+    public async Task AMissingSavedMicrophone_FallsBackToTheWindowsDefault_AndTheChoiceIsSaved()
+    {
+        await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync(deviceService: TwoMicrophones("mic-b"));
+        var saved = await fixture.SettingsStore.LoadAsync();
+        saved.SelectedMicrophoneDeviceId = "mic-gone";
+        saved.SelectedMicrophoneFriendlyName = "Old USB mic";
+
+        await fixture.ViewModel.InitializeAsync();
+
+        Assert.Equal("mic-b", fixture.ViewModel.SelectedMicrophone?.Id);
+        Assert.Equal("Old USB mic is unavailable. Using Headset mic.", fixture.ViewModel.SelectionNotice);
+        Assert.DoesNotContain(fixture.ViewModel.Microphones, device => !device.IsAvailable);
+        var persisted = await fixture.SettingsStore.LoadAsync();
+        Assert.Equal("mic-b", persisted.SelectedMicrophoneDeviceId);
+        Assert.Equal("Headset mic", persisted.SelectedMicrophoneFriendlyName);
+    }
+
+    [Fact]
+    public async Task AFallbackMicrophone_IsKept_WhenTheOldDeviceComesBack()
+    {
+        var devices = TwoMicrophones("mic-b");
+        await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync(deviceService: devices);
+        var saved = await fixture.SettingsStore.LoadAsync();
+        saved.SelectedMicrophoneDeviceId = "mic-gone";
+        saved.SelectedMicrophoneFriendlyName = "Old USB mic";
+        await fixture.ViewModel.InitializeAsync();
+
+        devices.Microphones = [new("mic-gone", "Old USB mic"), .. devices.Microphones];
+        await fixture.ViewModel.RefreshDevicesCommand.ExecuteAsync(null);
+
+        Assert.Equal("mic-b", fixture.ViewModel.SelectedMicrophone?.Id);
+        Assert.Null(fixture.ViewModel.SelectionNotice);
+    }
+
+    [Fact]
+    public async Task AMicrophoneThatDisappearsWhileTheAppRuns_IsReplacedOnRefresh()
+    {
+        var devices = TwoMicrophones(defaultId: "mic-a");
+        await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync(deviceService: devices);
+        await fixture.ViewModel.InitializeAsync();
+        fixture.ViewModel.SelectedMicrophone = fixture.ViewModel.Microphones.Single(device => device.Id == "mic-b");
+        Assert.Null(fixture.ViewModel.SelectionNotice);
+
+        devices.Microphones = [devices.Microphones[0]];
+        await fixture.ViewModel.RefreshDevicesCommand.ExecuteAsync(null);
+
+        Assert.Equal("mic-a", fixture.ViewModel.SelectedMicrophone?.Id);
+        Assert.Equal("Headset mic is unavailable. Using Built-in mic.", fixture.ViewModel.SelectionNotice);
+        Assert.Equal("mic-a", (await fixture.SettingsStore.LoadAsync()).SelectedMicrophoneDeviceId);
+    }
+
+    [Fact]
+    public async Task PickingADeviceByHand_ClearsTheSelectionNotice_AndItCanBeDismissed()
+    {
+        await using var fixture = await MainWindowViewModelTests.Fixture.CreateAsync(deviceService: TwoMicrophones("mic-b"));
+        var saved = await fixture.SettingsStore.LoadAsync();
+        saved.SelectedMicrophoneDeviceId = "mic-gone";
+        await fixture.ViewModel.InitializeAsync();
+        Assert.NotNull(fixture.ViewModel.SelectionNotice);
+
+        fixture.ViewModel.SelectedMicrophone = fixture.ViewModel.Microphones.Single(device => device.Id == "mic-a");
+        Assert.Null(fixture.ViewModel.SelectionNotice);
+
+        fixture.ViewModel.SelectionNotice = "something";
+        fixture.ViewModel.SelectedOutputDevice = new AudioDeviceInfo("out-2", "Other");
+        Assert.Null(fixture.ViewModel.SelectionNotice);
+
+        fixture.ViewModel.SelectionNotice = "something";
+        fixture.ViewModel.DismissSelectionNoticeCommand.Execute(null);
+        Assert.Null(fixture.ViewModel.SelectionNotice);
     }
 
     [Fact]

@@ -152,14 +152,27 @@
                     <TextBlock Text="{Binding ErrorMessage}" Foreground="{DynamicResource DangerTextBrush}" FontSize="12.5" TextWrapping="Wrap" />
                 </Border>
                 <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="10" Padding="13,9" Margin="0,0,0,10"
-                        Visibility="{Binding SelectionNotice, Converter={StaticResource StringToVisibility}}">
-                    <TextBlock Text="{Binding SelectionNotice}" Foreground="{DynamicResource NoticeBrush}" FontSize="12.5" TextWrapping="Wrap" />
-                </Border>
-                <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="10" Padding="13,9" Margin="0,0,0,10"
                         Visibility="{Binding RecoveryNotice, Converter={StaticResource StringToVisibility}}">
                     <TextBlock Text="{Binding RecoveryNotice}" Foreground="{DynamicResource NoticeBrush}" FontSize="12.5" TextWrapping="Wrap" />
                 </Border>
             </StackPanel>
+        </DataTemplate>
+        <!-- The device-selection notice: only meaningful on the Record (setup) screen, and dismissible. -->
+        <DataTemplate x:Key="SelectionNoticeBanner">
+            <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="10" Padding="13,9,6,9" Margin="0,0,0,10"
+                    Visibility="{Binding SelectionNotice, Converter={StaticResource StringToVisibility}}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding SelectionNotice}" Foreground="{DynamicResource NoticeBrush}" FontSize="12.5"
+                               TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Style="{StaticResource IconButtonSmall}" Content="×" FontSize="14" Margin="8,0,0,0"
+                            VerticalAlignment="Top" Command="{Binding DismissSelectionNoticeCommand}"
+                            AutomationProperties.Name="Dismiss notice" ToolTip="Dismiss" />
+                </Grid>
+            </Border>
         </DataTemplate>
         <Style x:Key="SectionLabel" TargetType="TextBlock">
             <!-- Field captions (sentence case). All-caps card headers are ctl:TrackedText. -->
@@ -748,6 +761,8 @@
                                          IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Display}" />
                             <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Library"
                                          IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Library}" />
+                            <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Tags"
+                                         IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Tags}" />
                             <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Models"
                                          IsChecked="{Binding SettingsSection, Converter={StaticResource EnumToBoolean}, ConverterParameter=Models}" />
                             <RadioButton Style="{StaticResource SettingsNavItem}" GroupName="SettingsNav" Content="Acceleration"
@@ -884,6 +899,83 @@
                                                   MinWidth="220" HorizontalAlignment="Left" SelectedValuePath="Order"
                                                   SelectedValue="{Binding LibrarySortOrder}"
                                                   AutomationProperties.Name="Default library sort order" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- Tags: rename, merge or delete a tag across every recording. -->
+                            <StackPanel Visibility="{Binding SettingsSection, Converter={StaticResource EnumToVisibility}, ConverterParameter=Tags}">
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <ctl:TrackedText Text="ALL TAGS" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,10" />
+                                        <TextBlock Text="No tags yet. Add tags to a recording and they will be listed here."
+                                                   FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}"
+                                                   Visibility="{Binding HasNoManagedTags, Converter={StaticResource BooleanToVisibility}}" />
+                                        <ItemsControl ItemsSource="{Binding ManagedTags}" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Style="{StaticResource ModelRowBorder}">
+                                                        <Grid MinHeight="34">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <!-- Display state -->
+                                                            <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" VerticalAlignment="Center"
+                                                                        Visibility="{Binding IsNotEditing, Converter={StaticResource BooleanToVisibility}}">
+                                                                <TextBlock Style="{StaticResource ModelRowName}" Text="{Binding Name}" VerticalAlignment="Center" />
+                                                                <TextBlock Style="{StaticResource ModelRowDescription}" Text="{Binding CountLabel}"
+                                                                           Margin="12,0,0,0" VerticalAlignment="Center" />
+                                                            </StackPanel>
+                                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                                                        Visibility="{Binding IsNotEditing, Converter={StaticResource BooleanToVisibility}}">
+                                                                <Button Style="{StaticResource SettingsButton}" Content="Rename"
+                                                                        IsEnabled="{Binding DataContext.CanManageTags, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                        Command="{Binding DataContext.BeginRenameTagCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                        CommandParameter="{Binding}"
+                                                                        AutomationProperties.Name="{Binding Name, StringFormat=Rename tag {0}}" />
+                                                                <Button Style="{StaticResource SettingsButton}" Content="Delete" Margin="8,0,0,0"
+                                                                        IsEnabled="{Binding DataContext.CanManageTags, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                        Command="{Binding DataContext.DeleteTagCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                        CommandParameter="{Binding}"
+                                                                        AutomationProperties.Name="{Binding Name, StringFormat=Delete tag {0}}" />
+                                                            </StackPanel>
+                                                            <!-- Rename editor -->
+                                                            <TextBox Style="{StaticResource CompactTextBox}" FontSize="13" MaxLength="40" MinWidth="220"
+                                                                     HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                                     Text="{Binding EditText, UpdateSourceTrigger=PropertyChanged}"
+                                                                     Visibility="{Binding IsEditing, Converter={StaticResource BooleanToVisibility}}"
+                                                                     IsVisibleChanged="OnTagRenameBoxVisibleChanged"
+                                                                     AutomationProperties.Name="{Binding Name, StringFormat=New name for tag {0}}">
+                                                                <TextBox.InputBindings>
+                                                                    <KeyBinding Key="Return"
+                                                                                Command="{Binding DataContext.CommitRenameTagCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                                CommandParameter="{Binding}" />
+                                                                    <KeyBinding Key="Escape"
+                                                                                Command="{Binding DataContext.CancelRenameTagCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                                CommandParameter="{Binding}" />
+                                                                </TextBox.InputBindings>
+                                                            </TextBox>
+                                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                                                        Visibility="{Binding IsEditing, Converter={StaticResource BooleanToVisibility}}">
+                                                                <Button Style="{StaticResource SettingsPrimaryButton}" Content="Save"
+                                                                        Command="{Binding DataContext.CommitRenameTagCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                        CommandParameter="{Binding}"
+                                                                        AutomationProperties.Name="{Binding Name, StringFormat=Save new name for tag {0}}" />
+                                                                <Button Style="{StaticResource SettingsButton}" Content="Cancel" Margin="8,0,0,0"
+                                                                        Command="{Binding DataContext.CancelRenameTagCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                        CommandParameter="{Binding}"
+                                                                        AutomationProperties.Name="{Binding Name, StringFormat=Cancel renaming tag {0}}" />
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="{Binding TagManagerMessage}" FontSize="12.5" Margin="0,12,0,0" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                                   Visibility="{Binding TagManagerMessage, Converter={StaticResource StringToVisibility}}"
+                                                   AutomationProperties.LiveSetting="Polite" />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
@@ -1642,8 +1734,13 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel>
                                     <TextBlock Text="Model" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,0,0,5" />
-                                    <ComboBox ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel}" DisplayMemberPath="DisplayName"
+                                    <ComboBox ItemsSource="{Binding InstalledModels}" SelectedItem="{Binding CardModel}" DisplayMemberPath="DisplayName"
+                                              Visibility="{Binding HasInstalledModels, Converter={StaticResource BooleanToVisibility}}"
                                               ToolTip="{Binding SelectedModel.Description}" AutomationProperties.Name="Transcription model" />
+                                    <Button Style="{StaticResource LinkButton}" Content="Download a model" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                            Visibility="{Binding HasNoInstalledModels, Converter={StaticResource BooleanToVisibility}}"
+                                            Command="{Binding DataContext.OpenModelSettingsCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            AutomationProperties.Name="Download a model in Settings" ToolTip="No model is downloaded yet. Open Settings on the Models section" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
                                     <TextBlock Text="Language" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,0,0,5" />
@@ -1800,7 +1897,10 @@
                 </ContentControl>
             </Grid>
 
-            <ContentControl Grid.Row="1" Content="{Binding}" ContentTemplate="{StaticResource NoticeBanners}" Margin="32,0" Focusable="False" />
+            <StackPanel Grid.Row="1" Margin="32,0">
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SelectionNoticeBanner}" Focusable="False" />
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource NoticeBanners}" Focusable="False" />
+            </StackPanel>
 
             <StackPanel Grid.Row="2" Margin="32,0">
                 <!-- Microphone -->
@@ -1838,6 +1938,7 @@
                                 <ColumnDefinition Width="34" />
                                 <ColumnDefinition Width="10" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="{Binding MicrophoneIdleText}" FontSize="11" Foreground="{DynamicResource FaintTextBrush}"
                                        Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"
@@ -1845,6 +1946,22 @@
                             <ProgressBar Grid.Column="2" Height="6" Minimum="0" Maximum="1" Value="{Binding MicrophoneIdleFraction}"
                                          Foreground="{DynamicResource MeterMicBrush}" VerticalAlignment="Center"
                                          AutomationProperties.Name="Microphone level" />
+                            <!-- The microphone is only opened for the meter while this test is on (it stops itself after 30 s). -->
+                            <Button Grid.Column="3" Command="{Binding ToggleMicTestCommand}"
+                                    Margin="12,0,0,0" MinWidth="84"
+                                    AutomationProperties.Name="Test microphone"
+                                    ToolTip="Turn the microphone on briefly to check its level. It stops after 30 seconds.">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource SmallButton}">
+                                        <Setter Property="Content" Value="Test Mic" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsMicTestActive}" Value="True">
+                                                <Setter Property="Content" Value="Stop test" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
                         </Grid>
                     </StackPanel>
                 </Border>

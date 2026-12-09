@@ -58,6 +58,18 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     // whether a recording is about to open captures (the monitor must stay stopped until it has).
     private InputMonitorTarget? appliedMonitorTarget;
     private bool monitorSuspended;
+
+    // The "Test Mic" toggle: the microphone meter runs only while it is on, and it ends itself after
+    // MicTestDuration. The clock is injectable so tests can move time without waiting.
+    private readonly TimeProvider timeProvider;
+    private long micTestStartedAt;
+
+    // True while a device refresh reassigns the selections, so its programmatic changes are not mistaken
+    // for the user picking a device (which dismisses the selection notice).
+    private bool refreshingDevices;
+
+    /// <summary>How long the "Test Mic" toggle keeps the microphone open before it switches itself off.</summary>
+    public static readonly TimeSpan MicTestDuration = TimeSpan.FromSeconds(30);
     private readonly LevelHistoryBuffer microphoneHistory = new();
     private readonly LevelHistoryBuffer computerHistory = new();
     private readonly LevelSampler microphoneSampler = new();
@@ -301,8 +313,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         // Optional too: without one the player simply has no waveform.
         IWaveformService? waveformService = null,
         // Optional too: only the updater hand-off needs it, and a fresh one is harmless in tests.
-        IAppLifetime? appLifetime = null)
+        IAppLifetime? appLifetime = null,
+        // Optional too: only the 30 s "Test Mic" timeout reads it, and tests move it by hand.
+        TimeProvider? timeProvider = null)
     {
+        this.timeProvider = timeProvider ?? TimeProvider.System;
         this.appLifetime = appLifetime ?? new AppLifetime();
         this.waveformService = waveformService;
         this.inputMonitor = inputLevelMonitor;
@@ -359,6 +374,20 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<TagFilterViewModel> TagFilters { get; } = [];
 
+    /// <summary>Every tag in the library with its recording count, for the Settings tag manager.</summary>
+    public ObservableCollection<TagManagerItemViewModel> ManagedTags { get; } = [];
+
+    public bool HasManagedTags => ManagedTags.Count > 0;
+
+    public bool HasNoManagedTags => ManagedTags.Count == 0;
+
+    /// <summary>Result of the last tag-manager rename/delete (success or partial failure); empty when none.</summary>
+    [ObservableProperty]
+    private string tagManagerMessage = string.Empty;
+
+    /// <summary>Tag renames and deletes rewrite many recordings, so they wait for any other operation.</summary>
+    public bool CanManageTags => !IsBusy && !Transcription.IsBusy;
+
     public ObservableCollection<string> CurrentRecordingTags { get; } = [];
 
     public IReadOnlyList<RecordingSortOption> SortOrders { get; } =
@@ -394,6 +423,38 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>The idle microphone meter's dB label ("−18"), or a dash while it has no live source.</summary>
     [ObservableProperty]
     private string microphoneIdleText = "—";
+
+    /// <summary>
+    /// The "Test Mic" toggle. Off at every launch (never persisted); while on, the idle microphone meter
+    /// runs. It ends itself after <see cref="MicTestDuration"/>, when the setup view is hidden, the window
+    /// is minimised or hidden to the tray, a recording starts, or no usable microphone is selected.
+    /// </summary>
+    [ObservableProperty]
+    private bool isMicTestActive;
+
+    /// <summary>The toggle needs a real, available microphone to listen to.</summary>
+    public bool CanToggleMicTest => SelectedMicrophone is { IsNone: false, IsAvailable: true, Id: not null };
+
+    [RelayCommand(CanExecute = nameof(CanToggleMicTest))]
+    private void ToggleMicTest() => IsMicTestActive = !IsMicTestActive;
+
+    partial void OnIsMicTestActiveChanged(bool value)
+    {
+        if (value)
+        {
+            micTestStartedAt = timeProvider.GetTimestamp();
+        }
+        else
+        {
+            MicrophoneIdleFraction = 0;
+            MicrophoneIdleText = "\u2014";
+        }
+
+        RefreshInputMonitor();
+    }
+
+    [RelayCommand]
+    private void DismissSelectionNotice() => SelectionNotice = null;
 
     [ObservableProperty]
     private double computerIdleFraction;
@@ -747,6 +808,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         settings.WindowMaximized = maximized;
         PopulateSettingsFromState();
         await settingsStore.SaveAsync(settings);
+
+        // The Settings model manager may have left an uninstalled model selected (a default the owner has not
+        // downloaded yet, or one just removed). The saved default above is untouched; this only makes sure the
+        // recording card, which lists installed models, has a usable one selected.
+        Transcription.EnsureInstalledSelection();
     }
 
     private void RestoreWindowPlacement()
@@ -820,7 +886,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         settings.SelectedOutputDeviceId = SelectedOutputDevice?.Id;
         settings.SelectedOutputFriendlyName = SelectedOutputDevice?.FriendlyName;
         settings.RememberedProcessName = SelectedApplication?.ProcessName;
-        settings.TranscriptionModel = Transcription.SelectedModel?.Model.ToString() ?? settings.TranscriptionModel;
+        settings.TranscriptionModel = (Transcription.DefaultModel ?? Transcription.SelectedModel?.Model)?.ToString() ?? settings.TranscriptionModel;
         settings.TranscriptionLanguage = Transcription.SelectedLanguage;
         settings.LibrarySortOrder = LibrarySortOrder;
         settings.DefaultExportFormat = Transcription.SelectedExportFormat.ToString();
@@ -1623,6 +1689,185 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
+    [RelayCommand]
+    private void BeginRenameTag(TagManagerItemViewModel? item)
+    {
+        if (item is null || !CanManageTags)
+        {
+            return;
+        }
+
+        foreach (var other in ManagedTags)
+        {
+            other.IsEditing = false;
+        }
+
+        item.EditText = item.Name;
+        item.IsEditing = true;
+    }
+
+    [RelayCommand]
+    private void CancelRenameTag(TagManagerItemViewModel? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        item.IsEditing = false;
+        item.EditText = item.Name;
+    }
+
+    /// <summary>Renames (or merges) a tag on every recording that carries it.</summary>
+    [RelayCommand]
+    private async Task CommitRenameTagAsync(TagManagerItemViewModel? item)
+    {
+        if (item is null || !item.IsEditing || !CanManageTags)
+        {
+            return;
+        }
+
+        var normalized = RecordingTags.Normalize([item.EditText]);
+        if (normalized.Count == 0)
+        {
+            TagManagerMessage = "A tag name cannot be empty.";
+            return;
+        }
+
+        var newName = normalized[0];
+        if (string.Equals(newName, item.Name, StringComparison.Ordinal))
+        {
+            CancelRenameTag(item);
+            return;
+        }
+
+        // Renaming onto a tag that already exists (ignoring case) merges into it and adopts its casing,
+        // so the library never carries two spellings of one tag. A pure case change of this same tag
+        // (Interview -> interview) is not a merge and keeps the casing the owner typed.
+        var existing = ManagedTags.FirstOrDefault(other =>
+            !ReferenceEquals(other, item) &&
+            string.Equals(other.Name, newName, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            newName = existing.Name;
+        }
+
+        item.IsEditing = false;
+        var oldName = item.Name;
+        var wasSelected = TagFilters.Any(filter =>
+            filter.IsSelected && string.Equals(filter.Name, oldName, StringComparison.OrdinalIgnoreCase));
+        var (changed, failed) = await ApplyTagChangeAsync(
+            oldName,
+            tags => RecordingTags.Rename(tags, oldName, newName));
+
+        if (wasSelected)
+        {
+            var renamed = TagFilters.FirstOrDefault(filter =>
+                string.Equals(filter.Name, newName, StringComparison.OrdinalIgnoreCase));
+            if (renamed is not null)
+            {
+                renamed.IsSelected = true;
+            }
+        }
+
+        TagManagerMessage = TagChangeSummary($"Renamed '{oldName}' to '{newName}'", changed, failed);
+    }
+
+    /// <summary>Removes a tag from every recording that carries it, after confirmation.</summary>
+    [RelayCommand]
+    private async Task DeleteTagAsync(TagManagerItemViewModel? item)
+    {
+        if (item is null || !CanManageTags)
+        {
+            return;
+        }
+
+        if (!dialogService.ConfirmTagDelete(item.Name, item.Count))
+        {
+            return;
+        }
+
+        var name = item.Name;
+        var (changed, failed) = await ApplyTagChangeAsync(name, tags => RecordingTags.Remove(tags, name));
+        TagManagerMessage = TagChangeSummary($"Deleted '{name}'", changed, failed);
+    }
+
+    private static string TagChangeSummary(string action, int changed, int failed)
+    {
+        var recordings = changed == 1 ? "1 recording" : $"{changed.ToString(CultureInfo.InvariantCulture)} recordings";
+        return failed == 0
+            ? $"{action} on {recordings}."
+            : $"{action} on {recordings}, but {failed.ToString(CultureInfo.InvariantCulture)} could not be saved. Try again.";
+    }
+
+    /// <summary>
+    /// Applies <paramref name="transform"/> to the tags of every recording that carries
+    /// <paramref name="tag"/>, saving each one. A recording that fails to save is logged (id only,
+    /// never content) and skipped so the rest still change. Reloads the library afterwards so the
+    /// sidebar chips, tag editor and filters all see the result.
+    /// </summary>
+    private async Task<(int Changed, int Failed)> ApplyTagChangeAsync(
+        string tag,
+        Func<IReadOnlyList<string>, IReadOnlyList<string>> transform)
+    {
+        var affected = allRecordings
+            .Where(recording => RecordingTags.ContainsAny(recording.Metadata.Tags, [tag]))
+            .ToArray();
+        var changed = 0;
+        var failed = 0;
+
+        IsBusy = true;
+        try
+        {
+            foreach (var recording in affected)
+            {
+                try
+                {
+                    await recordingStorage.SetTagsAsync(recording, transform(recording.Metadata.Tags));
+                    changed++;
+                }
+                catch (Exception exception)
+                {
+                    failed++;
+                    logger.LogError(exception, "Failed to update tags on recording {RecordingId}", recording.Metadata.Id);
+                }
+            }
+
+            await RefreshHistoryAsync();
+
+            // CurrentRecording is not guaranteed to be the instance the reload produced, so copy the
+            // reloaded tags onto it before resyncing the editor's collection.
+            if (CurrentRecording is not null)
+            {
+                var fresh = allRecordings.FirstOrDefault(recording =>
+                    string.Equals(recording.Metadata.Id, CurrentRecording.Metadata.Id, StringComparison.Ordinal));
+                if (fresh is not null)
+                {
+                    CurrentRecording.Metadata.Tags = [.. fresh.Metadata.Tags];
+                }
+            }
+
+            ResyncCurrentRecordingTags();
+        }
+        catch (Exception exception)
+        {
+            ErrorMessage = $"Tags could not be updated: {exception.Message}";
+            logger.LogError(exception, "Failed to reload the library after a tag change");
+        }
+        finally
+        {
+            IsBusy = false;
+            NotifyDerivedProperties();
+        }
+
+        if (failed > 0)
+        {
+            ErrorMessage = $"{failed.ToString(CultureInfo.InvariantCulture)} recording(s) could not be updated.";
+        }
+
+        return (changed, failed);
+    }
+
     /// <summary>Chooses the library sort order from the sidebar's sort menu.</summary>
     [RelayCommand]
     private void SetSortOrder(RecordingSortOrder order) => LibrarySortOrder = order;
@@ -1745,7 +1990,18 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedMicrophoneChanged(AudioDeviceInfo? value)
     {
-        _ = value;
+        if (!refreshingDevices)
+        {
+            SelectionNotice = null;
+        }
+
+        OnPropertyChanged(nameof(CanToggleMicTest));
+        ToggleMicTestCommand.NotifyCanExecuteChanged();
+        if (value is not { IsNone: false, IsAvailable: true, Id: not null })
+        {
+            IsMicTestActive = false;
+        }
+
         OnPropertyChanged(nameof(CanRecord));
         OnPropertyChanged(nameof(IsMicrophoneOn));
         OnPropertyChanged(nameof(MicrophoneChipText));
@@ -1755,6 +2011,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     partial void OnSelectedOutputDeviceChanged(AudioDeviceInfo? value)
     {
         _ = value;
+        if (!refreshingDevices)
+        {
+            SelectionNotice = null;
+        }
+
         OnPropertyChanged(nameof(CanRecord));
         RefreshInputMonitor();
     }
@@ -1868,6 +2129,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         NotifyDerivedProperties();
         OnPropertyChanged(nameof(CompletedDurationText));
         OnPropertyChanged(nameof(CanEditTags));
+        OnPropertyChanged(nameof(CanManageTags));
     }
 
     /// <summary>Marks the library row of the open recording, so the list raises it.</summary>
@@ -1922,6 +2184,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanImportRecording));
         OnPropertyChanged(nameof(IsLibraryActionEnabled));
         OnPropertyChanged(nameof(CanEditTags));
+        OnPropertyChanged(nameof(CanManageTags));
     }
 
     private void OnTranscriptionPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -2052,30 +2315,66 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var microphoneDevices = await deviceService.GetMicrophonesAsync();
         var outputDevices = await deviceService.GetOutputDevicesAsync();
-        Microphones.Clear();
-        Microphones.Add(AudioDeviceInfo.None);
-        foreach (var device in microphoneDevices)
+        var defaultMicrophoneId = await deviceService.GetDefaultMicrophoneIdAsync();
+
+        DeviceSelectionResult microphoneResolution;
+        DeviceSelectionResult outputResolution;
+        refreshingDevices = true;
+        try
         {
-            Microphones.Add(device);
+            Microphones.Clear();
+            Microphones.Add(AudioDeviceInfo.None);
+            foreach (var device in microphoneDevices)
+            {
+                Microphones.Add(device);
+            }
+
+            // A saved microphone that has gone is replaced by the Windows default (or the first real
+            // one, or None) and that replacement becomes the new saved choice below.
+            microphoneResolution = DeviceSelectionResolver.ResolveMicrophone(
+                Microphones, previousMicrophoneId, previousMicrophoneName, defaultMicrophoneId);
+            SelectedMicrophone = microphoneResolution.Selection;
+
+            OutputDevices.Clear();
+            foreach (var device in outputDevices)
+            {
+                OutputDevices.Add(device);
+            }
+
+            outputResolution = DeviceSelectionResolver.ResolveOutput(OutputDevices, previousOutputId, previousOutputName);
+            SelectedOutputDevice = outputResolution.Selection;
+        }
+        finally
+        {
+            refreshingDevices = false;
         }
 
-        var microphoneResolution = DeviceSelectionResolver.ResolveMicrophone(Microphones, previousMicrophoneId, previousMicrophoneName);
-        if (!microphoneResolution.Selection.IsAvailable)
-        {
-            Microphones.Insert(1, microphoneResolution.Selection);
-        }
-
-        SelectedMicrophone = microphoneResolution.Selection;
-
-        OutputDevices.Clear();
-        foreach (var device in outputDevices)
-        {
-            OutputDevices.Add(device);
-        }
-
-        var outputResolution = DeviceSelectionResolver.ResolveOutput(OutputDevices, previousOutputId, previousOutputName);
-        SelectedOutputDevice = outputResolution.Selection;
         SelectionNotice = microphoneResolution.Notice ?? outputResolution.Notice;
+
+        // With no microphone at all the fallback is None for this session only: saving None would stop the
+        // next real microphone from being picked up when one is connected.
+        if (microphoneResolution.Notice is not null && !microphoneResolution.Selection.IsNone)
+        {
+            await PersistMicrophoneSelectionAsync();
+        }
+    }
+
+    /// <summary>
+    /// Saves just the microphone choice, right away, so an automatic fallback sticks even if the app is
+    /// closed without ever visiting Settings. A failed save is logged and never blocks the refresh.
+    /// </summary>
+    private async Task PersistMicrophoneSelectionAsync()
+    {
+        try
+        {
+            settings.SelectedMicrophoneDeviceId = SelectedMicrophone?.IsNone == true ? null : SelectedMicrophone?.Id;
+            settings.SelectedMicrophoneFriendlyName = SelectedMicrophone?.FriendlyName;
+            await settingsStore.SaveAsync(settings);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "The fallback microphone choice could not be saved");
+        }
     }
 
     private async Task RefreshApplicationsCoreAsync()
@@ -2297,6 +2596,15 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
         OnPropertyChanged(nameof(HasTagFilters));
         OnPropertyChanged(nameof(HasSelectedTagFilters));
+
+        ManagedTags.Clear();
+        foreach (var filter in TagFilters)
+        {
+            ManagedTags.Add(new TagManagerItemViewModel(filter.Name, filter.Count));
+        }
+
+        OnPropertyChanged(nameof(HasManagedTags));
+        OnPropertyChanged(nameof(HasNoManagedTags));
     }
 
     private void OnTagFilterSelectionChanged(object? sender, EventArgs e)
@@ -2396,6 +2704,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var hadSearchHit = transcriptHitsById.ContainsKey(recording.Metadata.Id);
         await Transcription.LoadRecordingAsync(recording, GetPreferredTranscriptionModel(), settings.TranscriptionLanguage);
+        Transcription.EnsureInstalledSelection();
 
         // Carry the query into the transcript view's existing highlight/Prev/Next/seek behavior, but
         // only when this row was actually opened because it matched by transcript text (not a
@@ -2509,6 +2818,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     public void RefreshLiveValues()
     {
+        if (IsMicTestActive && timeProvider.GetElapsedTime(micTestStartedAt) >= MicTestDuration)
+        {
+            IsMicTestActive = false;
+        }
+
         var progress = recordingService.Progress;
         var previousState = CurrentState;
         CurrentState = progress.State;
@@ -2628,6 +2942,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanImportRecording));
         OnPropertyChanged(nameof(IsLibraryActionEnabled));
         OnPropertyChanged(nameof(CanEditTags));
+        OnPropertyChanged(nameof(CanManageTags));
         OnPropertyChanged(nameof(CompletedMetaLine));
         OnPropertyChanged(nameof(TranscriptMetaLine));
         OnPropertyChanged(nameof(PlaybackFileName));
@@ -2648,6 +2963,14 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     /// </summary>
     private void RefreshInputMonitor()
     {
+        // The microphone test ends whenever the meters would not be showing; turning it off re-enters here.
+        if (IsMicTestActive &&
+            (!IsSetupVisible || WindowState == WindowState.Minimized || IsHiddenToTray || monitorSuspended))
+        {
+            IsMicTestActive = false;
+            return;
+        }
+
         if (inputMonitor is null)
         {
             return;
@@ -2657,6 +2980,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             IsSetupVisible,
             WindowState == WindowState.Minimized || IsHiddenToTray,
             monitorSuspended,
+            IsMicTestActive,
             SelectedMicrophone,
             ComputerAudioMode,
             SelectedOutputDevice,
@@ -2709,7 +3033,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         var levels = inputMonitor.Levels;
-        if (levels.MicrophoneState == InputMeterState.Live)
+        if (IsMicTestActive && levels.MicrophoneState == InputMeterState.Live)
         {
             MicrophoneIdleFraction = AudioLevel.ToFraction(levels.Microphone);
             MicrophoneIdleText = AudioLevel.FormatDecibels(levels.Microphone);

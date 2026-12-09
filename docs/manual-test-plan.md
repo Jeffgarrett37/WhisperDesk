@@ -232,6 +232,18 @@ Subjective check: The countdown is clear, and the automatically stopped recordin
 
 Record: banner wording, stop time relative to the unplug, the metadata issue text, second-run result, PASS/FAIL.
 
+### S11 — A missing microphone falls back to the Windows default [BLOCKING]
+
+Status: **NOT RUN** (written 2026-12-09; no hardware test has been performed).
+
+Preconditions: A removable microphone (e.g. a Bluetooth headset) selected and saved, plus another microphone that Windows has set as its default input.
+
+Steps: Quit WhisperDesk, disconnect the headset, start WhisperDesk. Reconnect the headset and press refresh devices. Open a completed recording. Then disconnect every microphone, restart, reconnect one and restart again.
+
+Objective check: at start the Windows default microphone is selected and the Record screen shows "{headset} is unavailable. Using {default}." with a working × button; the notice never shows on a completed recording's page; after the headset returns the selection stays on the default (by design); with no microphone at all the selection is None for that run only, and the next run with a microphone connected picks it up rather than staying on None.
+
+Record: devices, notice text, selection after each step, PASS/FAIL.
+
 ## Transcription acceleration
 
 ### X1 — Automatic GPU backend selection [BLOCKING]
@@ -451,6 +463,18 @@ Objective check: the paragraph (Speakers) or segment (Segments) containing the p
 Subjective check: following feels steady (no twitching on short rows, no sudden large jumps), and the Back to playing button is easy to notice without covering the text you are reading.
 
 Record: which input stopped following (wheel, scrollbar, key), whether any jump was seen and at what moment, the Debug trace lines for any jump, theme(s) checked, whether play during transcription worked, PASS/FAIL.
+
+### T13 — The recording's model list shows only downloaded models [BLOCKING]
+
+Status: **NOT RUN** (written 2026-12-09).
+
+Preconditions: Two models downloaded; the Settings default set to a model that is **not** downloaded.
+
+Steps: Open a recording and open its Model dropdown; transcribe. Download a third model from Settings and return; delete one from Settings and return. Then delete every model and open a recording.
+
+Objective check: the dropdown lists only downloaded models and starts on a downloaded one (the default if downloaded, else the first); Settings still shows the undownloaded default; the list follows downloads and deletions; with no model downloaded the dropdown is replaced by a **Download a model** link that opens Settings → Models.
+
+Record: dropdown contents at each step, PASS/FAIL.
 
 ### T1 — Native inference and source merge [BLOCKING]
 
@@ -679,6 +703,18 @@ Subjective check: chip counts look correct at a glance and the combination of ta
 
 Record: tag chip labels/counts selected, resulting recording set before/after combining with a query, confirmation the new/edited transcript's word was found without restart, PASS/FAIL.
 
+### L4 — Tag manager renames and deletes across the library [BLOCKING]
+
+Status: **NOT RUN** (written 2026-12-09).
+
+Preconditions: At least three recordings sharing a tag, one of them also carrying a second tag.
+
+Steps: Open Settings → Tags. Rename the shared tag (Enter to save, then once more and Esc to cancel). Rename it onto the second tag's name in a different case. Delete a tag, cancelling the confirmation once, then confirming. Keep a tag chip selected in the sidebar while renaming it. Restart WhisperDesk.
+
+Objective check: each row shows the right recording count; a rename changes the tag on every recording at its old position; renaming onto an existing tag merges into one tag with the existing casing; cancelling the delete changes nothing and confirming removes it everywhere; the selected sidebar chip follows the rename; everything persists across the restart (`recording.json` `tags`).
+
+Record: tags and counts before/after, PASS/FAIL.
+
 ## Theme and appearance
 
 These five rows cover stage 6 of [redesign-theme-plan.md](redesign-theme-plan.md). None of them can be automated: the resource dictionaries are resolved at runtime, and a stale `StaticResource`, a missing key inside a `DataTemplate`, or a first-paint flash is visible only on screen. Do not report any of them as passed unless it was actually run.
@@ -761,9 +797,9 @@ Record: scale, each action PASS/FAIL, any clipping.
 
 Preconditions: A working microphone; something playing on the speakers; an application (e.g. a browser) playing audio.
 
-Steps: On the recorder screen pick the microphone and speak; set Computer audio to **All system audio**, then **Specific application** and pick the playing app. Note the Windows microphone-in-use indicator. Minimise the window, restore it, open Settings, return. Then press Record, record 20 seconds, stop, and play the result.
+Steps: On the recorder screen pick the microphone, press **Test Mic** and speak; set Computer audio to **All system audio**, then **Specific application** and pick the playing app. Note the Windows microphone-in-use indicator. Minimise the window, restore it, open Settings, return. Then press Record, record 20 seconds, stop, and play the result.
 
-Objective check: each meter moves with its source and shows a plausible dB value; an unopenable source shows a dash, not an error; the Windows indicator is on while the recorder screen is visible and goes off when minimised or on another view (log: "Input level monitor stopped"); the log shows the monitor stopped **before** the recording started; the 20-second recording is complete on both tracks with no gap at the start.
+Objective check: each meter moves with its source and shows a plausible dB value; an unopenable source shows a dash, not an error; the microphone meter (and the Windows indicator) stays off until **Test Mic** is pressed, then runs until **Stop test**, 30 seconds pass, the window is minimised or another view opens; the computer-audio meter runs whenever the recorder screen is visible (log: "Input level monitor stopped"); the log shows the monitor stopped **before** the recording started; the 20-second recording is complete on both tracks with no gap at the start.
 
 Record: devices used, indicator behaviour, log lines and timestamps, recording durations, PASS/FAIL.
 
