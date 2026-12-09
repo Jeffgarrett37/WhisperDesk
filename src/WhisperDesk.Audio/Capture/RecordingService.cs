@@ -94,7 +94,18 @@ public sealed class RecordingService(
                     throw new InvalidOperationException("No selected audio source could be opened. See the log for device errors.");
                 }
 
-                pendingSession = new CaptureSession(recordingPaths, request, metadata, sources, logger, ReportSourceIssue, probe, OnNoSourceTimeout, reconnectProbeInterval, noSourceTimeout);
+                pendingSession = new CaptureSession(
+                    recordingPaths,
+                    request,
+                    metadata,
+                    sources,
+                    logger,
+                    ReportSourceIssue,
+                    probe,
+                    () => RequestAutomaticStop(NoSourceStopIssue),
+                    reconnectProbeInterval,
+                    noSourceTimeout,
+                    requestAutomaticStop: RequestAutomaticStop);
                 session = pendingSession;
                 var started = pendingSession.Start();
                 if (started == 0)
@@ -218,7 +229,8 @@ public sealed class RecordingService(
             {
                 logger.LogError(exception, "Recording finalization failed");
                 currentSession.Metadata.Errors.Add(exception.Message);
-                currentSession.Metadata.State = RecordingState.Error;
+                // Leaving it Stopping lets startup recovery repair the source headers and rebuild the mix on the next launch instead of hiding audio that is on disk.
+                currentSession.Metadata.State = RecordingState.Stopping;
                 await storage.SaveMetadataAsync(currentSession.Paths, currentSession.Metadata, CancellationToken.None);
                 currentSession.Dispose();
                 session = null;
@@ -282,22 +294,28 @@ public sealed class RecordingService(
     /// <summary>The metadata issue written when the recording ended because no source was running.</summary>
     public const string NoSourceStopIssue = "Stopped automatically: no audio source for 5 minutes.";
 
+    /// <summary>The metadata issue written when the recording reached the maximum length.</summary>
+    public const string MaxDurationStopIssue = "Stopped automatically: recordings are limited to 3 hours.";
+
+    /// <summary>The metadata issue written when the capture pump could not write audio to disk.</summary>
+    public const string WriteFailureStopIssue = "Stopped automatically: audio could not be written to disk.";
+
     /// <summary>
-    /// Called from the capture pump when every source has been dead for the timeout. The stop itself goes
-    /// through <see cref="StopCoreAsync"/> (and so the operation gate) on a pool thread, because the stop
-    /// waits for the very pump that raised this. Every exception is observed here.
+    /// Called from the capture pump when the recording must end by itself (no source, length limit, write
+    /// failure). The stop itself goes through <see cref="StopCoreAsync"/> (and so the operation gate) on a
+    /// pool thread, because the stop waits for the very pump that raised this. Every exception is observed here.
     /// </summary>
-    private void OnNoSourceTimeout()
+    private void RequestAutomaticStop(string issue)
     {
         autoStopTask = Task.Run(async () =>
         {
             try
             {
-                await StopCoreAsync(NoSourceStopIssue, CancellationToken.None);
+                await StopCoreAsync(issue, CancellationToken.None);
             }
             catch (Exception exception)
             {
-                logger.LogError(exception, "Automatic stop after losing every audio source failed");
+                logger.LogError(exception, "Automatic stop failed");
             }
         });
     }

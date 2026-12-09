@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
+using WhisperDesk.Audio.Capture;
 using WhisperDesk.Core.Models;
 using WhisperDesk.Core.Storage;
 
@@ -184,10 +185,16 @@ public sealed class RecordingImportService(
         using var writer = new WaveFileWriter(destinationPath, WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, Channels));
         var buffer = new float[SampleRate / 5 * Channels];
         long samplesWritten = 0;
+        var maxSamples = (long)(RealtimeSourceWriter.MaxDuration.TotalSeconds * SampleRate * Channels);
         int read;
         while ((read = provider.Read(buffer)) > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (samplesWritten + read > maxSamples)
+            {
+                throw new NotSupportedException("This file is longer than 3 hours, which is the longest WhisperDesk can import.");
+            }
+
             writer.WriteSamples(buffer, 0, read);
             samplesWritten += read;
         }

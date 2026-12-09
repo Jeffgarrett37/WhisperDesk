@@ -187,6 +187,22 @@ public sealed class MainWindowViewModelTests
     }
 
     [Fact]
+    public async Task CanRecord_FalseWhileTranscriptionIsBusy()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ViewModel.InitializeAsync();
+        var before = fixture.ViewModel.CanRecord;
+
+        fixture.ViewModel.Transcription.IsTranscribing = true;
+
+        Assert.False(fixture.ViewModel.CanRecord);
+
+        fixture.ViewModel.Transcription.IsTranscribing = false;
+
+        Assert.Equal(before, fixture.ViewModel.CanRecord);
+    }
+
+    [Fact]
     public async Task SelectRecording_WhileBusy_DoesNotChangeCurrentRecording()
     {
         await using var fixture = await Fixture.CreateAsync();

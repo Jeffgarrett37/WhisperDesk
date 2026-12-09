@@ -10,21 +10,38 @@ namespace WhisperDesk.Transcription.Search;
 /// changed transcripts up to four at a time; a per-file read failure is logged at Warning with the
 /// recording id only — never transcript text — and that recording is simply left unindexed.
 /// </summary>
-public sealed class TranscriptSearchIndex(ITranscriptRepository repository, ILogger<TranscriptSearchIndex> logger) : ITranscriptSearchIndex
+public sealed class TranscriptSearchIndex(ITranscriptRepository repository, ILogger<TranscriptSearchIndex> logger) : ITranscriptSearchIndex, IDisposable
 {
     private const string TranscriptFileName = "transcript.json";
     private const int MaxParallelism = 4;
 
     private readonly Lock gate = new();
+    private readonly SemaphoreSlim refreshGate = new(1, 1);
     private volatile ImmutableDictionary<string, IndexedTranscript> snapshot = ImmutableDictionary<string, IndexedTranscript>.Empty;
     private volatile bool isReady;
 
     public bool IsReady => isReady;
 
+    public void Dispose() => refreshGate.Dispose();
+
     public async Task RefreshAsync(IReadOnlyList<RecordingCatalogItem> recordings, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(recordings);
 
+        // Serialized so a slow full refresh cannot overwrite a newer single-recording update.
+        await refreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await RefreshCoreAsync(recordings, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            refreshGate.Release();
+        }
+    }
+
+    private async Task RefreshCoreAsync(IReadOnlyList<RecordingCatalogItem> recordings, CancellationToken cancellationToken)
+    {
         var previous = snapshot;
         var builder = ImmutableDictionary.CreateBuilder<string, IndexedTranscript>();
         var toLoad = new List<RecordingCatalogItem>();
@@ -79,13 +96,21 @@ public sealed class TranscriptSearchIndex(ITranscriptRepository repository, ILog
     {
         ArgumentNullException.ThrowIfNull(recording);
 
-        var indexed = await TryLoadAsync(recording, cancellationToken).ConfigureAwait(false);
-
-        lock (gate)
+        await refreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            snapshot = indexed is null
-                ? snapshot.Remove(recording.Metadata.Id)
-                : snapshot.SetItem(recording.Metadata.Id, indexed);
+            var indexed = await TryLoadAsync(recording, cancellationToken).ConfigureAwait(false);
+
+            lock (gate)
+            {
+                snapshot = indexed is null
+                    ? snapshot.Remove(recording.Metadata.Id)
+                    : snapshot.SetItem(recording.Metadata.Id, indexed);
+            }
+        }
+        finally
+        {
+            refreshGate.Release();
         }
     }
 

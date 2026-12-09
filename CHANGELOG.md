@@ -4,6 +4,15 @@ All notable user-visible changes to WhisperDesk are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Recordings stop automatically at 3 hours instead of silently failing at about 3 h 06 min
+  (the WAV size limit); imports longer than 3 hours give a clear message.
+- If audio cannot be written (for example a full disk), the recording now stops with a warning,
+  and a recording that fails to finalize is recovered on the next launch instead of disappearing.
+- Recording can no longer start while a cancelled transcription is still winding down.
+- A transcript edit no longer briefly drops out of library search during a library refresh.
+
 ## [0.8.0-beta.1] - 2026-12-09
 
 Released with the manual acceptance gate unrun (owner-waived, as for 0.5.0 through 0.7.0). Rows

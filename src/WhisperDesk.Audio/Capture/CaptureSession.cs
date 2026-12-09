@@ -20,8 +20,11 @@ internal sealed class CaptureSession(
     TimeSpan? noSourceTimeout = null,
     TimeSpan? rapidRedropWindow = null,
     TimeSpan? stableUptime = null,
-    TimeSpan? maxReconnectInterval = null) : IDisposable
+    TimeSpan? maxReconnectInterval = null,
+    Action<string>? requestAutomaticStop = null,
+    TimeSpan? maxDuration = null) : IDisposable
 {
+    private int automaticStopRequested;
     private readonly CancellationTokenSource sessionCancellation = new();
     private readonly ConcurrentQueue<string> issues = new();
     private readonly Dictionary<RecordingSourceKind, DeviceReconnectPolicy> reconnectPolicies =
@@ -310,20 +313,44 @@ internal sealed class CaptureSession(
 
             foreach (var source in Sources)
             {
-                source.Writer.CompleteTo(targetFrames);
-                source.Writer.Dispose();
+                try
+                {
+                    source.Writer.CompleteTo(targetFrames);
+                }
+                catch (Exception exception)
+                {
+                    logger.LogError(exception, "Finalizing the {SourceName} track failed", source.Name);
+                    AddIssue($"{source.Name} track could not be completed: {exception.Message}");
+                }
+
+                try
+                {
+                    source.Writer.Dispose();
+                }
+                catch (Exception exception)
+                {
+                    logger.LogError(exception, "Closing the {SourceName} track failed", source.Name);
+                    AddIssue($"{source.Name} track could not be closed: {exception.Message}");
+                }
             }
 
             foreach (var source in Sources)
             {
-                await source.DisposeAsync();
+                try
+                {
+                    await source.DisposeAsync();
+                }
+                catch (Exception exception)
+                {
+                    logger.LogError(exception, "Disposing {SourceName} failed", source.Name);
+                }
             }
         }
 
         return targetFrames;
     }
 
-    private static async Task AwaitQuietly(Task? task)
+    private async Task AwaitQuietly(Task? task)
     {
         if (task is null)
         {
@@ -337,6 +364,10 @@ internal sealed class CaptureSession(
         catch (OperationCanceledException)
         {
             // Expected during orderly shutdown.
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "A capture background task ended with an error");
         }
     }
 
@@ -433,28 +464,56 @@ internal sealed class CaptureSession(
         var nextFlush = TimeSpan.FromSeconds(5);
         while (await timer.WaitForNextTickAsync(cancellationToken))
         {
-            var elapsed = Clock.Elapsed;
-            CheckNoSourceTimeout(elapsed);
-            var targetFrames = (long)Math.Floor(elapsed.TotalSeconds * RealtimeSourceWriter.SampleRate);
-            foreach (var source in Sources)
+            try
             {
-                source.Writer.DrainUpTo(targetFrames);
-                if (source.Writer.ConsumeBufferPressureAlert())
+                var elapsed = Clock.Elapsed;
+                CheckNoSourceTimeout(elapsed);
+                var limit = maxDuration ?? RealtimeSourceWriter.MaxDuration;
+                if (elapsed >= limit && RequestAutomaticStop(RecordingService.MaxDurationStopIssue))
                 {
-                    reportIssue($"{source.Name} buffer reached capacity; one or more packets may have been dropped.", null);
+                    logger.LogWarning("The recording reached the {MaxHours:F1}-hour limit; stopping the recording", limit.TotalHours);
                 }
-            }
 
-            if (Clock.Elapsed >= nextFlush)
-            {
+                var targetFrames = (long)Math.Floor(elapsed.TotalSeconds * RealtimeSourceWriter.SampleRate);
                 foreach (var source in Sources)
                 {
-                    source.Writer.Flush();
+                    source.Writer.DrainUpTo(targetFrames);
+                    if (source.Writer.ConsumeBufferPressureAlert())
+                    {
+                        reportIssue($"{source.Name} buffer reached capacity; one or more packets may have been dropped.", null);
+                    }
                 }
 
-                nextFlush += TimeSpan.FromSeconds(5);
+                if (Clock.Elapsed >= nextFlush)
+                {
+                    foreach (var source in Sources)
+                    {
+                        source.Writer.Flush();
+                    }
+
+                    nextFlush += TimeSpan.FromSeconds(5);
+                }
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger.LogError(exception, "The capture writer pump failed");
+                reportIssue("Audio could not be written; the recording was stopped", exception);
+                RequestAutomaticStop(RecordingService.WriteFailureStopIssue);
+                return;
             }
         }
+    }
+
+    /// <summary>Asks the owner to stop the recording, at most once per session. True when this call made the request.</summary>
+    private bool RequestAutomaticStop(string issue)
+    {
+        if (IsStopping || Interlocked.Exchange(ref automaticStopRequested, 1) != 0)
+        {
+            return false;
+        }
+
+        requestAutomaticStop?.Invoke(issue);
+        return true;
     }
 
     private void StartProcessMonitorIfNeeded()

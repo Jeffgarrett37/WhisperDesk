@@ -28,6 +28,25 @@ public sealed class DeviceRecoveryTests
     }
 
     [Fact]
+    public async Task ReachingTheMaximumDuration_RequestsExactlyOneAutomaticStop()
+    {
+        using var temporary = new TemporaryDirectory();
+        var requests = new List<string>();
+        await using var harness = SessionHarness.Create(
+            temporary,
+            requestAutomaticStop: issue => { lock (requests) { requests.Add(issue); } },
+            maxDuration: TimeSpan.FromMilliseconds(100));
+
+        harness.Session.Start();
+        await Task.Delay(TimeSpan.FromMilliseconds(600));
+
+        lock (requests)
+        {
+            Assert.Equal([RecordingService.MaxDurationStopIssue], requests);
+        }
+    }
+
+    [Fact]
     public void Policy_StopsWaiting_WhenCancelled_AsAUserPickDoes()
     {
         var policy = new DeviceReconnectPolicy();
@@ -406,7 +425,9 @@ public sealed class DeviceRecoveryTests
             bool processComputer = false,
             TimeSpan? rapidRedropWindow = null,
             TimeSpan? stableUptime = null,
-            TimeSpan? maxReconnectInterval = null)
+            TimeSpan? maxReconnectInterval = null,
+            Action<string>? requestAutomaticStop = null,
+            TimeSpan? maxDuration = null)
         {
             var factory = new FakeEndpointFactory();
             var probe = new FakeEndpointProbe();
@@ -468,7 +489,9 @@ public sealed class DeviceRecoveryTests
                 reconnectProbeInterval: FastProbe,
                 rapidRedropWindow: rapidRedropWindow,
                 stableUptime: stableUptime,
-                maxReconnectInterval: maxReconnectInterval);
+                maxReconnectInterval: maxReconnectInterval,
+                requestAutomaticStop: requestAutomaticStop,
+                maxDuration: maxDuration);
 
             var harness = new SessionHarness
             {

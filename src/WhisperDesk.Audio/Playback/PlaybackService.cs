@@ -271,7 +271,18 @@ public sealed class PlaybackService(
                 if (reader is null)
                 {
                     // Closed while the replacement was being built.
-                    _ = replacement.DisposeAsync().AsTask();
+                    var closedReplacement = replacement;
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await closedReplacement.DisposeAsync().ConfigureAwait(false);
+                        }
+                        catch (Exception disposeException)
+                        {
+                            logger.LogWarning(disposeException, "Disposing the playback player built after playback closed failed");
+                        }
+                    });
                     return false;
                 }
 

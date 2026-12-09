@@ -10,6 +10,12 @@ internal sealed class RealtimeSourceWriter : IDisposable
     public const int SampleRate = 48_000;
     public const int Channels = 2;
 
+    /// <summary>
+    /// The longest recording or import. A WAV data chunk is limited to 4 GiB (uint.MaxValue bytes) and
+    /// 3 hours of the working format (48 kHz, stereo, 32-bit float) is about 4.15e9 bytes, safely under it.
+    /// </summary>
+    public static readonly TimeSpan MaxDuration = TimeSpan.FromHours(3);
+
     private static readonly WaveFormat TargetFormat = WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, Channels);
     private readonly RealtimeCaptureMixer mixer = new(TargetFormat, TimeSpan.FromMilliseconds(50));
     // RealtimeCaptureMixer.Output is declared ISampleProvider but is the MixingSampleProvider that

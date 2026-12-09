@@ -1195,6 +1195,28 @@ tray, relaunch, `--quit` exit 0, no Error/Fatal log lines). **NOT RUN:** manual 
 the updated R7; nobody has looked at the new controls on screen or tested the default-device lookup
 on hardware.
 
+### Code-review fixes (2026-12-09, after 0.8.0-beta.1)
+
+A whole-repo review found five issues; all are fixed with minimal edits:
+
+- **3-hour cap.** A WAV data chunk cannot exceed 4 GiB (about 3 h 06 min of 48 kHz stereo float),
+  and NAudio throws past it. `RealtimeSourceWriter.MaxDuration` (3 h) now auto-stops a recording
+  through the same path as the no-source stop (`RecordingService.MaxDurationStopIssue`), and media
+  imports longer than 3 h fail with a clear "longer than 3 hours" message.
+- **Pump failure is no longer silent.** A writer exception (for example a full disk) is logged,
+  reported, and auto-stops the recording (`WriteFailureStopIssue`). Stop cleanup closes every
+  source's file and recorder in its own try/catch. A recording whose finalization fails is saved
+  as `Stopping`, not `Error`, so startup recovery repairs and remixes it on the next launch.
+- **No recording while a transcription is busy.** `CanRecord` now requires `!Transcription.IsBusy`,
+  so a cancelled transcription must finish unwinding before capture can start.
+- **Search index updates are serialized.** `TranscriptSearchIndex` runs full and single-recording
+  refreshes behind one semaphore (and is now `IDisposable`).
+- The last unobserved `DisposeAsync` in `PlaybackService` is now observed and logged.
+
+Validation: Release x64 build 0 warnings; 907/907 tests passed (2 new: the max-duration stop and
+`CanRecord` while transcribing); Release smoke test passed. **NOT RUN:** a real 3-hour recording, a
+real disk-full recording, and the next-launch recovery of a failed finalization on hardware.
+
 ## What currently works
 
 - Active microphone and render endpoint enumeration; visible-window process enumeration.

@@ -537,6 +537,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool CanRecord =>
         IsSetupVisible &&
         IsSourceSelectionEnabled &&
+        !Transcription.IsBusy &&
         IsSupportedOperatingSystem &&
         ((SelectedMicrophone is { IsNone: false, IsAvailable: true, Id: not null }) || ComputerAudioMode != ComputerAudioMode.None) &&
         (!IsSystemMode || SelectedOutputDevice is { IsAvailable: true, Id: not null }) &&
@@ -2199,6 +2200,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             // Deleting the open recording must not race an in-flight transcription's file access.
             OnPropertyChanged(nameof(CanDeleteRecording));
+            OnPropertyChanged(nameof(CanRecord));
             return;
         }
 
