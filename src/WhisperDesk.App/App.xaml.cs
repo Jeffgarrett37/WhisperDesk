@@ -11,6 +11,7 @@ using WhisperDesk.App.Services;
 using WhisperDesk.App.ViewModels;
 using WhisperDesk.App.Views;
 using WhisperDesk.Audio.Capture;
+using WhisperDesk.Audio.Compression;
 using WhisperDesk.Audio.Devices;
 using WhisperDesk.Audio.Import;
 using WhisperDesk.Audio.Monitoring;
@@ -119,6 +120,9 @@ public partial class App : Application, IDisposable
                 services.AddSingleton<IRecordingRecoveryService, RecordingRecoveryService>();
                 services.AddSingleton<IPlaybackService, PlaybackService>();
                 services.AddSingleton<IWaveformService, WaveformService>();
+                services.AddSingleton<IFlacCodec, MediaFoundationFlacCodec>();
+                services.AddSingleton<IRecordingCompressionService, RecordingCompressionService>();
+                services.AddSingleton<IRecordingCompressionScheduler, RecordingCompressionScheduler>();
                 services.AddSingleton(_ => new HttpClient
                 {
                     // A finite ceiling so a black-hole connection cannot hang a request forever.

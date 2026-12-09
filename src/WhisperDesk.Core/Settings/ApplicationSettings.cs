@@ -28,6 +28,12 @@ public sealed class ApplicationSettings
 
     public bool RecoverInterruptedRecordingsOnStartup { get; set; } = true;
 
+    /// <summary>Replace the WAV tracks of completed recordings older than <see cref="CompressAfterDays"/> with lossless FLAC (about half the size).</summary>
+    public bool CompressOldRecordings { get; set; } = true;
+
+    /// <summary>Age in days after which a recording is compressed (1-365; out-of-range values are clamped when used).</summary>
+    public int CompressAfterDays { get; set; } = 14;
+
     public string ComputeBackend { get; set; } = "Auto";
 
     public int GpuDeviceIndex { get; set; }

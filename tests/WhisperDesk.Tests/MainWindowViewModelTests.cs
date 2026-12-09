@@ -1492,7 +1492,8 @@ public sealed class MainWindowViewModelTests
             WhisperDesk.Audio.Waveform.IWaveformService? waveformService = null,
             IModelManager? modelManager = null,
             NoOpAudioDeviceService? deviceService = null,
-            TimeProvider? timeProvider = null)
+            TimeProvider? timeProvider = null,
+            WhisperDesk.Audio.Compression.IRecordingCompressionScheduler? compressionScheduler = null)
         {
             var temporary = new TemporaryDirectory();
             var appDataPaths = new AppDataPaths(temporary.Path);
@@ -1546,7 +1547,8 @@ public sealed class MainWindowViewModelTests
                 inputLevelMonitor: inputLevelMonitor,
                 waveformService: waveformService,
                 timeProvider: timeProvider,
-                globalHotkeyService: hotkeys);
+                globalHotkeyService: hotkeys,
+                compressionScheduler: compressionScheduler);
 
             return Task.FromResult(new Fixture(
                 temporary,

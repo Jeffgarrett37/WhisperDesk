@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using WhisperDesk.App.Services;
 using WhisperDesk.Audio.Capture;
+using WhisperDesk.Audio.Compression;
 using WhisperDesk.Audio.Devices;
 using WhisperDesk.Audio.Import;
 using WhisperDesk.Audio.Models;
@@ -27,7 +28,7 @@ using WhisperDesk.Update;
 
 namespace WhisperDesk.App.ViewModels;
 
-public partial class MainWindowViewModel : ObservableObject, IDisposable
+public partial class MainWindowViewModel : ObservableObject, IDisposable, ICompressionHost
 {
     private readonly IAudioDeviceService deviceService;
     private readonly IProcessApplicationService processService;
@@ -35,6 +36,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly IWindowAlertService? windowAlertService;
     private readonly IAppLifetime appLifetime;
     private readonly IGlobalHotkeyService? hotkeyService;
+    private readonly IRecordingCompressionScheduler? compressionScheduler;
+    private readonly Dispatcher compressionDispatcher;
     private readonly IRecordingRecoveryService recoveryService;
     private readonly IPlaybackService playbackService;
     private readonly ISettingsStore settingsStore;
@@ -318,9 +321,20 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         // Optional too: only the 30 s "Test Mic" timeout reads it, and tests move it by hand.
         TimeProvider? timeProvider = null,
         // Optional too: without one there are simply no global hotkeys.
-        IGlobalHotkeyService? globalHotkeyService = null)
+        IGlobalHotkeyService? globalHotkeyService = null,
+        // Optional too: without one old recordings are simply never compressed.
+        IRecordingCompressionScheduler? compressionScheduler = null)
     {
         hotkeyService = globalHotkeyService;
+        this.compressionScheduler = compressionScheduler;
+        compressionDispatcher = Dispatcher.CurrentDispatcher;
+        if (compressionScheduler is not null)
+        {
+            compressionScheduler.RecordingFilesChanged += OnCompressionFilesChanged;
+            compressionScheduler.StatusChanged += OnCompressionStatusChanged;
+            CompressionStatusText = compressionScheduler.StatusText;
+        }
+
         RecordHotkey = new HotkeySettingViewModel(
             HotkeyAction.ToggleRecording,
             "Start / stop recording",
@@ -879,6 +893,90 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
+    // ---- Compressing old recordings to FLAC (Settings → Storage) ----------------------------------------
+
+    /// <summary>"Compress recordings older than N days" (lossless FLAC, about half the size).</summary>
+    [ObservableProperty]
+    private bool compressOldRecordings = true;
+
+    /// <summary>N in "older than N days"; clamped to 1-365 wherever it is used or saved.</summary>
+    [ObservableProperty]
+    private int compressAfterDays = RecordingCompressionPolicy.DefaultDays;
+
+    /// <summary>The last background pass in plain words, or why none has run (for example no FLAC encoder).</summary>
+    [ObservableProperty]
+    private string compressionStatusText = RecordingCompressionScheduler.IdleStatusText;
+
+    partial void OnCompressOldRecordingsChanged(bool value)
+    {
+        if (value && compressionScheduler is not null && compressionStarted)
+        {
+            compressionScheduler.RequestRun();
+        }
+    }
+
+    // ICompressionHost. The scheduler polls these from a background thread; each is a single field read.
+    bool ICompressionHost.IsEnabled => CompressOldRecordings;
+
+    int ICompressionHost.OlderThanDays => CompressAfterDays;
+
+    /// <summary>
+    /// Nothing else needs the disk or CPU: no recording is being prepared, made or stopped, nothing
+    /// transcribes or downloads, and no library action runs. Compression pauses the moment this turns false.
+    /// </summary>
+    bool ICompressionActivityGate.IsIdle =>
+        !IsBusy &&
+        !Transcription.IsBusy &&
+        CurrentState is RecordingState.Idle or RecordingState.Completed or RecordingState.Error;
+
+    string? ICompressionActivityGate.OpenRecordingId => CurrentRecording?.Metadata.Id;
+
+    private bool compressionStarted;
+
+    private void OnCompressionStatusChanged(object? sender, EventArgs e)
+    {
+        _ = sender;
+        _ = e;
+        if (compressionScheduler is { } scheduler)
+        {
+            compressionDispatcher.BeginInvoke(() => CompressionStatusText = scheduler.StatusText);
+        }
+    }
+
+    private void OnCompressionFilesChanged(object? sender, RecordingFilesChangedEventArgs e)
+    {
+        _ = sender;
+        compressionDispatcher.BeginInvoke(() => ApplyCompressedFileNames(e));
+    }
+
+    /// <summary>
+    /// Makes the in-memory copies of a recording's metadata follow a track that was just switched from WAV to
+    /// FLAC on disk, so a later rename, tag or marker edit (which saves the whole metadata object) cannot
+    /// write the deleted WAV name back.
+    /// </summary>
+    public void ApplyCompressedFileNames(RecordingFilesChangedEventArgs change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        foreach (var recording in allRecordings.Append(CurrentRecording).OfType<RecordingCatalogItem>()
+                     .Where(item => string.Equals(item.Metadata.Id, change.RecordingId, StringComparison.Ordinal)))
+        {
+            if (change.MicrophoneFile is not null)
+            {
+                recording.Metadata.Microphone.File = change.MicrophoneFile;
+            }
+
+            if (change.ComputerFile is not null)
+            {
+                recording.Metadata.ComputerAudio.File = change.ComputerFile;
+            }
+
+            if (change.MixFile is not null)
+            {
+                recording.Metadata.MixFile = change.MixFile;
+            }
+        }
+    }
+
     public bool IsSupportedOperatingSystem => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041);
 
     public string PlatformMessage => IsSupportedOperatingSystem
@@ -1001,6 +1099,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             LibrarySortOrder = settings.LibrarySortOrder;
             AutoTranscribeAfterRecording = settings.AutomaticallyTranscribeAfterRecording;
             RecoverInterruptedRecordings = settings.RecoverInterruptedRecordingsOnStartup;
+            CompressOldRecordings = settings.CompressOldRecordings;
+            CompressAfterDays = RecordingCompressionPolicy.ClampDays(settings.CompressAfterDays);
             // Assigned without re-applying: App already applied this theme before the window was
             // created, and OnThemeSettingChanged only fires for a real change.
             ThemeSetting = settings.Theme;
@@ -1058,6 +1158,13 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             // Start the live-value pump no matter how initialization went: a failure above must never
             // leave the UI frozen with stale metering and elapsed time.
             uiTimer.Start();
+        }
+
+        // After recovery and the library load: old recordings are compressed in the background, only while idle.
+        if (compressionScheduler is not null)
+        {
+            compressionStarted = true;
+            compressionScheduler.Start(this);
         }
 
         // Deliberately not awaited: a slow or black-hole GitHub connection must not delay the window
@@ -1119,6 +1226,19 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         uiTimer.Stop();
         userStopRequested = true;
+        if (compressionScheduler is not null)
+        {
+            // Cancels any pass in flight (its files roll back to a consistent state) before anything else shuts down.
+            try
+            {
+                await compressionScheduler.StopAsync();
+            }
+            catch (Exception exception)
+            {
+                logger.LogWarning(exception, "Stopping background compression failed");
+            }
+        }
+
         await StopInputMonitorAsync();
         if (CurrentState is RecordingState.Preparing or RecordingState.Recording or RecordingState.Stopping)
         {
@@ -1228,6 +1348,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         settings.DefaultExportFormat = Transcription.SelectedExportFormat.ToString();
         settings.AutomaticallyTranscribeAfterRecording = AutoTranscribeAfterRecording;
         settings.RecoverInterruptedRecordingsOnStartup = RecoverInterruptedRecordings;
+        settings.CompressOldRecordings = CompressOldRecordings;
+        settings.CompressAfterDays = RecordingCompressionPolicy.ClampDays(CompressAfterDays);
         settings.ComputeBackend = SelectedComputeBackend.ToString();
         settings.GpuDeviceIndex = Math.Max(0, Transcription.GpuDeviceIndex);
         settings.TranscriptionThreadCount = Math.Max(0, Transcription.ThreadCount);
@@ -3014,8 +3136,31 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(LibraryStatusLine));
     }
 
+    /// <summary>
+    /// A track may have been switched from WAV to FLAC on disk after this copy of the metadata was loaded
+    /// (the change normally reaches it through <see cref="ApplyCompressedFileNames"/>); when the mix is not
+    /// where this copy says, re-read the file names from <c>recording.json</c>.
+    /// </summary>
+    private async Task SyncFileNamesFromDiskAsync(RecordingCatalogItem recording)
+    {
+        var onDisk = await recordingStorage.TryLoadMetadataAsync(Path.Combine(recording.DirectoryPath, "recording.json"));
+        if (onDisk is null)
+        {
+            return;
+        }
+
+        recording.Metadata.Microphone.File = onDisk.Microphone.File;
+        recording.Metadata.ComputerAudio.File = onDisk.ComputerAudio.File;
+        recording.Metadata.MixFile = onDisk.MixFile;
+    }
+
     private async Task OpenRecordingAsync(RecordingCatalogItem recording)
     {
+        if (!File.Exists(recording.MixPath))
+        {
+            await SyncFileNamesFromDiskAsync(recording);
+        }
+
         if (!File.Exists(recording.MixPath))
         {
             throw new FileNotFoundException("The mixed playback file is missing.", recording.MixPath);
@@ -3438,6 +3583,12 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         Transcription.PropertyChanged -= OnTranscriptionPropertyChanged;
         Transcription.TranscriptSaved -= OnTranscriptSaved;
         Transcription.TranscriptionCompleted -= OnTranscriptionCompleted;
+        if (compressionScheduler is not null)
+        {
+            compressionScheduler.RecordingFilesChanged -= OnCompressionFilesChanged;
+            compressionScheduler.StatusChanged -= OnCompressionStatusChanged;
+        }
+
         if (hotkeyService is not null)
         {
             hotkeyService.HotkeyPressed -= OnGlobalHotkeyPressed;

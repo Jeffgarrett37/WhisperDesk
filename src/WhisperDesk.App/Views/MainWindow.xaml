@@ -1526,6 +1526,26 @@
                                 </Border>
                                 <Border Style="{StaticResource SettingsCard}">
                                     <StackPanel>
+                                        <ctl:TrackedText Text="COMPRESSION" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,14" />
+                                        <CheckBox Style="{StaticResource ToggleSwitch}" Content="Compress old recordings" FontSize="12.5"
+                                                  IsChecked="{Binding CompressOldRecordings}"
+                                                  ToolTip="Replaces the WAV tracks of finished recordings with lossless FLAC once they are older than the number of days below." />
+                                        <TextBlock Text="Converts the WAV tracks of finished recordings to lossless FLAC: identical audio, about half the size. Imported originals are never touched, and a WAV is deleted only after its FLAC has been decoded and checked. It runs in the background only while WhisperDesk is idle."
+                                                   FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="48,4,0,0" />
+                                        <StackPanel Margin="0,14,0,0" HorizontalAlignment="Left" Width="260">
+                                            <TextBlock Text="Compress recordings older than (days)" Style="{StaticResource SectionLabel}" FontWeight="Normal" Margin="0,0,0,5" />
+                                            <TextBox Style="{StaticResource CompactTextBox}" FontSize="13" Typography.NumeralAlignment="Tabular"
+                                                     Text="{Binding CompressAfterDays, UpdateSourceTrigger=PropertyChanged}"
+                                                     IsEnabled="{Binding CompressOldRecordings}"
+                                                     AutomationProperties.Name="Compress recordings older than this many days"
+                                                     ToolTip="1 to 365 days. The default is 14." />
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding CompressionStatusText}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}"
+                                                   TextWrapping="Wrap" Margin="0,12,0,0" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
                                         <ctl:TrackedText Text="DIAGNOSTICS" FontSize="11" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,10" />
                                         <TextBlock Text="{Binding LogRetentionText}" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}"
                                                    TextWrapping="Wrap" />
