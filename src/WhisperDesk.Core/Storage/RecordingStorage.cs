@@ -183,6 +183,41 @@ public sealed class RecordingStorage(AppDataPaths appDataPaths) : IRecordingStor
         }
     }
 
+    /// <summary>
+    /// Replaces the recording's markers (label edits and deletes) and saves <c>recording.json</c> atomically,
+    /// reverting the in-memory list if the write fails. Markers are kept ordered by offset; blank labels
+    /// become <c>null</c>.
+    /// </summary>
+    public async Task SetMarkersAsync(
+        RecordingCatalogItem recording,
+        IReadOnlyList<RecordingMarker> markers,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(recording);
+        ArgumentNullException.ThrowIfNull(markers);
+        var normalized = markers
+            .Select(marker => new RecordingMarker(
+                Math.Max(0, marker.OffsetMs),
+                string.IsNullOrWhiteSpace(marker.Label) ? null : marker.Label.Trim()))
+            .OrderBy(marker => marker.OffsetMs)
+            .ToList();
+
+        var previous = recording.Metadata.Markers;
+        recording.Metadata.Markers = normalized;
+        try
+        {
+            await SaveMetadataAsync(
+                new RecordingPaths(recording.Metadata.Id, recording.DirectoryPath),
+                recording.Metadata,
+                cancellationToken);
+        }
+        catch
+        {
+            recording.Metadata.Markers = previous;
+            throw;
+        }
+    }
+
     public Task DeleteAsync(RecordingCatalogItem recording, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(recording);

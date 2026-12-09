@@ -32,5 +32,11 @@ public interface IRecordingStorage
     /// </summary>
     Task SetTagsAsync(RecordingCatalogItem recording, IReadOnlyList<string> tags, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Replaces <paramref name="recording"/>'s markers (label edits, deletes) and persists the change
+    /// atomically. Reverts the in-memory list if the write fails.
+    /// </summary>
+    Task SetMarkersAsync(RecordingCatalogItem recording, IReadOnlyList<RecordingMarker> markers, CancellationToken cancellationToken = default);
+
     Task DeleteAsync(RecordingCatalogItem recording, CancellationToken cancellationToken = default);
 }

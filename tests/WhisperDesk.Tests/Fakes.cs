@@ -121,6 +121,8 @@ internal sealed class NoOpRecordingService : IRecordingService
         CancellationToken cancellationToken = default) =>
         Task.FromResult(new SourceSwitchResult(false, "Not available in this test environment."));
 
+    public RecordingMarker? AddMarker() => null;
+
     public void Reset()
     {
     }
@@ -164,8 +166,8 @@ internal sealed class StubRecordingService : IRecordingService
     public Exception? StartFailure { get; set; }
 
     public RecordingProgress Progress => ProgressOverride is { } over
-        ? over with { State = state }
-        : new(state, TimeSpan.Zero, 0f, 0f, false, false, "Ready to record", null);
+        ? over with { State = state, MarkerCount = Markers.Count }
+        : new(state, TimeSpan.Zero, 0f, 0f, false, false, "Ready to record", null, MarkerCount: Markers.Count);
 
     /// <summary>How many times the view model asked for the finished recording (only an automatic stop does).</summary>
     public int LastRecordingReads { get; private set; }
@@ -206,6 +208,21 @@ internal sealed class StubRecordingService : IRecordingService
         AudioDeviceInfo device,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(new SourceSwitchResult(false, "Not available in this test environment."));
+
+    /// <summary>Markers the view model asked for, in order (only accepted while the stub is Recording).</summary>
+    public List<RecordingMarker> Markers { get; } = [];
+
+    public RecordingMarker? AddMarker()
+    {
+        if (state != RecordingState.Recording)
+        {
+            return null;
+        }
+
+        var marker = new RecordingMarker((long)(Progress.Elapsed.TotalMilliseconds));
+        Markers.Add(marker);
+        return marker;
+    }
 
     public void Reset() => state = RecordingState.Idle;
 

@@ -642,12 +642,135 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Adds a marker at the current moment of the recording in progress. Stage 1 only routes the hotkey
-    /// here; markers themselves arrive in the next stage, so for now this does nothing.
+    /// Adds a marker at the current moment of the recording in progress (the elapsed time the live view
+    /// shows). A no-op unless a recording is in progress. The service keeps it in memory and writes it
+    /// into <c>recording.json</c> when the recording is finalized.
     /// </summary>
     [RelayCommand]
     private void AddMarker()
     {
+        if (CurrentState != RecordingState.Recording)
+        {
+            return;
+        }
+
+        if (recordingService.AddMarker() is not null)
+        {
+            RefreshLiveValues();
+        }
+    }
+
+    /// <summary>The tray's "Add marker" item is enabled only while a recording is in progress.</summary>
+    public bool CanAddMarker => CurrentState == RecordingState.Recording;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MarkerCountText))]
+    [NotifyPropertyChangedFor(nameof(HasMarkersInRecording))]
+    private int markerCount;
+
+    /// <summary>The live view's confirmation, for example "3 markers".</summary>
+    public string MarkerCountText => MarkerCount == 1 ? "1 marker" : $"{MarkerCount} markers";
+
+    public bool HasMarkersInRecording => MarkerCount > 0;
+
+    /// <summary>The open completed recording's markers, shown in the Transcript tab.</summary>
+    public ObservableCollection<RecordingMarkerViewModel> Markers { get; } = [];
+
+    public bool HasMarkers => Markers.Count > 0;
+
+    public bool HasNoMarkers => Markers.Count == 0;
+
+    /// <summary>Marker positions in seconds, for the waveform's ticks.</summary>
+    [ObservableProperty]
+    private IReadOnlyList<double> markerPositionsSeconds = [];
+
+    private void ResyncMarkers()
+    {
+        Markers.Clear();
+        if (CurrentRecording is not null)
+        {
+            foreach (var marker in CurrentRecording.Metadata.Markers.OrderBy(marker => marker.OffsetMs))
+            {
+                Markers.Add(new RecordingMarkerViewModel(marker));
+            }
+        }
+
+        MarkerPositionsSeconds = Markers.Select(marker => marker.OffsetMs / 1000d).ToArray();
+        OnPropertyChanged(nameof(HasMarkers));
+        OnPropertyChanged(nameof(HasNoMarkers));
+    }
+
+    /// <summary>Seeks playback to the marker, through the same seek the waveform and skip buttons use.</summary>
+    [RelayCommand]
+    private void SeekMarker(RecordingMarkerViewModel? marker)
+    {
+        if (marker is null || CurrentRecording is null)
+        {
+            return;
+        }
+
+        var end = playbackService.Duration;
+        var target = TimeSpan.FromMilliseconds(marker.OffsetMs);
+        playbackService.Seek(end > TimeSpan.Zero && target > end ? end : target);
+        RefreshPlaybackValues();
+    }
+
+    /// <summary>Saves an edited label (called when the label box loses focus or Enter is pressed).</summary>
+    [RelayCommand]
+    private async Task CommitMarkerLabelAsync(RecordingMarkerViewModel? marker)
+    {
+        if (marker is null || CurrentRecording is null || !Markers.Contains(marker))
+        {
+            return;
+        }
+
+        var saved = CurrentRecording.Metadata.Markers.FirstOrDefault(candidate => candidate.OffsetMs == marker.OffsetMs);
+        var edited = marker.ToMarker();
+        if (saved is not null && string.Equals(saved.Label, edited.Label, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        await PersistMarkersAsync(resyncOnSuccess: false);
+    }
+
+    [RelayCommand]
+    private async Task DeleteMarkerAsync(RecordingMarkerViewModel? marker)
+    {
+        if (marker is null || CurrentRecording is null || !Markers.Remove(marker))
+        {
+            return;
+        }
+
+        await PersistMarkersAsync(resyncOnSuccess: true);
+    }
+
+    private async Task PersistMarkersAsync(bool resyncOnSuccess)
+    {
+        var recording = CurrentRecording;
+        if (recording is null)
+        {
+            return;
+        }
+
+        var failed = false;
+        try
+        {
+            await recordingStorage.SetMarkersAsync(recording, Markers.Select(item => item.ToMarker()).ToArray());
+        }
+        catch (Exception exception)
+        {
+            failed = true;
+            ErrorMessage = $"Markers could not be saved: {exception.Message}";
+            logger.LogError(exception, "Saving markers for {RecordingId} failed", recording.Metadata.Id);
+        }
+
+        // On failure the write was reverted in memory, so show what is actually stored. A label edit
+        // that succeeded keeps its rows (the user may already be typing in the next one).
+        if ((failed || resyncOnSuccess) && ReferenceEquals(recording, CurrentRecording))
+        {
+            ResyncMarkers();
+        }
     }
 
     public const string DefaultRecordHotkeyText = "Ctrl+Alt+R";
@@ -2263,6 +2386,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         _ = value;
         Transcription.IsCaptureActive = IsCaptureActive;
+        OnPropertyChanged(nameof(CanAddMarker));
         NotifyDerivedProperties();
     }
 
@@ -2331,6 +2455,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             CompletedFilesLine = string.Empty;
         }
 
+        ResyncMarkers();
         UpdateCurrentRowFlags();
         NotifyDerivedProperties();
         OnPropertyChanged(nameof(CompletedDurationText));
@@ -3042,6 +3167,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         ElapsedText = progress.Elapsed.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture);
+        MarkerCount = progress.MarkerCount;
         MicrophoneLevel = progress.MicrophoneLevel;
         ComputerLevel = progress.ComputerLevel;
         MicrophoneStatus = SelectedMicrophone?.IsNone == true

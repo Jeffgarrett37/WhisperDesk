@@ -1437,7 +1437,8 @@ public partial class TranscriptionViewModel(
                 SelectedExportFormat,
                 recording.DisplayName,
                 recording.Metadata.CreatedAt,
-                destination);
+                destination,
+                markers: recording.Metadata.Markers.ToArray());
             StatusMessage = $"Transcript exported to {destination}";
         }
         catch (Exception exception)

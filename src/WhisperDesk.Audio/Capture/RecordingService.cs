@@ -40,8 +40,15 @@ public sealed class RecordingService(
                 currentSession?.Paths.DirectoryPath ?? LastRecording?.DirectoryPath,
                 currentSession?.GetDeviceStatus(RecordingSourceKind.Microphone),
                 currentSession?.GetDeviceStatus(RecordingSourceKind.ComputerAudio),
-                currentSession?.AutoStopRemaining);
+                currentSession?.AutoStopRemaining,
+                currentSession?.MarkerCount ?? 0);
         }
+    }
+
+    public RecordingMarker? AddMarker()
+    {
+        var currentSession = session;
+        return stateMachine.State == RecordingState.Recording ? currentSession?.AddMarker() : null;
     }
 
     public RecordingCatalogItem? LastRecording { get; private set; }

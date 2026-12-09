@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Nodes;
+using WhisperDesk.Core.Models;
 using WhisperDesk.Transcription.Models;
 
 namespace WhisperDesk.Transcription;
@@ -29,13 +31,14 @@ public sealed class TranscriptExporter : ITranscriptExporter
         Transcript transcript,
         TranscriptExportFormat format,
         string recordingName,
-        DateTimeOffset createdAt) => format switch
+        DateTimeOffset createdAt,
+        IReadOnlyList<RecordingMarker>? markers = null) => format switch
     {
         TranscriptExportFormat.Text => FormatText(transcript, includeTimestamps: true),
-        TranscriptExportFormat.Markdown => FormatMarkdown(transcript, recordingName, createdAt),
+        TranscriptExportFormat.Markdown => FormatMarkdown(transcript, recordingName, createdAt, markers),
         TranscriptExportFormat.Srt => FormatSrt(transcript),
         TranscriptExportFormat.Vtt => FormatVtt(transcript),
-        TranscriptExportFormat.Json => JsonSerializer.Serialize(transcript, JsonOptions),
+        TranscriptExportFormat.Json => FormatJson(transcript, markers),
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, null),
     };
 
@@ -45,12 +48,13 @@ public sealed class TranscriptExporter : ITranscriptExporter
         string recordingName,
         DateTimeOffset createdAt,
         string destinationPath,
+        IReadOnlyList<RecordingMarker>? markers = null,
         CancellationToken cancellationToken = default)
     {
         var temporaryPath = destinationPath + ".tmp";
         await File.WriteAllTextAsync(
             temporaryPath,
-            Format(transcript, format, recordingName, createdAt),
+            Format(transcript, format, recordingName, createdAt, markers),
             new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
             cancellationToken).ConfigureAwait(false);
         File.Move(temporaryPath, destinationPath, overwrite: true);
@@ -78,7 +82,25 @@ public sealed class TranscriptExporter : ITranscriptExporter
         return builder.ToString().TrimEnd();
     }
 
-    private static string FormatMarkdown(Transcript transcript, string recordingName, DateTimeOffset createdAt)
+    // The JSON export is the transcript plus, when the recording has markers, a "markers" array of
+    // { offsetMs, label }. A recording without markers exports exactly as before.
+    private static string FormatJson(Transcript transcript, IReadOnlyList<RecordingMarker>? markers)
+    {
+        if (markers is null || markers.Count == 0)
+        {
+            return JsonSerializer.Serialize(transcript, JsonOptions);
+        }
+
+        var node = JsonSerializer.SerializeToNode(transcript, JsonOptions)!.AsObject();
+        node["markers"] = JsonSerializer.SerializeToNode(markers, JsonOptions);
+        return node.ToJsonString(JsonOptions);
+    }
+
+    private static string FormatMarkdown(
+        Transcript transcript,
+        string recordingName,
+        DateTimeOffset createdAt,
+        IReadOnlyList<RecordingMarker>? markers)
     {
         var turns = TranscriptSpeakers.GroupIntoTurns(transcript);
         var speakerNames = transcript.Speakers.Count > 0
@@ -95,6 +117,25 @@ public sealed class TranscriptExporter : ITranscriptExporter
         if (speakerNames.Length > 0)
         {
             builder.Append("- Speakers: ").AppendLine(string.Join(", ", speakerNames));
+        }
+
+        if (markers is { Count: > 0 })
+        {
+            builder.AppendLine()
+                .AppendLine("## Markers")
+                .AppendLine();
+            foreach (var marker in markers.OrderBy(marker => marker.OffsetMs))
+            {
+                builder.Append("- [")
+                    .Append(FormatClock(TimeSpan.FromMilliseconds(marker.OffsetMs)))
+                    .Append(']');
+                if (!string.IsNullOrWhiteSpace(marker.Label))
+                {
+                    builder.Append(' ').Append(marker.Label.Trim().ReplaceLineEndings(" "));
+                }
+
+                builder.AppendLine();
+            }
         }
 
         builder.AppendLine()

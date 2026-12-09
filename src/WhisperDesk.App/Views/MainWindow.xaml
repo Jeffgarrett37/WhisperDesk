@@ -1610,6 +1610,8 @@
                                                  Peaks="{Binding WaveformPeaks}"
                                                  PlayedBrush="{DynamicResource WaveformPlayedBrush}"
                                                  UnplayedBrush="{DynamicResource WaveformUnplayedBrush}"
+                                                 Markers="{Binding MarkerPositionsSeconds}"
+                                                 MarkerBrush="{DynamicResource WaveformMarkerBrush}"
                                                  Thumb.DragStarted="OnPlaybackScrubStarted" Thumb.DragCompleted="OnPlaybackScrubCompleted"
                                                  AutomationProperties.Name="Playback position"
                                                  ToolTip="Click or drag to seek" />
@@ -2225,6 +2227,16 @@
                             </StackPanel>
                         </Button>
 
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+                            <Button Style="{StaticResource CompactButton}" Padding="16,0" Content="Marker"
+                                    Command="{Binding AddMarkerCommand}"
+                                    AutomationProperties.Name="Add marker" ToolTip="Drop a marker at this moment (Ctrl+Alt+M)" />
+                            <TextBlock Text="{Binding MarkerCountText}" FontSize="12.5" Margin="12,0,0,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource SecondaryTextBrush}" Typography.NumeralAlignment="Tabular"
+                                       Visibility="{Binding HasMarkersInRecording, Converter={StaticResource BooleanToVisibility}}"
+                                       AutomationProperties.Name="Marker count" />
+                        </StackPanel>
+
                         <!-- The routine "Recording" state is already the chip above; only a different message (a source warning, a reconnect) is worth showing. -->
                         <TextBlock Text="{Binding StatusMessage}" FontSize="12.5" Foreground="{DynamicResource SecondaryTextBrush}"
                                    HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="560" Margin="0,20,0,0">
@@ -2695,6 +2707,38 @@
 
                         <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
                             <StackPanel>
+                                <!-- Markers dropped while recording: click the time to seek, edit the label in place. -->
+                                <StackPanel Margin="0,0,0,18" Visibility="{Binding DataContext.HasMarkers, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BooleanToVisibility}}">
+                                    <ctl:TrackedText FontSize="11" Text="MARKERS" Foreground="{DynamicResource LabelTextBrush}" Margin="0,0,0,10" />
+                                    <ItemsControl ItemsSource="{Binding DataContext.Markers, RelativeSource={RelativeSource AncestorType=Window}}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="0,0,0,6">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Button Style="{StaticResource SmallButton}" Content="{Binding TimeText}" Padding="8,0" MinWidth="64"
+                                                            Command="{Binding DataContext.SeekMarkerCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}"
+                                                            AutomationProperties.Name="Go to marker" ToolTip="Play from this marker" />
+                                                    <TextBox Grid.Column="1" Margin="6,0,0,0" MinHeight="28" MaxLength="120" VerticalContentAlignment="Center"
+                                                             Text="{Binding Label, UpdateSourceTrigger=LostFocus}"
+                                                             ctl:ControlChrome.Placeholder="Label"
+                                                             ctl:CommitOnBlur.Command="{Binding DataContext.CommitMarkerLabelCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                             ctl:CommitOnBlur.CommandParameter="{Binding}"
+                                                             AutomationProperties.Name="Marker label" ToolTip="Enter to save" />
+                                                    <Button Grid.Column="2" Style="{StaticResource SmallButton}" Content="Delete" Padding="8,0" Margin="6,0,0,0"
+                                                            Command="{Binding DataContext.DeleteMarkerCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}"
+                                                            AutomationProperties.Name="Delete marker" ToolTip="Delete this marker" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
                                 <Grid Margin="0,0,0,10">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />

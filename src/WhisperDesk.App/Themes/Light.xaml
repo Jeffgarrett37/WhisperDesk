@@ -128,6 +128,7 @@
     <SolidColorBrush x:Key="MeterComputerRecentBrush" Color="#6BB3A8" />
     <SolidColorBrush x:Key="WaveformPlayedBrush" Color="#E0DDF7" />
     <SolidColorBrush x:Key="WaveformUnplayedBrush" Color="#EDEBE6" />
+    <SolidColorBrush x:Key="WaveformMarkerBrush" Color="#D9822B" />
     <SolidColorBrush x:Key="ToggleOnBrush" Color="#5B50D6" />
     <SolidColorBrush x:Key="ToggleOffBrush" Color="#D8D4CD" />
     <SolidColorBrush x:Key="ToggleKnobBrush" Color="#FFFFFF" />

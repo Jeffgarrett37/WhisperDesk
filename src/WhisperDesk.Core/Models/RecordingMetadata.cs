@@ -39,8 +39,19 @@ public sealed class RecordingMetadata
     /// </summary>
     public List<DeviceChangeMetadata> DeviceChanges { get; init; } = [];
 
+    /// <summary>
+    /// Moments the user flagged while recording (hotkey, button or tray), oldest first, on the shared
+    /// recording timeline. Serialized as <c>"markers"</c>; absent in files written before this existed,
+    /// which deserialize to an empty list. Settable so a label edit or delete can replace the whole list
+    /// and be reverted in memory if the write fails.
+    /// </summary>
+    public List<RecordingMarker> Markers { get; set; } = [];
+
     public List<string> Errors { get; init; } = [];
 }
+
+/// <summary>One marker in <c>recording.json</c>: milliseconds since capture started plus an optional label.</summary>
+public sealed record RecordingMarker(long OffsetMs, string? Label = null);
 
 public sealed class ImportedAudioMetadata
 {

@@ -234,6 +234,38 @@ internal sealed class CaptureSession(
         }
     }
 
+    /// <summary>
+    /// Adds a marker at the shared recording clock's current elapsed time (the value the live view shows).
+    /// Returns <c>null</c> once the session is stopping. Never touches a capture callback; the list is
+    /// written with the rest of the metadata when the recording is finalized.
+    /// </summary>
+    public RecordingMarker? AddMarker()
+    {
+        if (IsStopping)
+        {
+            return null;
+        }
+
+        var marker = new RecordingMarker((long)Math.Round(Clock.Elapsed.TotalMilliseconds));
+        lock (Metadata.Markers)
+        {
+            Metadata.Markers.Add(marker);
+        }
+
+        return marker;
+    }
+
+    public int MarkerCount
+    {
+        get
+        {
+            lock (Metadata.Markers)
+            {
+                return Metadata.Markers.Count;
+            }
+        }
+    }
+
     public void RecordDeviceChange(CaptureSource source, string? deviceId, string? friendlyName, TimeSpan offset, string reason)
     {
         lock (Metadata.DeviceChanges)

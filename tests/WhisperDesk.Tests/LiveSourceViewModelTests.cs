@@ -353,6 +353,8 @@ public sealed class LiveSourceViewModelTests
             return Task.FromResult(Result);
         }
 
+        public RecordingMarker? AddMarker() => null;
+
         public void Reset()
         {
         }

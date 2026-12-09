@@ -24,6 +24,13 @@ public interface IRecordingService : IAsyncDisposable
         AudioDeviceInfo device,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Drops a marker at the recording's current elapsed time. Valid only in
+    /// <see cref="RecordingState.Recording"/>; returns <c>null</c> (a no-op) otherwise. The markers are
+    /// saved into <c>recording.json</c> when the recording is finalized.
+    /// </summary>
+    RecordingMarker? AddMarker();
+
     void Reset();
 }
 

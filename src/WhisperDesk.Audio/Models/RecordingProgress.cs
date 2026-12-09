@@ -13,7 +13,8 @@ public sealed record RecordingProgress(
     string? Destination,
     SourceDeviceStatus? MicrophoneDevice = null,
     SourceDeviceStatus? ComputerDevice = null,
-    TimeSpan? AutoStopRemaining = null);
+    TimeSpan? AutoStopRemaining = null,
+    int MarkerCount = 0);
 
 /// <summary>
 /// The endpoint a live source is bound to, so the recording view can offer a device picker.

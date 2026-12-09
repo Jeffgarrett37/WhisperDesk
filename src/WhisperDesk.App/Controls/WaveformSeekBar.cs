@@ -35,6 +35,15 @@ public sealed class WaveformSeekBar : RangeBase
         nameof(BarGap), typeof(double), typeof(WaveformSeekBar),
         new FrameworkPropertyMetadata(3.0, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    /// <summary>Marker positions in the same unit as <see cref="RangeBase.Value"/> (seconds); each is drawn as a thin tick.</summary>
+    public static readonly DependencyProperty MarkersProperty = DependencyProperty.Register(
+        nameof(Markers), typeof(IReadOnlyList<double>), typeof(WaveformSeekBar),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty MarkerBrushProperty = DependencyProperty.Register(
+        nameof(MarkerBrush), typeof(Brush), typeof(WaveformSeekBar),
+        new FrameworkPropertyMetadata(Brushes.Orange, FrameworkPropertyMetadataOptions.AffectsRender));
+
     private bool isDragging;
 
     static WaveformSeekBar()
@@ -79,6 +88,18 @@ public sealed class WaveformSeekBar : RangeBase
     {
         get => (Brush)GetValue(UnplayedBrushProperty);
         set => SetValue(UnplayedBrushProperty, value);
+    }
+
+    public IReadOnlyList<double>? Markers
+    {
+        get => (IReadOnlyList<double>?)GetValue(MarkersProperty);
+        set => SetValue(MarkersProperty, value);
+    }
+
+    public Brush MarkerBrush
+    {
+        get => (Brush)GetValue(MarkerBrushProperty);
+        set => SetValue(MarkerBrushProperty, value);
     }
 
     public double BarWidth
@@ -176,6 +197,16 @@ public sealed class WaveformSeekBar : RangeBase
                 new Rect(x, (height - barHeight) / 2, barWidth, barHeight),
                 2,
                 2);
+        }
+
+        // Marker ticks sit on top of the bars, full height, so a flagged moment reads at a glance.
+        if (Markers is { Count: > 0 } markers && range > 0)
+        {
+            foreach (var position in markers)
+            {
+                var x = Math.Clamp((position - Minimum) / range, 0, 1) * width;
+                drawingContext.DrawRectangle(MarkerBrush, null, new Rect(Math.Clamp(x - 1, 0, width - 2), 0, 2, height));
+            }
         }
     }
 
