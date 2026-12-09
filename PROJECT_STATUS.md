@@ -6,7 +6,9 @@ Checkpoint 10 is implementation-complete for `0.5.0-beta.1`: silence-gated trans
 
 **`0.8.0-beta.1` (2026-12-09) is the current release.** The owner asked for it on 2026-12-09 with the
 gate unrun; it adds Test Mic, the microphone fallback, the tag manager and the installed-only model
-list (see "Test Mic, microphone fallback..." below), with rows S11, T13, L4 and R7 NOT RUN.
+list (see "Test Mic, microphone fallback..." below), with rows S11, T13, L4 and R7 NOT RUN. Release workflow run 48365258055 published it; the `SHA256SUMS.txt`
+hashes match the digests GitHub stores for the installer (70,126,036 bytes) and portable ZIP
+(113,102,004 bytes). Nothing was installed or launched from it.
 
 **`0.7.0-beta.1` (2026-12-08) was the previous release.** The owner authorized it with the gate unrun,
 the same terms as the earlier tags; it ships the UI redesign below and close-to-tray (see "Close to
